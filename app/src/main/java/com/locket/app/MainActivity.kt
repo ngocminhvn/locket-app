@@ -42,6 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -58,6 +62,8 @@ import com.locket.app.ui.theme.compactLabelSize
 
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
+    private var sessionStartupReady = false
+    private var deferredStartupIntent = false
     private val initialPermissions = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -101,6 +107,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!sessionStartupReady) {
+            deferredStartupIntent = true
+            return
+        }
         readSharedInvite(intent)
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
@@ -138,11 +148,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun onSessionStarted() {
+        com.locket.app.widget.LocketWidgetUpdater.markAppChecked(applicationContext)
+        com.locket.app.push.PushBridge.schedule(applicationContext)
+    }
+
     override fun onStart() {
         super.onStart()
-        com.locket.app.widget.LocketWidgetUpdater.markAppChecked(applicationContext)
         SpotifyNowPlaying.start(this)
-        com.locket.app.push.PushBridge.schedule(applicationContext)
+        if (sessionStartupReady) onSessionStarted()
     }
 
     override fun onStop() {
@@ -154,14 +168,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         initialPermissionsReady = getSharedPreferences("startup_permissions", MODE_PRIVATE).getBoolean("requested", false)
-        if (savedInstanceState == null) {
-            readSharedInvite(intent)
-            pushRoute.value = notificationRoute(intent)
-            if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
-        }
-
         val sessionManager = (application as LocketApplication).sessionManager
-        if (sessionManager.isLoggedIn) prewarmCameraProvider()
         val apiClient = LocketApiClient(
             getToken = { sessionManager.idToken },
             getUid = { sessionManager.currentUser.uid },
@@ -170,6 +177,37 @@ class MainActivity : ComponentActivity() {
             tokenRefreshLock = sessionManager.tokenRefreshLock,
             replaceTokens = sessionManager::replaceTokens
         )
+        setContent {
+            LocketTheme {
+                Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator()
+                }
+            }
+        }
+        lifecycleScope.launch {
+            val unreadable = withContext(Dispatchers.IO) {
+                sessionManager.warmSessionTokens()
+                if (sessionManager.hasUnreadableIdToken() && !sessionManager.refreshToken.isNullOrBlank() &&
+                    !sessionManager.roomCacheClearPending && sessionManager.currentUser.uid.isNotBlank()) {
+                    kotlinx.coroutines.withTimeoutOrNull(8_000L) { apiClient.recoverMissingIdToken() }
+                }
+                sessionManager.hasUnreadableIdToken()
+            }
+            if (savedInstanceState == null || deferredStartupIntent) {
+                readSharedInvite(intent)
+                pushRoute.value = notificationRoute(intent)
+                if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+            }
+            sessionStartupReady = true
+            if (unreadable) android.widget.Toast.makeText(this@MainActivity,
+                "Không đọc được phiên đăng nhập. Vui lòng đăng nhập lại.", android.widget.Toast.LENGTH_LONG).show()
+            if (sessionManager.isLoggedIn) prewarmCameraProvider()
+            initializeUi(sessionManager, apiClient)
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) onSessionStarted()
+        }
+    }
+
+    private fun initializeUi(sessionManager: com.locket.app.storage.SessionManager, apiClient: LocketApiClient) {
         val viewModel = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =

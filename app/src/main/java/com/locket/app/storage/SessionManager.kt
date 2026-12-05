@@ -16,10 +16,11 @@ class SessionManager(context: Context) {
 
     @Synchronized
     internal fun replaceTokens(
-        owner: String, previousId: String, previousRefresh: String?, nextId: String, nextRefresh: String
+        owner: String, previousId: String?, previousRefresh: String?, nextId: String, nextRefresh: String
     ): Boolean = synchronized(SecureSessionTokens.lock) {
         if (owner.isBlank() || currentUser.uid != owner || idToken != previousId ||
-            refreshToken != previousRefresh || roomCacheClearPending) return@synchronized false
+            refreshToken != previousRefresh || roomCacheClearPending ||
+            (previousId == null && !SecureSessionTokens.hasEncryptedValue(prefs, "id_token"))) return@synchronized false
         val encryptedId = SecureSessionTokens.encode("id_token", nextId)
         val encryptedRefresh = SecureSessionTokens.encode("refresh_token", nextRefresh)
         prefs.edit().putString("id_token", encryptedId).putString("refresh_token", encryptedRefresh)
@@ -124,6 +125,15 @@ class SessionManager(context: Context) {
             prefs.edit().putString("current_user", json).apply()
             decodedUser = json to value
         }
+
+    internal fun warmSessionTokens() {
+        // Invoke on IO before exposing authenticated UI.
+        idToken
+        refreshToken
+    }
+
+    internal fun hasUnreadableIdToken(): Boolean =
+        SecureSessionTokens.hasEncryptedValue(prefs, "id_token") && idToken.isNullOrBlank()
 
     val isLoggedIn: Boolean
         get() = !idToken.isNullOrBlank()

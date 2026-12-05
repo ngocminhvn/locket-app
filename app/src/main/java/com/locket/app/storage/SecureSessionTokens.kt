@@ -18,6 +18,8 @@ internal object SecureSessionTokens {
     // All SessionManager instances use the same preferences and key.
     val lock = Any()
     private val decoded = mutableMapOf<String, Pair<String, String>>()
+    private val failed = mutableMapOf<String, Pair<String, Long>>()
+    private const val RETRY_MS = 60_000L
 
     private fun key(create: Boolean): SecretKey = synchronized(lock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -43,25 +45,39 @@ internal object SecureSessionTokens {
     }
 
     fun remember(name: String, stored: String?, plain: String?) = synchronized(lock) {
-        if (stored != null && plain != null) decoded[name] = stored to plain
-        else decoded.remove(name)
+        if (stored != null && plain != null) {
+            decoded[name] = stored to plain
+            failed.remove(name)
+        } else {
+            decoded.remove(name)
+            if (stored == null) failed.remove(name)
+        }
         Unit
     }
 
     fun read(prefs: SharedPreferences, name: String): String? = synchronized(lock) {
         val stored = prefs.getString(name, null) ?: run {
             decoded.remove(name)
+            failed.remove(name)
             return@synchronized null
         }
         decoded[name]?.takeIf { it.first == stored }?.let { return@synchronized it.second }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (failed[name]?.let { it.first == stored &&
+                (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() ||
+                    now - it.second in 0L until RETRY_MS) } == true) {
+            return@synchronized if (stored.startsWith(PREFIX)) null else stored
+        }
         if (!stored.startsWith(PREFIX)) {
             // Existing sessions are migrated in place. If the keystore is
             // temporarily unavailable, keep the old token for this session and
             // retry on the next read rather than silently logging the user out.
-            runCatching {
-                val migrated = encode(name, stored)
-                if (prefs.edit().putString(name, migrated).commit()) remember(name, migrated, stored)
-            }
+            val migrated = runCatching {
+                val encrypted = encode(name, stored)
+                check(prefs.edit().putString(name, encrypted).commit())
+                remember(name, encrypted, stored)
+            }.isSuccess
+            if (!migrated) failed[name] = stored to now
             return@synchronized stored
         }
         val plain = runCatching {
@@ -75,8 +91,13 @@ internal object SecureSessionTokens {
             cipher.doFinal(encrypted).toString(Charsets.UTF_8)
         }.getOrNull()
         remember(name, stored, plain)
+        if (plain == null) failed[name] = stored to now
         plain
     }
 
-    fun clearMemory() = synchronized(lock) { decoded.clear() }
+    fun hasEncryptedValue(prefs: SharedPreferences, name: String): Boolean = synchronized(lock) {
+        prefs.getString(name, null)?.startsWith(PREFIX) == true
+    }
+
+    fun clearMemory() = synchronized(lock) { decoded.clear(); failed.clear() }
 }

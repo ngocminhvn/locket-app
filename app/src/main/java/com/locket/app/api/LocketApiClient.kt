@@ -44,7 +44,7 @@ class LocketApiClient(
     private val getRefreshToken: () -> String? = { null },
     private val isTokenStale: () -> Boolean = { false },
     private val tokenRefreshLock: kotlinx.coroutines.sync.Mutex = kotlinx.coroutines.sync.Mutex(),
-    private val replaceTokens: (String, String, String?, String, String) -> Boolean = { _, _, _, _, _ -> false }
+    private val replaceTokens: (String, String?, String?, String, String) -> Boolean = { _, _, _, _, _ -> false }
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -316,7 +316,17 @@ class LocketApiClient(
         }
     }
 
-    private suspend fun refreshIdTokenUnlocked(owner: String, current: String): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun recoverMissingIdToken(): Boolean {
+        val owner = getUid()?.takeIf(String::isNotBlank) ?: return false
+        return tokenRefreshLock.withLock {
+            if (getUid() != owner) return@withLock false
+            val current = getToken()
+            if (!current.isNullOrBlank()) return@withLock true
+            refreshIdTokenUnlocked(owner, current)
+        }
+    }
+
+    private suspend fun refreshIdTokenUnlocked(owner: String, current: String?): Boolean = withContext(Dispatchers.IO) {
         val refreshToken = getRefreshToken()?.takeIf(String::isNotBlank) ?: return@withContext false
         if (getUid() != owner || getToken() != current) return@withContext false
         try {
@@ -335,6 +345,8 @@ class LocketApiClient(
             val json = gson.fromJson(body, JsonObject::class.java)
             val next = optString(json, "id_token").takeIf(String::isNotBlank) ?: return@withContext false
             val nextRefresh = optString(json, "refresh_token").ifBlank { refreshToken }
+            // Recovery without a readable ID token must prove the same owner.
+            if (current.isNullOrBlank() && optString(json, "user_id") != owner) return@withContext false
             replaceTokens(owner, current, refreshToken, next, nextRefresh)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
