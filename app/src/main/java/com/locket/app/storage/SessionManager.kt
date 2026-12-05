@@ -17,12 +17,16 @@ class SessionManager(context: Context) {
     @Synchronized
     internal fun replaceTokens(
         owner: String, previousId: String, previousRefresh: String?, nextId: String, nextRefresh: String
-    ): Boolean {
+    ): Boolean = synchronized(SecureSessionTokens.lock) {
         if (owner.isBlank() || currentUser.uid != owner || idToken != previousId ||
-            refreshToken != previousRefresh || roomCacheClearPending) return false
-        prefs.edit().putString("id_token", nextId).putString("refresh_token", nextRefresh)
+            refreshToken != previousRefresh || roomCacheClearPending) return@synchronized false
+        val encryptedId = SecureSessionTokens.encode("id_token", nextId)
+        val encryptedRefresh = SecureSessionTokens.encode("refresh_token", nextRefresh)
+        prefs.edit().putString("id_token", encryptedId).putString("refresh_token", encryptedRefresh)
             .putLong("id_token_obtained_at", System.currentTimeMillis()).apply()
-        return true
+        SecureSessionTokens.remember("id_token", encryptedId, nextId)
+        SecureSessionTokens.remember("refresh_token", encryptedRefresh, nextRefresh)
+        true
     }
 
     // Scope the server-issued cursor to the authenticated account.
@@ -63,10 +67,15 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putLong("id_token_obtained_at", value).apply()
 
     var idToken: String?
-        get() = prefs.getString("id_token", null)
+        get() = SecureSessionTokens.read(prefs, "id_token")
         set(value) {
-            prefs.edit().putString("id_token", value).apply()
-            if (!value.isNullOrBlank()) tokenObtainedAtMs = System.currentTimeMillis()
+            synchronized(SecureSessionTokens.lock) {
+                val encrypted = value?.let { SecureSessionTokens.encode("id_token", it) }
+                val edit = prefs.edit().putString("id_token", encrypted)
+                if (!value.isNullOrBlank()) edit.putLong("id_token_obtained_at", System.currentTimeMillis())
+                edit.apply()
+                SecureSessionTokens.remember("id_token", encrypted, value)
+            }
         }
 
     // idToken chi song 1 gio -> coi la cu sau 50 phut, refresh truoc 10 phut
@@ -77,8 +86,14 @@ class SessionManager(context: Context) {
         }
 
     var refreshToken: String?
-        get() = prefs.getString("refresh_token", null)
-        set(value) = prefs.edit().putString("refresh_token", value).apply()
+        get() = SecureSessionTokens.read(prefs, "refresh_token")
+        set(value) {
+            synchronized(SecureSessionTokens.lock) {
+                val encrypted = value?.let { SecureSessionTokens.encode("refresh_token", it) }
+                prefs.edit().putString("refresh_token", encrypted).apply()
+                SecureSessionTokens.remember("refresh_token", encrypted, value)
+            }
+        }
 
     // Co danh dau migrate cache JSON cu (cached_moments/cached_friends)
     // sang Room da chay xong chua (LocketCache.migrateLegacyCacheIfNeeded).
@@ -122,9 +137,12 @@ class SessionManager(context: Context) {
 
     @Synchronized
     fun logout() {
-        avatarGeneration++
-        prefs.edit().clear().putBoolean("room_cache_clear_pending", true).apply()
-        decodedUser = null
+        synchronized(SecureSessionTokens.lock) {
+            avatarGeneration++
+            prefs.edit().clear().putBoolean("room_cache_clear_pending", true).apply()
+            decodedUser = null
+            SecureSessionTokens.clearMemory()
+        }
     }
 
     private fun defaultUser(): User {
