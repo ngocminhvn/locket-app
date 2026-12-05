@@ -171,9 +171,11 @@ fun FriendsScreen(
         }
     }
 
+    // Keep both scroll viewports at their normal size while the IME overlays
+    // the bottom of this screen. The search field stays at the top.
     Column(
         modifier = Modifier.fillMaxSize().background(LocketBlack)
-            .statusBarsPadding().navigationBarsPadding().imePadding()
+            .statusBarsPadding().navigationBarsPadding()
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp),
@@ -194,7 +196,7 @@ fun FriendsScreen(
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // Keep a dedicated, independently scrollable viewport for friends.
-            // Discovery can also scroll if requests or the keyboard reduce available space.
+            // Discovery can also scroll when requests exceed its normal viewport.
             val discoveryMaxHeight = maxHeight * 0.65f
             Column(Modifier.fillMaxSize()) {
                 LazyColumn(
