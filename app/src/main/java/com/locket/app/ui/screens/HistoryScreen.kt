@@ -345,7 +345,7 @@ fun HistoryScreen(
 
 
 @Composable
-private fun PendingMomentPreviews(
+internal fun PendingMomentPreviews(
     uploads: List<LocketViewModel.UploadPreview>, viewModel: LocketViewModel, animate: Boolean
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -383,7 +383,7 @@ private fun PendingMomentPreviews(
                 if (failed) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton(onClick = { viewModel.retryMomentUpload(row.id) }, contentPadding = PaddingValues(0.dp)) {
-                            Text(if (row.mayHavePosted) "Kiểm tra" else "Thử lại", color = Color(0xFFFFDE83), fontSize = 12.sp, maxLines = 1)
+                            Text(if (row.mayHavePosted) "Kiểm tra" else "Gửi tiếp", color = Color(0xFFFFDE83), fontSize = 12.sp, maxLines = 1, autoSize = compactLabelSize(12.sp))
                         }
                         TextButton(onClick = { discardId = row.id }, contentPadding = PaddingValues(0.dp)) {
                             Text("Xóa", color = Color(0xFFFF9999), fontSize = 12.sp)

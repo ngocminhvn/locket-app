@@ -1653,7 +1653,7 @@ class LocketViewModel(
 
     // Real pending work, independent from camera/review composables. Never
     // inject a synthetic posted moment into the feed.
-    data class MomentUploadFailure(val id: Long, val message: String, val mayHavePosted: Boolean)
+    data class MomentUploadFailure(val id: Long, val message: String, val mayHavePosted: Boolean, val showBanner: Boolean = true)
     private val uploadStore by lazy { MomentUploadStore(LocketApplication.instance.noBackupFilesDir) }
     private val uploadRestoreLock = Mutex()
     private var restoredUploadOwner: String? = null
@@ -1716,17 +1716,16 @@ class LocketViewModel(
         restoredUploadOwner = owner
         for (item in saved) {
             uploadSequence = maxOf(uploadSequence, item.id)
-            if (uploadRecovery(item.confirmed, item.attemptedPost, item.failure != null) == MomentUploadRecovery.REQUIRE_USER) {
-                failedUploads[item.id] = item
-                _momentUploadFailures.update { it + MomentUploadFailure(item.id,
-                    item.failure ?: "Ứng dụng bị đóng khi đang xác nhận đăng ảnh.", item.attemptedPost) }
-                publishUploadPreview(item, UploadPreviewStatus.FAILED)
-            } else {
-                pendingUploads.addLast(item)
-                publishUploadPreview(item, UploadPreviewStatus.SENDING)
-            }
+            // Restored unfinished jobs wait for the user in the camera slot.
+            // Preserve uploaded URLs and the write-ahead POST marker.
+            if (item.confirmed) continue
+            failedUploads[item.id] = item
+            _momentUploadFailures.update { it + MomentUploadFailure(item.id,
+                item.failure ?: if (item.attemptedPost) "Ứng dụng bị đóng khi đang xác nhận đăng ảnh."
+                    else "Ảnh chưa gửi xong. Có thể gửi tiếp.",
+                item.attemptedPost, showBanner = item.failure != null) }
+            publishUploadPreview(item, UploadPreviewStatus.FAILED)
         }
-        drainMomentUploads()
     }
 
     private fun restoreMomentUploads() {
@@ -1825,7 +1824,7 @@ class LocketViewModel(
                     val message = if (last != null && !last.isBefore(day))
                         "Chuỗi trên máy chủ đã cập nhật; không gửi lại ảnh khôi phục."
                     else "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng."
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message) else it } }
+                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message, showBanner = true) else it } }
                     return@withLock
                 }
                 if (item.attemptedPost) {
@@ -1833,7 +1832,7 @@ class LocketViewModel(
                     if (!activeAccount(item.owner)) return@withLock
                     val page = result.getOrNull()
                     if (page == null) {
-                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Không kiểm tra được lịch sử; hãy thử lại khi có mạng.") else it } }
+                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Không kiểm tra được lịch sử; hãy thử lại khi có mạng.", showBanner = true) else it } }
                         return@withLock
                     }
                     val existing = page.moments.firstOrNull { it.userUid == item.owner && item.thumbnailUrl != null && it.thumbnailUrl == item.thumbnailUrl }
@@ -1848,7 +1847,7 @@ class LocketViewModel(
                     }
                     // A missing recent page entry is not proof the mutation failed.
                     // Do not replay a potentially successful non-idempotent POST.
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng.") else it } }
+                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng.", showBanner = true) else it } }
                     return@withLock
                 }
                 // A retry is explicit. Keep the attemptedPost marker until a
@@ -1859,7 +1858,7 @@ class LocketViewModel(
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     item.failure = e.message ?: "Không lưu được trạng thái gửi lại"
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = item.failure!!) else it } }
+                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = item.failure!!, showBanner = true) else it } }
                     return@withLock
                 }
                 if (!activeAccount(item.owner)) return@withLock

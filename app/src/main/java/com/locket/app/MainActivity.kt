@@ -742,7 +742,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    if (isLoggedIn) uploadFailures.firstOrNull { it.id !in hiddenUploadFailures }?.let { failure ->
+                    if (isLoggedIn) uploadFailures.firstOrNull { it.showBanner && it.id !in hiddenUploadFailures }?.let { failure ->
                         com.locket.app.ui.components.FailureBanner(
                             title = "Gửi khoảnh khắc thất bại",
                             message = failure.message,

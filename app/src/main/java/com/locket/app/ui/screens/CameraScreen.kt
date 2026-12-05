@@ -125,6 +125,16 @@ fun CameraScreen(
     var extensionActive by remember { mutableStateOf(false) }
 
     val currentUser by viewModel.currentUser.collectAsState()
+    val uploadPreviews by viewModel.uploadPreviews.collectAsState()
+    val unfinishedUploads = remember(uploadPreviews, currentUser.uid) {
+        uploadPreviews.filter { it.owner == currentUser.uid && it.status != LocketViewModel.UploadPreviewStatus.CONFIRMED }
+            .sortedWith(compareBy<LocketViewModel.UploadPreview> { it.status != LocketViewModel.UploadPreviewStatus.FAILED }.thenBy { it.id })
+    }
+    val nextUpload = unfinishedUploads.firstOrNull()
+    var pendingPickerOpen by remember(currentUser.uid) { mutableStateOf(false) }
+    LaunchedEffect(unfinishedUploads.isEmpty()) {
+        if (unfinishedUploads.isEmpty()) pendingPickerOpen = false
+    }
     val friends by viewModel.friends.collectAsState()
     // Use the same cached group snapshot as Conversations, including on tab re-entry.
     val cachedGroupRows by viewModel.groupRows.collectAsState()
@@ -228,7 +238,7 @@ fun CameraScreen(
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
-    val cameraCovered = pauseCamera || rollcallOpen
+    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
     val cameraPaused = cameraCovered || capturedBitmap != null
     val canSwipe = !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null
     SideEffect {
@@ -1353,15 +1363,52 @@ fun CameraScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left: Photo stack / Gallery picker button
+                // Left: keep the same measured gallery slot. Restored or failed
+                // uploads take precedence without creating a new media copy.
                 Box(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
-                        .clickable(enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) { galleryLauncher.launch(arrayOf("image/*", "video/*")) },
+                        .clickable(
+                            enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto,
+                            onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
+                        ) {
+                            if (nextUpload != null) pendingPickerOpen = true
+                            else galleryLauncher.launch(arrayOf("image/*", "video/*"))
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(48.dp))
+                    if (nextUpload == null) {
+                        ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(48.dp))
+                    } else {
+                        val request = remember(nextUpload.thumbnail) {
+                            coil.request.ImageRequest.Builder(context).data(nextUpload.thumbnail)
+                                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
+                        }
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF252525))
+                            .border(1.5.dp, Color.White, RoundedCornerShape(10.dp))) {
+                            coil.compose.AsyncImage(model = request, contentDescription = "Ảnh chưa gửi xong",
+                                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(17.dp)
+                                .background(Color.Black.copy(alpha = .75f), CircleShape), contentAlignment = Alignment.Center) {
+                                Icon(if (nextUpload.status == LocketViewModel.UploadPreviewStatus.FAILED) Icons.Default.Refresh else Icons.Default.MoreHoriz,
+                                    contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            }
+                        }
+                    }
+                }
+                if (pendingPickerOpen && unfinishedUploads.isNotEmpty()) {
+                    AlertDialog(
+                        onDismissRequest = { pendingPickerOpen = false },
+                        title = { Text("Ảnh chưa gửi xong") },
+                        text = { PendingMomentPreviews(unfinishedUploads, viewModel, animate = true) },
+                        confirmButton = { TextButton(onClick = { pendingPickerOpen = false }) { Text("Đóng") } },
+                        dismissButton = { TextButton(onClick = {
+                            pendingPickerOpen = false
+                            galleryLauncher.launch(arrayOf("image/*", "video/*"))
+                        }) { Text("Chọn ảnh khác") } }
+                    )
                 }
 
                 // Center: Shutter Button
