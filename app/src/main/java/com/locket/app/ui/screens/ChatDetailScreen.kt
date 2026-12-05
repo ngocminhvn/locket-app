@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
 import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.SkeletonAsyncImage
@@ -313,9 +314,7 @@ fun ChatDetailScreen(
                         val draft = row.pending
                         if (draft != null) {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
-                                Text(draft.text, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Medium, softWrap = true,
-                                    modifier = Modifier.widthIn(max = chatBubbleMaxWidth()).clip(RoundedCornerShape(28.dp)).background(sentColor)
-                                        .padding(horizontal = 18.dp, vertical = 12.dp))
+                                ChatMessageContent(text = draft.text, own = true, background = sentColor)
                                 when {
                                     draft.failed -> ChatSendStatus("Lỗi", failed = true, onRetry = { viewModel.retryChatMessage(draft.token) })
                                     !draft.acknowledged -> ChatSendStatus("Đang gửi…")
@@ -722,26 +721,16 @@ private fun MessageBubble(
             badgeAtStart = msg.isMe,
             onReactionClick = onLongClick
         ) {
-            val shape = RoundedCornerShape(28.dp)
-            Text(
+            ChatMessageContent(
                 text = msg.text,
-                color = if (msg.isMe) Color.Black else Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                softWrap = true,
-                modifier = Modifier.widthIn(max = chatBubbleMaxWidth()).onGloballyPositioned { onBounds(it.boundsInRoot()) }.clip(shape)
-                    .background(if (msg.isMe) sentColor else bubbleColor)
-                    .then(if (msg.isMe) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.06f), shape))
-                    .combinedClickable(onClick = {}, onLongClick = onLongClick)
-                    .padding(horizontal = 18.dp, vertical = 12.dp)
+                own = msg.isMe,
+                background = if (msg.isMe) sentColor else bubbleColor,
+                modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
+                onLongClick = onLongClick
             )
         }
     }
 }
-
-/** Wrap chat text before it reaches the opposite edge, including pending messages. */
-@Composable
-private fun chatBubbleMaxWidth() = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
 
 /** Keep the real reaction attached to its message, outside the bubble's clip. */
 @Composable

@@ -56,6 +56,10 @@ import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.ChatMessageContent
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import com.locket.app.ui.components.chatBottomInsets
 import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.GroupAvatar
@@ -469,7 +473,23 @@ internal fun GroupsBrowseDialog(
                     }
                 }
                 else -> {
+                    val density = LocalDensity.current
+                    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                    var headerHeight by remember(id) { mutableStateOf(0.dp) }
+                    val headerBrush = remember {
+                        Brush.verticalGradient(
+                            0f to Color.Black,
+                            0.2667f to Color.Black.copy(alpha = 0.823f),
+                            0.4667f to Color.Black.copy(alpha = 0.676f),
+                            0.6667f to Color.Black.copy(alpha = 0.52f),
+                            0.8667f to Color.Black.copy(alpha = 0.18f),
+                            1f to Color.Transparent
+                        )
+                    }
+                    val header: @Composable (Modifier) -> Unit = { modifier ->
                     ChatHeader(
+                        modifier = modifier,
+                        background = headerBrush,
                         title = if (screen == "draft") groupName.ifBlank { "Nhóm mới" } else group?.let(::title) ?: "Nhóm",
                         onBack = { back() },
                         avatar = if (screen == "draft") null else ({
@@ -486,8 +506,10 @@ internal fun GroupsBrowseDialog(
                             screen = "info"
                         })
                     )
+                    }
 
                     if (screen == "draft") {
+                        header(Modifier)
                         LocketInputField(
                             value = groupName,
                             onValueChange = { groupName = it },
@@ -498,15 +520,15 @@ internal fun GroupsBrowseDialog(
                         )
                     }
 
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .clipToBounds()
-                            .padding(horizontal = 8.dp),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                         reverseLayout = true,
-                        contentPadding = PaddingValues(vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        contentPadding = PaddingValues(
+                            top = if (screen == "draft") 10.dp else headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp),
+                            bottom = 8.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(records, key = { _, m -> m.string("id").orEmpty() }) { index, m ->
                             val senderUid = m.string("user_id")
@@ -552,19 +574,11 @@ internal fun GroupsBrowseDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.End
                                     ) {
-                                        Text(
+                                        ChatMessageContent(
                                             text = text(m),
-                                            color = Color.Black,
-                                            fontSize = 18.sp,
-                                            modifier = Modifier
-                                                .widthIn(max = 260.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(Color(0xFFE5E5EA))
-                                                .combinedClickable(
-                                                    onClick = {},
-                                                    onLongClick = { deleteCandidate = m.string("id") }
-                                                )
-                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            own = true,
+                                            background = Color(0xFFF2F0EF),
+                                            onLongClick = { deleteCandidate = m.string("id") }
                                         )
                                     }
                                 } else {
@@ -599,14 +613,10 @@ internal fun GroupsBrowseDialog(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
                                             )
-                                            Text(
+                                            ChatMessageContent(
                                                 text = text(m),
-                                                color = Color.White,
-                                                fontSize = 18.sp,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(20.dp))
-                                                    .background(Color(0xFF262628))
-                                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                                own = false,
+                                                background = Color(0xFF262628)
                                             )
                                         }
                                     }
@@ -627,6 +637,11 @@ internal fun GroupsBrowseDialog(
                                 }
                             }
                         }
+                    }
+                    if (screen != "draft") {
+                        header(Modifier.align(Alignment.TopCenter)
+                            .onSizeChanged { headerHeight = with(density) { it.height.toDp() } })
+                    }
                     }
 
                     if (screen == "draft") {

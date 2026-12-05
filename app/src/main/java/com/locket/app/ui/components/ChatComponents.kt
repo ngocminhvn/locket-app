@@ -1,5 +1,7 @@
 package com.locket.app.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,11 +75,11 @@ internal fun ChatHeader(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f, fill = false)
             )
             if (onInfo != null) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Thông tin nhóm",
-                    tint = Color.White, modifier = Modifier.padding(end = 10.dp).size(26.dp))
+                    tint = Color.White, modifier = Modifier.padding(start = 4.dp, end = 10.dp).size(24.dp))
             }
         }
     }
@@ -137,7 +140,7 @@ internal fun ChatComposer(
                 }
             }
         } else if (showQuickEmojis) {
-            for (emoji in listOf("🔥", "😍", "💛")) {
+            for (emoji in listOf("🔥", "💛", "😍")) {
                 Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = !sending) { onQuickEmoji(emoji) },
                     contentAlignment = Alignment.Center) {
                     Text(emoji, fontSize = 27.sp)
@@ -148,4 +151,47 @@ internal fun ChatComposer(
             }
         }
     }
+}
+
+
+// A single emoji (including skin tones, flags, keycaps and ZWJ sequences) is
+// rendered as a large, unframed glyph. Ordinary text and multiple emoji stay
+// in the normal bubble. Restrict the match to the whole message.
+private const val EMOJI_BASE = "[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2300}-\\x{23FF}\\x{2B00}-\\x{2BFF}\\x{00A9}\\x{00AE}\\x{203C}\\x{2049}\\x{2122}\\x{2139}\\x{3030}\\x{303D}\\x{3297}\\x{3299}]"
+private const val EMOJI_PART = "$EMOJI_BASE\\x{FE0F}?[\\x{1F3FB}-\\x{1F3FF}]?"
+private val singleChatEmoji = Regex(
+    "(?:[0-9#*]\\x{FE0F}?\\x{20E3}|[\\x{1F1E6}-\\x{1F1FF}]{2}|$EMOJI_PART(?:\\x{200D}$EMOJI_PART)*(?:[\\x{E0020}-\\x{E007E}]+\\x{E007F})?)"
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ChatMessageContent(
+    text: String,
+    own: Boolean,
+    background: Color,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null
+) {
+    val emojiOnly = singleChatEmoji.matches(text.trim())
+    val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
+    val shape = RoundedCornerShape(28.dp)
+    val interaction = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+    } else Modifier
+    val surface = if (emojiOnly) {
+        Modifier.padding(horizontal = 4.dp)
+    } else {
+        Modifier.clip(shape).background(background)
+            .then(if (own) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.06f), shape))
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    }
+    Text(
+        text = if (emojiOnly) text.trim() else text,
+        color = if (own) Color.Black else Color.White,
+        fontSize = if (emojiOnly) 56.sp else 16.sp,
+        lineHeight = if (emojiOnly) 60.sp else 21.sp,
+        fontWeight = FontWeight.Medium,
+        softWrap = !emojiOnly,
+        modifier = modifier.widthIn(max = maxWidth).then(interaction).then(surface)
+    )
 }
