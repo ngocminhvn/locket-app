@@ -2513,7 +2513,23 @@ class LocketViewModel(
     internal suspend fun cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
         if (!activeAccount(account) || _outgoingRequests.value.account != account ||
             _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
-        val cancelled = apiClient.cancelOutgoingFriendRequest(account, uid).getOrThrow() == true && activeAccount(account)
+        val result = apiClient.cancelOutgoingFriendRequest(account, uid)
+        if (!activeAccount(account)) return false
+        // If the callable acknowledgement is ambiguous, verify the authoritative
+        // outbox once instead of retrying a mutation that may already have succeeded.
+        val confirmedAbsent = if (result.getOrNull() != true) {
+            try {
+                val ids = apiClient.fetchOutgoingFriendRequestIds(account)
+                activeAccount(account) && uid !in ids
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+        } else false
+        if (!activeAccount(account)) return false
+        val cancelled = result.getOrNull() == true || confirmedAbsent
+        if (!cancelled) result.getOrThrow()
         if (cancelled) {
             com.locket.app.push.FriendRequestPushJob.forgetOutgoing(LocketApplication.instance, account, uid)
             val current = _outgoingRequests.value

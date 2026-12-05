@@ -1538,8 +1538,29 @@ class LocketApiClient(
                     addProperty("direction", direction)
                 })
             }
-            confirmDeletion("deleteFriendRequest", payload, userUid, error,
-                policy = DeleteConfirmation.Policy.FRIEND_REQUEST_ACK, expectedOwner = account)
+            // This callable's live success response is HTTP 200 {"result":{}}.
+            // Handle it at the endpoint boundary, not through generic deletion policies.
+            check(!account.isNullOrBlank() && getUid() == account && userUid.isNotBlank()) {
+                "Phiên đăng nhập hoặc UID không hợp lệ"
+            }
+            check(ensureFreshToken() && getUid() == account) { "Phiên đăng nhập đã thay đổi" }
+            val bytes = callEndpointBytes(
+                "deleteFriendRequest", payload.toString().toByteArray(Charsets.UTF_8),
+                propagateFailure = true, cancellable = true, expectedUid = account, requiredHttpCode = 200
+            ) ?: error("Không nhận được phản hồi máy chủ")
+            check(getUid() == account) { "Phiên đăng nhập đã thay đổi" }
+            val body = bytes.toString(Charsets.UTF_8)
+            val envelope = org.json.JSONObject(body)
+            val result = envelope.optJSONObject("result")
+            if (envelope.length() == 1 && result != null && result.length() == 0) {
+                return@withContext Result.success(true)
+            }
+            val root = com.google.gson.JsonParser.parseString(body)
+            if (DeleteConfirmation.confirms(root, userUid, DeleteConfirmation.Policy.FRIEND_REQUEST_ACK)) {
+                Result.success(true)
+            } else {
+                Result.failure(Exception(momentResponseDiagnostic("deleteFriendRequest", 200, body, error)))
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
