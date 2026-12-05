@@ -1042,7 +1042,7 @@ class LocketViewModel(
     private var lastStreakReadAt = 0L
 
     private fun readStreakCache(owner: String): StreakSnapshot? = runCatching {
-        val fields = sessionManager.readAux(owner, "server_streak_display_v1")?.split('|') ?: return null
+        val fields = sessionManager.readAux(owner, "server_streak_display_v1")?.split('|') ?: return@runCatching null
         require(fields.size == 3)
         val count = fields[1].toInt()
         val last = fields[2].takeIf(String::isNotBlank)?.let(java.time.LocalDate::parse)
@@ -1090,6 +1090,7 @@ class LocketViewModel(
         lastStreakReadAt = 0L
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal fun observeOwnStreak(account: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<OwnStreakDisplay> = flow {
         cacheReady.await()
         cacheClearJob?.join()
@@ -1098,13 +1099,16 @@ class LocketViewModel(
         } else {
             if (displayStreak.value?.owner != account) displayStreak.value = readStreakCache(account)
             refreshDisplayStreak(account)
-            emitAll(combine(cache.observeOwnStreak(account, today, zone), displayStreak) { local, snapshot ->
+            // Stop the local history streak query while a current authoritative
+            // snapshot is available; re-subscribe only when a fallback is needed.
+            emitAll(displayStreak.flatMapLatest { snapshot ->
                 val server = snapshot?.takeIf { it.owner == account && it.fetchedDay == today }?.streak
-                if (server == null || (server.lastUpdated?.isAfter(today) == true)) OwnStreakDisplay(local, false)
-                else {
+                if (server == null || (server.lastUpdated?.isAfter(today) == true)) {
+                    cache.observeOwnStreak(account, today, zone).map { OwnStreakDisplay(it, false) }
+                } else {
                     val count = if (server.lastUpdated == today || server.lastUpdated == today.minusDays(1))
                         server.count else 0
-                    OwnStreakDisplay(count, true)
+                    flowOf(OwnStreakDisplay(count, true))
                 }
             }.distinctUntilChanged())
         }

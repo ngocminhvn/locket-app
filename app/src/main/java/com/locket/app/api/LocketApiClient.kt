@@ -1757,12 +1757,8 @@ class LocketApiClient(
      * [{user, viewed_at}], map qua toMomentView {userId, timestamp}).
      * CHI OWNER xem duoc — probe 27/11 tra 401 "User does not have access
      * to this moment" cho moment cua ban. Tra ve SO LUOT XEM (do dai
-     * moment_views, trang dau). end_before (cursor phan trang) khong gui
-     * o trang dau, dung nhu lan goi dau cua goc; format timestamp cua
-     * end_before chua co response that de xac minh nen chua loop them
-     * trang — so hien la so nguoi xem o trang dau.
-     * Loi/401 -> Result.failure de UI an chip, khong hien so gia.
-     * Chua live-verify cho moment cua minh.
+     * moment_views; optional end_before is requested only when the user loads another page.
+     * The raw viewed_at timestamp is preserved; live cursor verification is still required.
      */
     // end_before is documented statically; preserve the raw viewed_at JSON.
     // Cursor wire format remains subject to live verification.
@@ -1770,19 +1766,41 @@ class LocketApiClient(
 
     suspend fun getMomentViews(momentUid: String, endBefore: JsonElement? = null): Result<MomentViewsPage> = withContext(Dispatchers.IO) {
         try {
-            if (!ensureFreshToken()) error("Chưa đăng nhập")
+            val owner = getUid()
+            check(!owner.isNullOrBlank() && momentUid.isNotBlank() && ensureFreshToken() && getUid() == owner) {
+                "Phiên đăng nhập không hợp lệ"
+            }
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("moment_uid", momentUid)
                     if (endBefore != null) add("end_before", endBefore.deepCopy())
                 })
             }
-            val response = callEndpoint("getMomentViews", payload) ?: error("Không nhận được phản hồi")
-            val status = response.get("status")?.takeUnless { it.isJsonNull }
-            if ((status != null && status.asString.toIntOrNull() != 200) ||
-                response.get("error")?.let { !it.isJsonNull } == true ||
-                response.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } == true)
-                error(callableError(response, "Không xem được lượt xem"))
+            val bytes = callEndpointBytes("getMomentViews", payload.toString().toByteArray(Charsets.UTF_8),
+                propagateFailure = true, cancellable = true, expectedUid = owner)
+                ?: error("Không nhận được phản hồi")
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
+                ?: error("Phản hồi không hợp lệ")
+            val response = root.get("result")?.let {
+                check(it.isJsonObject) { "Result không hợp lệ" }
+                it.asJsonObject
+            } ?: root
+            fun hasFailure(obj: JsonObject): Boolean {
+                val status = obj.get("status")?.takeUnless { it.isJsonNull }
+                if (status != null && runCatching { status.asString.toInt() == 200 }.getOrDefault(false).not()) return true
+                if (obj.get("success")?.takeUnless { it.isJsonNull }?.let {
+                    !it.isJsonPrimitive || !it.asJsonPrimitive.isBoolean || !it.asBoolean
+                } == true) return true
+                return listOf("error", "errors").any { name ->
+                    obj.get(name)?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } == true
+                }
+            }
+            val data = response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+            val nested = data?.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+            check(listOfNotNull(root, response, data, nested).none(::hasFailure)) {
+                callableError(response, "Không xem được lượt xem")
+            }
             // moment_views nam o response.data (phong thu them data.data.*).
             val viewsArr: JsonArray? = when {
                 response.has("moment_views") -> response.getAsJsonArray("moment_views")
