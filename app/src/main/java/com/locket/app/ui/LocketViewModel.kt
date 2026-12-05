@@ -1138,6 +1138,7 @@ class LocketViewModel(
             }
             _activeConversationId.value?.let { startChatListener(it) }
         } else {
+            com.locket.app.push.ActivePushChat.clear()
             streakDisplayJob?.cancel(); streakDisplayJob = null
             feedListenJob?.cancel(); feedListenJob = null
             chatListenJob?.cancel(); chatListenJob = null
@@ -1277,6 +1278,7 @@ class LocketViewModel(
         val account = sessionManager.currentUser.uid
         if (!foreground || !activeAccount(account)) return
         chatListenJob?.cancel()
+        val pushChat = com.locket.app.push.ActivePushChat.Entry(account, convId)
         chatListenJob = viewModelScope.launch {
             var retry = 1_000L
             while (foreground && activeAccount(account) && _activeConversationId.value == convId) {
@@ -1289,7 +1291,11 @@ class LocketViewModel(
                             if (!activeAccount(account) || _activeConversationId.value != convId) return@withLock
                             applyChatDelta(account, convId, delta.upserts, delta.deletedIds)
                         }
-                        if (delta.ready) { retry = 1_000L; _chatRealtime.value = true }
+                        if (delta.ready) {
+                            retry = 1_000L; _chatRealtime.value = true
+                            if (foreground && activeAccount(account) && _activeConversationId.value == convId)
+                                com.locket.app.push.ActivePushChat.set(pushChat)
+                        }
                         val newest = delta.upserts.maxByOrNull { it.createdAtMs }?.id
                         if (sendsReadReceipts(account) && newest != null && chatMarkedThrough[convId] != newest) {
                             apiClient.markConversationAsRead(convId).onSuccess {
@@ -1301,7 +1307,10 @@ class LocketViewModel(
                 catch (e: LinkageError) { listenerLinkageFailure(e); retry = 120_000L }
                 catch (e: Exception) { if (com.locket.app.api.slowListenRetry(e)) retry = 120_000L
                     android.util.Log.w("LocketListen", "Chat Listen disconnected: " + com.locket.app.api.listenDiagnostic(e)) }
-                finally { _chatRealtime.value = false }
+                finally {
+                    com.locket.app.push.ActivePushChat.clear(pushChat)
+                    _chatRealtime.value = false
+                }
                 if (foreground && activeAccount(account) && _activeConversationId.value == convId) {
                     if (hasRealtimeNetwork()) fetchChatMessagesAndMarkRead(convId, incremental = true)
                     kotlinx.coroutines.delay(retry + kotlin.random.Random.nextLong(0L, retry / 4 + 1))
@@ -1612,6 +1621,7 @@ class LocketViewModel(
      * hien trang trong that; gui tin se tao cuoc tro chuyen tren server.
      */
     fun closeChat() {
+        com.locket.app.push.ActivePushChat.clear()
         chatOpenJob?.cancel()
         chatListenJob?.cancel(); chatListenJob = null
         _chatRealtime.value = false

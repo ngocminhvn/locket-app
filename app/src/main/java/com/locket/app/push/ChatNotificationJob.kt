@@ -71,6 +71,10 @@ class ChatNotificationJob : JobService() {
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
         if (!active() || owner != expectedOwner) return true
+        if (isAppInForeground(app) && ActivePushChat.matches(owner, conversationId)) {
+            app.cancelChatMessage(conversationId)
+            return true
+        }
         val api = LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },
             getUid = { owner.takeIf { active() } },
@@ -183,6 +187,7 @@ class ChatNotificationJob : JobService() {
 
 /** True when this process owns a foreground or visible activity. */
 internal fun isAppInForeground(context: Context): Boolean {
+    if (context.getSystemService(android.os.PowerManager::class.java)?.isInteractive == false) return false
     val manager = context.getSystemService(ActivityManager::class.java) ?: return false
     val process = manager.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() } ?: return false
     return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE

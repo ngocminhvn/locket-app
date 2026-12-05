@@ -33,6 +33,34 @@ class LocketPushService : FirebaseMessagingService() {
             Log.i(PushBridge.TAG, "FCM ignored: logout in progress")
             return
         }
+        val owner = session.currentUser.uid
+        val key = message.messageId?.takeIf { it.isNotBlank() }?.let {
+            java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray(Charsets.UTF_8))
+                .take(16).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        }
+        // The messaging service serializes onMessageReceived callbacks. Record
+        // after dispatch, so a failed dispatch does not suppress redelivery.
+        if (key != null && recentPushIds(app, owner).any { it.substringAfter(':') == key }) return
+        dispatchMessage(app, message)
+        if (key != null && session.isLoggedIn && session.currentUser.uid == owner && !PushBridge.loggingOut) {
+            synchronized(session) {
+                val ids = recentPushIds(app, owner)
+                session.writeAux(owner, "fcm_delivered_v1", (ids +
+                    "${System.currentTimeMillis()}:$key").takeLast(64).joinToString(";"))
+            }
+        }
+    }
+
+    private fun recentPushIds(app: LocketApplication, owner: String): List<String> {
+        val now = System.currentTimeMillis()
+        return app.sessionManager.readAux(owner, "fcm_delivered_v1").orEmpty().split(';').filter {
+            val at = it.substringBefore(':').toLongOrNull()
+            at != null && now - at in 0L..600_000L
+        }.takeLast(64)
+    }
+
+    private fun dispatchMessage(app: LocketApplication, message: RemoteMessage) {
+        val session = app.sessionManager
         val data = message.data
         val type = data["type"]
         val route = PushRoute.parse(type, data["conversationId"], data["moment"], data["groupId"], data["post_uid"])
@@ -45,6 +73,7 @@ class LocketPushService : FirebaseMessagingService() {
                 Log.w(PushBridge.TAG, "Chat push without conversationId")
                 return
             }
+            if (isAppInForeground(app) && ActivePushChat.matches(session.currentUser.uid, conversationId)) return
             // Realtime only runs while the app is foreground. A background chat
             // signal becomes a notification backed by a fresh API read. Post a
             // provisional alert immediately so a slow or failed API read cannot
@@ -63,12 +92,15 @@ class LocketPushService : FirebaseMessagingService() {
             return
         }
         val notification = message.notification
-        if (route?.type == "group-moment" || type in GROUP_CHAT_TYPES || type in ROLLCALL_TYPES) {
+        if (route?.type == "group-moment" || route?.type == "group-moment-reaction" ||
+            type in GROUP_CHAT_TYPES || type in ROLLCALL_TYPES) {
             if (route?.type == "group-moment") {
                 // Feed includes group moments; trigger the same one-shot refresh.
                 WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
             }
-            val group = route?.takeIf { it.type == "group-moment" || type in GROUP_CHAT_TYPES }?.target
+            if (route?.type == "group-moment-reaction" && notification == null) return
+            val group = route?.takeIf { it.type == "group-moment" || it.type == "group-moment-reaction" ||
+                type in GROUP_CHAT_TYPES }?.target
             if (group != null && isAppInForeground(app) &&
                 ActivePushGroup.current == ActivePushGroup.Entry(session.currentUser.uid, group)) {
                 Log.i(PushBridge.TAG, "Group push suppressed: conversation already visible")
@@ -112,7 +144,8 @@ class LocketPushService : FirebaseMessagingService() {
             android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val channel = when {
             type == "group-user-added" || type == "group-user-removed" -> "group-membership" to "Thành viên nhóm"
-            type in GROUP_CHAT_TYPES || route?.type == "group-moment" -> "group-chat" to "Thông báo nhóm"
+            type in GROUP_CHAT_TYPES || route?.type == "group-moment" || route?.type == "group-moment-reaction" ->
+                "group-chat" to "Thông báo nhóm"
             type in ROLLCALL_TYPES -> "rollcall" to "Rollcall"
             else -> "high-priority" to "Thông báo Locket"
         }
@@ -136,11 +169,13 @@ class LocketPushService : FirebaseMessagingService() {
         if (route != null) {
             // Use the original verified event type for reparsing on tap.
             intent.putExtra("type", type)
-            if (route.type == "group-moment" || type in GROUP_CHAT_TYPES) intent.putExtra("groupId", route.target)
+            if (route.type == "group-moment" || route.type == "group-moment-reaction" || type in GROUP_CHAT_TYPES)
+                intent.putExtra("groupId", route.target)
             else if (type == "moment" || type == "moment-reaction") intent.putExtra("moment", route.target)
             else if (type in ROLLCALL_TYPES) intent.putExtra("post_uid", route.target)
         }
-        val groupId = route?.takeIf { it.type == "group-moment" || type in GROUP_CHAT_TYPES }?.target
+        val groupId = route?.takeIf { it.type == "group-moment" || it.type == "group-moment-reaction" ||
+            type in GROUP_CHAT_TYPES }?.target
         val owner = app.sessionManager.currentUser.uid
         val tag = if (groupId != null) "fcm-group:$owner:$groupId:${channel.first}" else "fcm-event"
         val id = if (groupId != null) groupId.hashCode() else messageId?.hashCode() ?: System.nanoTime().hashCode()

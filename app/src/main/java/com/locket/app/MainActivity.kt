@@ -283,7 +283,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed", "group-moment" -> {
+                        "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed",
+                        "group-moment", "group-moment-reaction" -> {
                             currentScreen = "chat"
                             notificationGroupTarget = route.target
                             viewModel.requestGroupRefresh()
