@@ -29,6 +29,12 @@
     return-void
 .end method
 
+.method public static init()V
+    .locals 0
+
+    return-void
+.end method
+
 .method private static findField(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/reflect/Field;
     .locals 3
     .annotation system Ldalvik/annotation/Signature;

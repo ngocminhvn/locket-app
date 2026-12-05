@@ -1,2 +1,2 @@
-Build Dev: reCAPTCHA via com.locket.Locket package alias
+Build Dev: SignatureKiller via ContentProvider (dex method-id limit fix)
 Source: pending

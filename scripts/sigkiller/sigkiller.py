@@ -42,6 +42,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "template"
 KILLER_CLASS = "bin.mt.signature.KillerApplication"
+KILLER_PROVIDER = "bin.mt.signature.KillerProvider"
 KILLER_SMALI = "Lbin/mt/signature/KillerApplication;"
 ANDROID_APP = "Landroid/app/Application;"
 ORIGIN_ASSET = Path("assets/SignatureKiller/origin.apk")
@@ -399,6 +400,33 @@ def set_manifest_app_name(manifest: Path, name: str) -> None:
     write_text(manifest, text[:app_m.start()] + new_tag + text[app_m.end():])
 
 
+def add_killer_provider(decoded: Path, package: str) -> None:
+    """Register the ContentProvider that triggers KillerApplication.<clinit>.
+
+    Subclassing the app's Application class adds a method reference to
+    classes.dex. When that dex is already at the 65536 method-id limit (common
+    for large release builds), smali can no longer assemble it. Content
+    providers are created before Application.onCreate, so they are an equally
+    early hook that only lives in the injected classesN.dex.
+    """
+    manifest = decoded / "AndroidManifest.xml"
+    text = read_text(manifest)
+    if KILLER_PROVIDER in text:
+        return
+    app_m = re.search(r"<application\b[^>]*>", text)
+    if not app_m:
+        die("cannot find <application> in AndroidManifest.xml")
+    authority = f"{package}.sigkiller"
+    tag = (
+        f'\n        <provider\n'
+        f'            android:name="{KILLER_PROVIDER}"\n'
+        f'            android:authorities="{authority}"\n'
+        f'            android:exported="false"\n'
+        f'            android:initOrder="2147483647" />'
+    )
+    write_text(manifest, text[:app_m.end()] + tag + text[app_m.end():])
+
+
 def normalize_class_name(name: str, package: str) -> str:
     if name.startswith("."):
         return package + name
@@ -555,14 +583,9 @@ def main() -> int:
         killer = smali_out / "bin/mt/signature/KillerApplication.smali"
         patch_killer_smali(killer, package, cert_b64)
 
-        # 2) make the real Application inherit from KillerApplication
-        _, _, app_name = manifest_info(decoded / "AndroidManifest.xml")
-        if not app_name:
-            set_manifest_app_name(decoded / "AndroidManifest.xml", KILLER_CLASS)
-            print(f"manifest: android:name -> {KILLER_CLASS}")
-        else:
-            path, cls = patch_application_class(decoded, app_name, package)
-            print(f"application: {cls} now extends {KILLER_CLASS} ({path.relative_to(decoded)})")
+        # 2) run the killer from a provider so classes.dex stays untouched
+        add_killer_provider(decoded, package)
+        print(f"manifest: added {KILLER_PROVIDER} content provider")
 
         # 3) optional FIS package-header override for non-original applicationIds
         if args.fis_package:
