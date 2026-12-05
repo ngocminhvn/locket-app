@@ -1,2 +1,2 @@
-Build Dev: reCAPTCHA Enterprise tokens for V2 callables
-Source: 1cdfa06
+Build Dev: reCAPTCHA Enterprise tokens for V2 callables (desugaring enabled)
+Source: pending

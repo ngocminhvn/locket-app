@@ -59,6 +59,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // com.google.android.recaptcha:recaptcha requires desugared java.util
+        // APIs on minSdk 26.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
@@ -126,6 +129,7 @@ dependencies {
     // reCAPTCHA Enterprise tokens for the callables whose original client sends
     // a body `recaptcha_token` when Firebase App Check is unavailable.
     implementation("com.google.android.recaptcha:recaptcha:18.8.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     // Authenticated Firestore Listen (existing REST session; no second sign-in).
     implementation("com.google.api.grpc:grpc-google-cloud-firestore-v1:3.44.0")
     implementation("io.grpc:grpc-okhttp:1.81.0")
