@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Rect as AndroidRect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Rational
@@ -348,7 +350,8 @@ fun CameraScreen(
                     catch (_: Exception) { cameraSelector }
                 }
                 val rotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
-                val viewPort = ViewPort.Builder(Rational(1, 1), rotation).setScaleType(ViewPort.FILL_CENTER).build()
+                val viewPort = previewView.viewPort
+                    ?: ViewPort.Builder(Rational(1, 1), rotation).setScaleType(ViewPort.FILL_CENTER).build()
                 previewView.setScreenFlashWindow(activity?.window)
                 fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean): Camera {
                     unbindOwned()
@@ -356,8 +359,10 @@ fun CameraScreen(
                         // Do not constrain the live stream to the upload resolution.
                         // Keep the ordinary photo preview SDR, avoiding HDR-to-SDR shifts.
                         if (!hdr && !extension) setDynamicRange(DynamicRange.SDR)
+                        // Preview stabilization can narrow the live field of view relative to
+                        // a full-resolution still. Keep it for quick photos/video, not HQ stills.
                         if (advanced && cameraPreferences.stabilization && !extension &&
-                            standard.stabilization) setPreviewStabilizationEnabled(true)
+                            standard.stabilization && !requestedHighQuality) setPreviewStabilizationEnabled(true)
                     }.build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val photo = ImageCapture.Builder()
                         .setTargetRotation(rotation)
@@ -691,8 +696,9 @@ fun CameraScreen(
             return
         }
 
-        // Explicit still capture can differ from the live preview.
-        // Keep the existing crop, rotation, mirroring and exact upload preparation.
+        // Snapshot the visible sensor region on the UI thread before starting a still.
+        // A square JPEG crop alone does not guarantee the same field of view.
+        val previewSensorRegion = visiblePreviewSensorRegion(previewView)
         val mirrorPhoto = frontCamera && cameraPreferences.mirror
         capture.takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -703,11 +709,11 @@ fun CameraScreen(
                 try {
                     val buffer = image.planes[0].buffer.duplicate()
                     val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
-                    photo = imageProxyToBitmap(image, mirrorPhoto, bytes)
+                    val crop = stillCropForPreview(image, previewSensorRegion)
+                    photo = imageProxyToBitmap(image, mirrorPhoto, bytes, crop)
                     originalJpeg = bytes
                     // A raw still may differ from the actual preview crop or mirror.
                     // Only pass through when it represents the very same square frame.
-                    val crop = image.cropRect
                     if (!mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
                         image.width == image.height && crop.left == 0 && crop.top == 0 &&
                         crop.width() == image.width && crop.height() == image.height &&
@@ -1633,12 +1639,52 @@ private fun cameraQuickZoomRatios(min: Float, max: Float): List<Float> {
 private fun formatCameraZoom(ratio: Float): String =
     String.format(java.util.Locale.US, "%.1f", ratio).removeSuffix(".0") + "×"
 
-private fun imageProxyToBitmap(image: ImageProxy, mirror: Boolean, bytes: ByteArray): Bitmap {
+// CameraX transforms are expressed in sensor coordinates and unrotated image
+// buffer coordinates. Save only geometry, never a second preview bitmap.
+private fun visiblePreviewSensorRegion(view: PreviewView): RectF? {
+    if (view.width <= 0 || view.height <= 0 ||
+        view.previewStreamState.value != PreviewView.StreamState.STREAMING) return null
+    val sensorToView = view.sensorToViewTransform ?: return null
+    val viewToSensor = Matrix()
+    if (!sensorToView.invert(viewToSensor)) return null
+    val region = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+    if (!viewToSensor.mapRect(region) || region.isEmpty ||
+        !region.left.isFinite() || !region.top.isFinite() ||
+        !region.right.isFinite() || !region.bottom.isFinite()) return null
+    return region
+}
+
+private fun stillCropForPreview(image: ImageProxy, previewSensorRegion: RectF?): AndroidRect {
+    val fallback = AndroidRect(image.cropRect)
+    if (previewSensorRegion == null) return fallback
+    val mapped = RectF(previewSensorRegion)
+    if (!image.imageInfo.sensorToBufferTransformMatrix.mapRect(mapped) ||
+        mapped.isEmpty || !mapped.left.isFinite() || !mapped.top.isFinite() ||
+        !mapped.right.isFinite() || !mapped.bottom.isFinite()) return fallback
+
+    // Metadata may be unavailable/inconsistent on OEM extension sessions.
+    // Do not invent a zoom or crop a small sliver if the regions do not agree.
+    val expectedArea = mapped.width() * mapped.height()
+    if (!expectedArea.isFinite() || expectedArea <= 0f ||
+        !mapped.intersect(RectF(fallback)) ||
+        mapped.width() * mapped.height() < expectedArea * 0.98f) return fallback
+
+    val crop = AndroidRect(
+        mapped.left.roundToInt(), mapped.top.roundToInt(),
+        mapped.right.roundToInt(), mapped.bottom.roundToInt()
+    )
+    if (crop.isEmpty) return fallback
+    android.util.Log.d("LocketCamera", "still viewport crop: $fallback -> $crop")
+    return crop
+}
+
+private fun imageProxyToBitmap(
+    image: ImageProxy, mirror: Boolean, bytes: ByteArray, rect: AndroidRect
+): Bitmap {
     val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         ?: error("Không giải mã được ảnh JPEG")
 
-    // ImageProxy.cropRect is expressed in the unrotated buffer coordinates.
-    val rect = image.cropRect
+    // The effective crop is expressed in the unrotated buffer coordinates.
     val scaleX = source.width.toFloat() / image.width
     val scaleY = source.height.toFloat() / image.height
     val left = (rect.left * scaleX).toInt().coerceIn(0, source.width - 1)
