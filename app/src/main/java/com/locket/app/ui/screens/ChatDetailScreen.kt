@@ -176,6 +176,11 @@ fun ChatDetailScreen(
     val cachedAttachments by viewModel.cachedChatAttachments.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val friendsByUid = remember(friends, friend) { (friends + friend).associateBy { it.uid } }
+    val density = LocalDensity.current
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var headerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
+    val topPadding = headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp)
+
     // Conversation detail uses only genuine attached moment thumbnails.
     val conversationUrl = remember(messages, activeConversationId) {
         messages.asReversed().firstOrNull { it.conversationId == activeConversationId && !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
@@ -272,14 +277,6 @@ fun ChatDetailScreen(
     ) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.boundsInRoot().topLeft }) {
             Column(Modifier.fillMaxSize()) {
-                ChatHeader(
-                    title = headerName,
-                    onBack = onBack,
-                    background = topChrome,
-                    avatar = {
-                        ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
-                    }
-                )
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // Message Stream: tin nhan that tu server (cache Room + sync)
             if (isChatLoading && messages.isEmpty() && pendingHere.isEmpty()) {
@@ -309,7 +306,7 @@ fun ChatDetailScreen(
                         .fillMaxSize()
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
-                    contentPadding = PaddingValues(vertical = 8.dp),
+                    contentPadding = PaddingValues(top = topPadding, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(chatRows, key = { it.key }) { row ->
@@ -472,6 +469,18 @@ fun ChatDetailScreen(
                 }
             }
 
+                    // Preserve the original floating, translucent header: messages
+                    // scroll underneath it, while the composer reserves its own IME-safe space.
+                    ChatHeader(
+                        title = headerName,
+                        onBack = onBack,
+                        background = topChrome,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                            .onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
+                        avatar = {
+                            ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
+                        }
+                    )
                 }
                 ChatComposer(
                     value = inputMessage,

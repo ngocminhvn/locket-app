@@ -43,10 +43,11 @@ internal fun ChatHeader(
     onBack: () -> Unit,
     avatar: (@Composable () -> Unit)? = null,
     onInfo: (() -> Unit)? = null,
-    background: Brush = SolidColor(Color.Black)
+    background: Brush = SolidColor(Color.Black),
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(background)
+        modifier = modifier.fillMaxWidth().background(background)
             .statusBarsPadding()
             .padding(horizontal = 4.dp, vertical = 10.dp).padding(bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically
