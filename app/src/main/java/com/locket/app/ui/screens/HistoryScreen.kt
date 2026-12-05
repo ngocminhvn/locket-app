@@ -831,7 +831,12 @@ internal fun rememberHistoryDate(): Pair<java.time.LocalDate, java.time.ZoneId> 
         return java.time.LocalDate.now(zone) to zone
     }
     var date by remember { mutableStateOf(currentDate()) }
-    androidx.compose.runtime.DisposableEffect(context) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(context, lifecycle) {
+        val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) date = currentDate()
+        }
+        lifecycle.addObserver(lifecycleObserver)
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
                 date = currentDate()
@@ -845,7 +850,10 @@ internal fun rememberHistoryDate(): Pair<java.time.LocalDate, java.time.ZoneId> 
         androidx.core.content.ContextCompat.registerReceiver(
             context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        onDispose { context.unregisterReceiver(receiver) }
+        onDispose {
+            lifecycle.removeObserver(lifecycleObserver)
+            context.unregisterReceiver(receiver)
+        }
     }
     return date
 }

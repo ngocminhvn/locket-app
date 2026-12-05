@@ -52,8 +52,10 @@ object LocketWidgetUpdater {
     private data class CountState(val checkedAt: Long, val fullAt: Long, val scannedAt: Long, val posts: Map<String, Long>)
     // An authoritative snapshot can move backwards after a deletion. Its
     // watermark prevents a stale Room/preferences row from winning again.
-    private data class ServerSnapshot(val latest: Moment?, val rejectThrough: Long)
-    private data class FetchResult(val moment: Moment?, val authoritative: Boolean, val unchanged: Boolean)
+    private data class ServerSnapshot(val latest: Moment?, val rejectThrough: Long,
+        val provisionalExcluded: List<String>? = null)
+    private data class FetchResult(val moment: Moment?, val authoritative: Boolean, val unchanged: Boolean,
+        val historyOnly: Boolean = false)
     private data class Suspect(val baselineId: String, val replacementId: String?)
 
     // Private persistent artwork, one file per widget. Filename binds the
@@ -225,7 +227,9 @@ object LocketWidgetUpdater {
             val snapshot = if (active()) session.readAux(owner, snapshotKey)?.let {
                 runCatching { gson.fromJson(it, ServerSnapshot::class.java) }.getOrNull()
             } else null
-            val local = listOfNotNull(allowed(cachedMoment), allowed(manualMoment)).maxByOrNull { it.timestampSeconds }
+            val provisionalExcluded = snapshot?.provisionalExcluded.orEmpty()
+            val local = listOfNotNull(allowed(cachedMoment), allowed(manualMoment))
+                .filterNot { it.id in provisionalExcluded }.maxByOrNull { it.timestampSeconds }
             val priorDisplayed = if (active()) session.readAux(owner, "widget_displayed_moment:$id")?.let {
                 runCatching { gson.fromJson(it, Moment::class.java) }.getOrNull()
             } else null
@@ -245,15 +249,19 @@ object LocketWidgetUpdater {
                     api.fetchMomentsFeed(baseline?.id).mapCatching { page ->
                         val candidate = page.moments.filter { it.id !in deleted }.maxByOrNull { it.timestampSeconds }
                         val suspectKey = "widget_suspect_latest:$selection"
-                        if (candidate != null && (baseline == null || candidate.id == baseline.id ||
+                        if (page.notModified && candidate == null && baseline != null && baseline.id !in deleted) {
+                            // Live: 304 confirms the latest canonical UID remains current.
+                            session.writeAux(owner, suspectKey, null)
+                            FetchResult(baseline, false, true)
+                        } else if (candidate != null && (baseline == null || candidate.id == baseline.id ||
                                 candidate.timestampSeconds >= baseline.timestampSeconds)) {
                             session.writeAux(owner, suspectKey, null)
                             FetchResult(candidate, true, candidate.id == baseline?.id)
                         } else if (baseline == null && candidate == null && priorDisplayed == null) {
                             FetchResult(null, false, true)
                         } else {
-                            // A 304/empty/older reply is ambiguous, not proof of
-                            // deletion. Verify only on this event, never on a timer.
+                            // A 200 empty/older reply still needs History corroboration.
+                            // Verify only on this event, never on a timer.
                             val check = api.fetchHistoryPage(limit = 1)
                             val history = check.getOrNull()
                             if (history == null) {
@@ -293,7 +301,8 @@ object LocketWidgetUpdater {
                                     } else false
                                     val accept = alreadyCorroborated || corroboratedNow
                                     session.writeAux(owner, suspectKey, if (accept) null else gson.toJson(suspect))
-                                    FetchResult(if (accept) replacement else baseline, accept, !accept)
+                                    FetchResult(if (accept) replacement else baseline, accept, !accept,
+                                        historyOnly = accept && (candidate == null || candidate.id != replacement?.id))
                                 }
                             }
                         }
@@ -304,7 +313,8 @@ object LocketWidgetUpdater {
                         val moment = page.moments.firstOrNull { it.id !in deleted && it.userUid == selection }
                         if (moment == null && page.nextPageToken != null) {
                             FetchResult(baseline, false, true)
-                        } else FetchResult(moment, true, moment?.id == baseline?.id)
+                        } else FetchResult(moment, true, moment?.id == baseline?.id,
+                            historyOnly = moment?.id != baseline?.id)
                     }
                 }).also { fetched[selection] = it }
                 if (result.isFailure) {
@@ -323,9 +333,17 @@ object LocketWidgetUpdater {
                     if (!stillCurrent(id, selection)) continue
                     // No re-affirmation of old cached snapshots on ambiguous replies.
                     if (received.authoritative) {
-                        val watermark = maxOf(snapshot?.rejectThrough ?: 0L, server?.timestampSeconds ?: 0L,
+                        val watermark = if (received.historyOnly) {
+                            maxOf(snapshot?.rejectThrough ?: 0L, server?.timestampSeconds ?: 0L)
+                        } else maxOf(snapshot?.rejectThrough ?: 0L, server?.timestampSeconds ?: 0L,
                             local?.timestampSeconds ?: 0L, priorDisplayed?.timestampSeconds ?: 0L)
-                        session.writeAux(owner, snapshotKey, gson.toJson(ServerSnapshot(server, watermark)))
+                        // A suspected missing cached ID is excluded locally, not globally
+                        // tombstoned. Positive server evidence can restore it later.
+                        val excluded = (provisionalExcluded + listOfNotNull(
+                            (baseline?.id ?: priorDisplayed?.id)?.takeIf {
+                                received.historyOnly && it != server?.id
+                            })).filterNot { it == server?.id || it in deleted }.distinct().takeLast(8)
+                        session.writeAux(owner, snapshotKey, gson.toJson(ServerSnapshot(server, watermark, excluded)))
                         session.writeAux(owner, manualKey, gson.toJson(server))
                         session.writeAux(owner, "widget_manual_selection:$id", selection)
                     }
@@ -334,6 +352,7 @@ object LocketWidgetUpdater {
             } else baseline
             val confirmedOldInvalid = priorDisplayed != null && (
                 priorDisplayed.id in deleted || !eligibleSelection ||
+                    (priorDisplayed.id in provisionalExcluded && latest?.id != priorDisplayed.id) ||
                     (verifiedReplacement && (latest == null || latest.timestampSeconds < priorDisplayed.timestampSeconds)) ||
                     (snapshot != null && (snapshot.latest == null || snapshot.latest.timestampSeconds < priorDisplayed.timestampSeconds) &&
                         priorDisplayed.timestampSeconds <= snapshot.rejectThrough))

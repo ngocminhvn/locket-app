@@ -442,10 +442,14 @@ class LocketViewModel(
                     val merged = (previous + resolved).distinctBy { it.uid }
                     _momentViewers.update { it + (moment.id to merged) }
                     _momentViewCounts.update { it + (moment.id to merged.size) }
+                    val stalled = loadMore && page.viewers.isNotEmpty() &&
+                        (page.nextCursor == null || page.nextCursor == cursor || merged.size == previous.size)
                     _momentViewCursors.update { cursors ->
                         val next = page.nextCursor
-                        if (next != null) cursors + (moment.id to next) else cursors - moment.id
+                        if (next != null && !stalled) cursors + (moment.id to next) else cursors - moment.id
                     }
+                    if (stalled) _momentViewErrors.update { it + (moment.id to
+                        "Chưa xác nhận được toàn bộ lượt xem. Đã giữ các lượt xem tải được.") }
                     // Resolve unknown users from the same authenticated profile API.
                     for (viewer in resolved.filter { it.displayName.isBlank() && it.username.isBlank() }) {
                         if (!activeAccount(owner)) break
@@ -1043,11 +1047,16 @@ class LocketViewModel(
 
     private fun readStreakCache(owner: String): StreakSnapshot? = runCatching {
         val fields = sessionManager.readAux(owner, "server_streak_display_v1")?.split('|') ?: return@runCatching null
-        require(fields.size == 3)
+        require(fields.size == 3 || fields.size == 5)
         val count = fields[1].toInt()
         val last = fields[2].takeIf(String::isNotBlank)?.let(java.time.LocalDate::parse)
         require(count >= 0 && (count == 0 || last != null))
-        StreakSnapshot(owner, java.time.LocalDate.parse(fields[0]), LocketApiClient.ServerStreak(count, last))
+        val past = fields.getOrNull(3)?.toIntOrNull()?.takeIf { it > 0 }?.let { n ->
+            fields.getOrNull(4)?.takeIf(String::isNotBlank)?.let {
+                LocketApiClient.PastStreak(n, java.time.LocalDate.parse(it))
+            }
+        }
+        StreakSnapshot(owner, java.time.LocalDate.parse(fields[0]), LocketApiClient.ServerStreak(count, last, past))
     }.getOrNull()
 
     private suspend fun fetchAndRememberServerStreak(owner: String): Result<LocketApiClient.ServerStreak> =
@@ -1060,7 +1069,7 @@ class LocketViewModel(
                     val day = java.time.LocalDate.now()
                     displayStreak.value = StreakSnapshot(owner, day, streak)
                     sessionManager.writeAux(owner, "server_streak_display_v1",
-                        "$day|${streak.count}|${streak.lastUpdated ?: ""}")
+                        "$day|${streak.count}|${streak.lastUpdated ?: ""}|${streak.past?.count ?: ""}|${streak.past?.lastUpdated ?: ""}")
                     lastStreakReadOwner = owner
                     lastStreakReadAt = now()
                 }
@@ -2657,6 +2666,10 @@ class LocketViewModel(
                     }
                 }
                 if (!activeAccount(owner)) return@launch
+                if (moment.userUid == owner) {
+                    invalidateDisplayStreak(owner)
+                    refreshDisplayStreak(owner, force = true)
+                }
                 android.widget.Toast.makeText(LocketApplication.instance,
                     if (deleteGlobally) "Đã xóa khoảnh khắc cho mọi người" else "Đã xóa khỏi kỷ niệm",
                     android.widget.Toast.LENGTH_SHORT).show()

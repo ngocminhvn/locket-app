@@ -1432,7 +1432,9 @@ class LocketApiClient(
     // 3. MOMENTS & FEED (LIVE API)
     // ==========================================
 
-    internal data class ServerStreak(val count: Int, val lastUpdated: java.time.LocalDate?)
+    internal data class PastStreak(val count: Int, val lastUpdated: java.time.LocalDate)
+    internal data class ServerStreak(val count: Int, val lastUpdated: java.time.LocalDate?,
+        val past: PastStreak? = null)
 
     /** Authoritative streak metadata, independent of retained moment history. */
     internal suspend fun fetchServerStreak(owner: String): Result<ServerStreak> = withContext(Dispatchers.IO) {
@@ -1459,7 +1461,17 @@ class LocketApiClient(
             val last = if (rawDate.isBlank() || rawDate == "0") null else
                 java.time.LocalDate.parse(rawDate, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
             check(count == 0 || last != null) { "Thiếu ngày cập nhật chuỗi" }
-            Result.success(ServerStreak(count, last))
+            // Optional metadata does not change existing restore eligibility.
+            val past = asObj(streak, "past_streak")?.let { previous ->
+                runCatching {
+                    val previousCount = previous.get("count")?.asString?.toIntOrNull() ?: error("Missing count")
+                    require(previousCount > 0)
+                    val date = java.time.LocalDate.parse(optString(previous, "last_updated_yyyymmdd"),
+                        java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    PastStreak(previousCount, date)
+                }.getOrNull()
+            }
+            Result.success(ServerStreak(count, last, past))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
     }
@@ -1828,9 +1840,7 @@ class LocketApiClient(
             val next = last?.takeIf { !it.isJsonNull && (it.isJsonObject ||
                 (it.isJsonPrimitive && (it.asJsonPrimitive.isNumber ||
                     (it.asJsonPrimitive.isString && it.asString.isNotBlank())))) }
-            check(endBefore == null || viewsArr.size() == 0 || (next != null && next != endBefore)) {
-                "Máy chủ chưa xác nhận được con trỏ lượt xem tiếp theo"
-            }
+            // Merge valid rows before stopping on a stalled cursor in the ViewModel.
             Result.success(MomentViewsPage(viewers, next?.deepCopy()))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

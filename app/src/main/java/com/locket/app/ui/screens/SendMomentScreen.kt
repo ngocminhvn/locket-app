@@ -789,9 +789,24 @@ internal fun rememberMomentReviewSlots(
                         Triple("sagittarius", "Nhân Mã", "♐"), Triple("capricorn", "Ma Kết", "♑"),
                         Triple("aquarius", "Bảo Bình", "♒"), Triple("pisces", "Song Ngư", "♓")
                     ).forEach { (id, name, emoji) ->
+                        val (start, end, foreground) = when (id) {
+                            "aries" -> Triple("#FF2400", "#FF5733", "#FFFFFF")
+                            "taurus" -> Triple("#55BE55", "#228B22", "#FFFFFF")
+                            "gemini" -> Triple("#FFFF00", "#FFED01", "#875F02")
+                            "cancer" -> Triple("#C0D0E5", "#B0C4DE", "#0A274C")
+                            "leo" -> Triple("#FFD700", "#FFF01A", "#392B03")
+                            "virgo" -> Triple("#808000", "#9E9E1E", "#FFFFFF")
+                            "libra" -> Triple("#FFB6C1", "#FFDDEA", "#A02D42")
+                            "scorpio" -> Triple("#800000", "#B33333", "#FFFFFF")
+                            "sagittarius" -> Triple("#800080", "#B030B0", "#FFFFFF")
+                            "capricorn" -> Triple("#36454F", "#697881", "#FFFFFF")
+                            "aquarius" -> Triple("#00BFFF", "#1FDDFF", "#003477")
+                            "pisces" -> Triple("#AFEEEE", "#C8FFFF", "#036B61")
+                            else -> error("Unknown zodiac preset")
+                        }
                         CaptionChip("$emoji $name") {
                             pickedPreset = DecorativePreset("caption:zodiac_$id", name, emoji,
-                                listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
+                                listOf(start, end), foreground)
                             pickedCustom = null
                             zodiacOpen = false
                             showSelectedCaption()
