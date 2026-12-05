@@ -65,20 +65,33 @@ internal object RecaptchaTokens {
      * this device/build. Callers use the original V1/optional-token fallback.
      */
     suspend fun token(action: String): String? {
-        val current = client() ?: return null
+        val current = client() ?: run {
+            android.util.Log.w("LocketRecaptcha", "No client for $action")
+            return null
+        }
         return try {
-            withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 current.execute(RecaptchaAction.custom(action), EXECUTE_TIMEOUT_MS)
-            }.getOrNull()?.takeIf(String::isNotBlank)
+            }
+            // execute() reports failures through Result, not by throwing.
+            result.exceptionOrNull()?.let {
+                android.util.Log.w("LocketRecaptcha", "Token failed for $action: ${describe(it)}")
+            }
+            result.getOrNull()?.takeIf(String::isNotBlank)?.also {
+                android.util.Log.i("LocketRecaptcha", "Token acquired for $action length=${it.length}")
+            } ?: run {
+                android.util.Log.w("LocketRecaptcha", "Token empty for $action")
+                null
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.w("LocketRecaptcha", "Token failed for $action: ${describe(e)}")
+            android.util.Log.w("LocketRecaptcha", "Token threw for $action: ${describe(e)}")
             null
         }
     }
 
-    private fun describe(e: Exception): String =
+    private fun describe(e: Throwable): String =
         if (e is RecaptchaException) "${e.javaClass.simpleName}:${e.errorCode.name}"
-        else e.javaClass.simpleName
+        else "${e.javaClass.simpleName}:${e.message.orEmpty().take(120)}"
 }
