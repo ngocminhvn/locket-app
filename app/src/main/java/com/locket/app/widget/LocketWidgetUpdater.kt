@@ -272,13 +272,26 @@ object LocketWidgetUpdater {
                                         runCatching { gson.fromJson(it, Suspect::class.java) }.getOrNull()
                                     }
                                     // Older feed + matching history is corroboration.
-                                    // Otherwise require a second event or explicit manual refresh.
-                                    // This is a reversible widget snapshot, NOT a global tombstone.
-                                    val accept = !automatic || previous == suspect ||
+                                    // When the first read is inconclusive, confirm with a second
+                                    // bounded history read on this same event, not a timer.
+                                    // Keep the existing reversible snapshot (not a global tombstone).
+                                    val alreadyCorroborated = !automatic || previous == suspect ||
                                         (candidate != null && candidate.id == replacement?.id) ||
                                         replacement != null && baseline != null &&
                                             replacement.timestampSeconds > baseline.timestampSeconds ||
                                         baseline == null
+                                    val corroboratedNow = if (!alreadyCorroborated && active()) {
+                                        val verification = api.fetchHistoryPage(limit = 2).getOrNull()
+                                        val first = verification?.moments?.firstOrNull()
+                                        if (replacement == null) {
+                                            verification != null && verification.moments.isEmpty() &&
+                                                verification.nextPageToken == null
+                                        } else {
+                                            first?.id == replacement.id &&
+                                                verification?.moments?.none { it.id == suspect.baselineId } == true
+                                        }
+                                    } else false
+                                    val accept = alreadyCorroborated || corroboratedNow
                                     session.writeAux(owner, suspectKey, if (accept) null else gson.toJson(suspect))
                                     FetchResult(if (accept) replacement else baseline, accept, !accept)
                                 }
@@ -289,7 +302,9 @@ object LocketWidgetUpdater {
                     api.fetchHistoryPage(friendUid = selection).map { page ->
                         firstPages[selection] = page
                         val moment = page.moments.firstOrNull { it.id !in deleted && it.userUid == selection }
-                        FetchResult(moment, true, moment?.id == baseline?.id)
+                        if (moment == null && page.nextPageToken != null) {
+                            FetchResult(baseline, false, true)
+                        } else FetchResult(moment, true, moment?.id == baseline?.id)
                     }
                 }).also { fetched[selection] = it }
                 if (result.isFailure) {

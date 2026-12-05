@@ -144,6 +144,9 @@ internal fun rememberMomentReviewSlots(
     var fetchingCaption by remember(bitmap) { mutableStateOf<CaptionKind?>(null) }
     var permissionTarget by remember(bitmap) { mutableStateOf<CaptionKind?>(null) }
     var rating by remember(bitmap) { mutableFloatStateOf(0f) }
+    var reviewComment by remember(bitmap) { mutableStateOf("") }
+    var reviewCommentOpen by remember(bitmap) { mutableStateOf(false) }
+    var zodiacOpen by remember(bitmap) { mutableStateOf(false) }
     var music by remember(bitmap) { mutableStateOf<CaptionMusic?>(null) }
     var musicPicker by remember(bitmap) { mutableStateOf(false) }
     var link by remember(bitmap) { mutableStateOf<LinkCaption?>(null) }
@@ -235,7 +238,8 @@ internal fun rememberMomentReviewSlots(
 
     fun value(k: CaptionKind): String = when (k) {
         CaptionKind.TEXT -> text.trim()
-        CaptionKind.REVIEW -> if (rating == 0f) "" else "★${formatReviewRating(rating)}"
+        CaptionKind.REVIEW -> if (rating == 0f) "" else "★${formatReviewRating(rating)}" +
+            reviewComment.trim().takeIf { it.isNotEmpty() }?.let { " - $it" }.orEmpty()
         CaptionKind.LOCATION -> location.trim().let { if (it.isBlank()) "" else "📍 $it" }
         CaptionKind.WEATHER -> weather.trim()
         CaptionKind.TIME -> time
@@ -259,8 +263,12 @@ internal fun rememberMomentReviewSlots(
         val o = com.locket.app.model.CaptionOverlays
         return when (k) {
             CaptionKind.TEXT -> o.make("standard", text.trim(), blur = "ultra_thin", maxLines = 4)
-            CaptionKind.REVIEW -> o.make("review", "★${formatReviewRating(rating)}",
-                payload = com.google.gson.JsonObject().apply { addProperty("rating", rating); addProperty("comment", "") })
+            CaptionKind.REVIEW -> o.make("review", label,
+                maxLines = if (reviewComment.isBlank()) 1 else 2,
+                payload = com.google.gson.JsonObject().apply {
+                    addProperty("rating", rating)
+                    addProperty("comment", reviewComment.trim())
+                })
             CaptionKind.LOCATION -> locationFix?.let { fix ->
                 o.make("location", location, payload = com.google.gson.JsonObject().apply {
                     addProperty("location_name", location)
@@ -408,6 +416,8 @@ internal fun rememberMomentReviewSlots(
 
     BackHandler(enabled = true) {
         when {
+            reviewCommentOpen -> reviewCommentOpen = false
+            zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
             musicPicker -> musicPicker = false
             linkPicker -> linkPicker = false
@@ -517,6 +527,13 @@ internal fun rememberMomentReviewSlots(
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 ReviewRatingSelector(rating, enabled = !isPosting && !transforming && zoom <= 1f,
                                     onRatingChange = { rating = it })
+                                if (rating > 0f) {
+                                    TextButton(onClick = { reviewCommentOpen = true },
+                                        enabled = !isPosting && !transforming && zoom <= 1f) {
+                                        Text(reviewComment.ifBlank { "Thêm nhận xét" }, color = Color.White,
+                                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         } else if (item == CaptionKind.TEXT && editingText) {
                             InlineCaptionEditor(
@@ -711,6 +728,7 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
+                        CaptionChip("Cung hoàng đạo") { sheet = false; zodiacOpen = true }
                         CaptionChip("🪩 Party Time!", foreground = Color.Black,
                             gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
                         if (CaptionKind.NIGHT in general) {
@@ -730,6 +748,58 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(12.dp))
                 }
             }
+        }
+    }
+
+    if (reviewCommentOpen) {
+        var draft by remember { mutableStateOf(reviewComment) }
+        CaptionPickerSheet(onDismiss = { reviewCommentOpen = false }, compact = true) {
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp)) {
+                Text("Nhận xét", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(value = draft, onValueChange = { input ->
+                    val value = input.replace('\n', ' ').replace('\r', ' ')
+                    if (value.codePointCount(0, value.length) <= 36) draft = value
+                }, label = { Text("Nhận xét (không bắt buộc)") },
+                    supportingText = { Text("${draft.codePointCount(0, draft.length)}/36") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { reviewCommentOpen = false }) { Text("Hủy") }
+                    TextButton(onClick = { reviewComment = draft.trim(); reviewCommentOpen = false }) { Text("Lưu") }
+                }
+            }
+        }
+    }
+
+    // The native star_sign payload has not been verified. Use the existing,
+    // supported static-content contract rather than inventing server fields.
+    if (zodiacOpen) CaptionPickerSheet(onDismiss = { zodiacOpen = false }, compact = true) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            Text("Cung hoàng đạo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        Triple("aries", "Bạch Dương", "♈"), Triple("taurus", "Kim Ngưu", "♉"),
+                        Triple("gemini", "Song Tử", "♊"), Triple("cancer", "Cự Giải", "♋"),
+                        Triple("leo", "Sư Tử", "♌"), Triple("virgo", "Xử Nữ", "♍"),
+                        Triple("libra", "Thiên Bình", "♎"), Triple("scorpio", "Bọ Cạp", "♏"),
+                        Triple("sagittarius", "Nhân Mã", "♐"), Triple("capricorn", "Ma Kết", "♑"),
+                        Triple("aquarius", "Bảo Bình", "♒"), Triple("pisces", "Song Ngư", "♓")
+                    ).forEach { (id, name, emoji) ->
+                        CaptionChip("$emoji $name") {
+                            pickedPreset = DecorativePreset("caption:zodiac_$id", name, emoji,
+                                listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
+                            pickedCustom = null
+                            zodiacOpen = false
+                            showSelectedCaption()
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 
