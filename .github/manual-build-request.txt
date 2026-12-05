@@ -1,2 +1,2 @@
-Build Dev: log reCAPTCHA Result failures and token acquisition
+Build Dev: reCAPTCHA via com.locket.Locket package alias
 Source: pending
