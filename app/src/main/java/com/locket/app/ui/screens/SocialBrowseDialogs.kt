@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -60,7 +59,7 @@ import com.locket.app.ui.components.GroupInfoMemberRow
 import com.locket.app.ui.components.GroupMemberPickerSheet
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.theme.LocketAvatarBg
-import com.locket.app.ui.theme.LocketFontFamily
+import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
 import com.locket.app.ui.theme.LocketYellow
 import kotlinx.coroutines.launch
@@ -695,12 +694,7 @@ internal fun GroupsBrowseDialog(
                             value = message,
                             onValueChange = { message = it },
                             modifier = Modifier.weight(1f),
-                            textStyle = TextStyle(
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = LocketFontFamily
-                            ),
+                            textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
                             cursorBrush = SolidColor(Color.White),
                             maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

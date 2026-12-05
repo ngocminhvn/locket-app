@@ -54,6 +54,7 @@ import com.locket.app.ui.screens.*
 import com.locket.app.ui.components.LocketScaffold
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.LocketTheme
+import com.locket.app.ui.theme.compactLabelSize
 
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
@@ -556,7 +557,8 @@ class MainActivity : ComponentActivity() {
                                             .padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
                                             Text(if (headerPage == 0) "Kỷ niệm" else "Trò chuyện",
                                                 color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.align(Alignment.Center).locketHeaderTransition(headerProgress))
+                                                autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp).locketHeaderTransition(headerProgress))
                                         }
                                     }
                                     LocketProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },

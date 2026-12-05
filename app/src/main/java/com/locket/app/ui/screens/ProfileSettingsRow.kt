@@ -9,24 +9,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.locket.app.ui.theme.LocketFontFamily
+import com.locket.app.ui.theme.compactLabelSize
+import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketTextDim
-import com.locket.app.ui.theme.withLocketSpacing
 
 // Explicit metrics: changing only fontSize inherits Material3's body line-height
 // and letter spacing, which leaves too much vertical space for profile subtitles.
 @Composable
-internal fun profileTextStyle(size: TextUnit, line: TextUnit, weight: FontWeight) = TextStyle(
-    fontFamily = LocketFontFamily,
-    fontSize = size,
-    lineHeight = line,
-    fontWeight = weight
-).withLocketSpacing()
+internal fun profileTextStyle(size: TextUnit, line: TextUnit, weight: FontWeight) =
+    locketTextStyle(size, line, weight)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -51,7 +47,8 @@ internal fun ProfileSettingsRow(
         Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = titleColor, style = profileTextStyle(17.sp, 21.sp, FontWeight.SemiBold))
+            Text(title, color = titleColor, style = profileTextStyle(17.sp, 21.sp, FontWeight.SemiBold),
+                autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (hasSubtitle) {
                 Text(subtitle.orEmpty(), color = LocketTextDim,
                     style = profileTextStyle(14.sp, 18.sp, FontWeight.SemiBold))

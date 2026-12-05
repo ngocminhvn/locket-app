@@ -187,7 +187,9 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(target.name, color = Color.White, textAlign = TextAlign.Center,
-                                style = profileTextStyle(13.sp, 16.sp, FontWeight.SemiBold))
+                                style = profileTextStyle(13.sp, 16.sp, FontWeight.SemiBold),
+                                autoSize = if (target.pkg != null) compactLabelSize(13.sp) else null,
+                                maxLines = if (target.pkg != null) 1 else 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                     }
                     repeat(3 - group.size) { Spacer(Modifier.weight(1f)) }

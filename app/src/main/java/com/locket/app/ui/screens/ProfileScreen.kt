@@ -985,7 +985,8 @@ private fun ShareActionItem(
                         Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color.White),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Zalo", color = Color(0xFF0068FF), fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        Text("Zalo", color = Color(0xFF0068FF), fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     "com.instagram.android" -> InstagramShareLogo()
                     else -> Icon(icon, null, tint = Color.White, modifier = Modifier.size(24.dp))

@@ -154,11 +154,13 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     if (frame == WidgetFrameRenderer.CUSTOM) {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Màu đầu", color = Color.White, modifier = Modifier.width(72.dp))
+                                Text("Màu đầu", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
+                                    autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 FrameColorOptions(start) { start = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Màu cuối", color = Color.White, modifier = Modifier.width(72.dp))
+                                Text("Màu cuối", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
+                                    autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 FrameColorOptions(end) { end = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
                             }
                             Text("Độ dày", color = Color.White)
@@ -176,7 +178,8 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                                     else WidgetFramePreview(i, 22.dp, AppearancePrefs.frames[i], settings,
                                         if (i == WidgetFrameRenderer.ADAPTIVE) previewPhoto else null)
                                 }
-                                Text(AppearancePrefs.frames[i], color = Color.White, fontSize = 12.sp, maxLines = 1,
+                                Text(AppearancePrefs.frames[i], color = Color.White, fontSize = 12.sp,
+                                    autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(top = 6.dp))
                                 Spacer(Modifier.height(4.dp)); AppearanceCheck(frame == i)
                             }

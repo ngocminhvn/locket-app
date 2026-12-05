@@ -484,10 +484,7 @@ fun ChatDetailScreen(
                     value = inputMessage,
                     onValueChange = { updateDraft(it) },
                     modifier = Modifier.weight(1f),
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                        fontFamily = LocketFontFamily
-                    ),
+                    textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
                     cursorBrush = SolidColor(Color.White),
                     singleLine = false,
                     minLines = 1,
@@ -495,7 +492,7 @@ fun ChatDetailScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     decorationBox = { inner ->
                         Box {
-                            if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), style = locketTextStyle(16.sp, 21.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             inner()
                         }
                     }

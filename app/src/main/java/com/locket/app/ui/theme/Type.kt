@@ -1,12 +1,15 @@
 package com.locket.app.ui.theme
 
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.Font
@@ -63,6 +66,28 @@ internal fun TextStyle.withLocketSpacing(): TextStyle = copy(
         trim = LineHeightStyle.Trim.None
     )
 )
+
+// Sunghyun Sans is the layout reference. Nominal UI sizes and leading ratios
+// are shared by all four families; do not globally shrink or stretch glyphs.
+@Composable
+internal fun locketTextStyle(size: TextUnit, line: TextUnit, weight: FontWeight): TextStyle =
+    TextStyle(
+        fontFamily = LocketFontFamily,
+        fontSize = size,
+        lineHeight = (line.value / size.value).em,
+        fontWeight = weight
+    ).withLocketSpacing()
+
+// Fit only compact UI labels, not user content. Keep the reference size when
+// it fits and preserve the user's selected family and system font scaling.
+@Composable
+internal fun compactLabelSize(size: TextUnit): TextAutoSize = remember(size) {
+    TextAutoSize.StepBased(
+        minFontSize = ((size.value * 0.85f * 4).toInt() / 4f).sp,
+        maxFontSize = size,
+        stepSize = 0.25.sp
+    )
+}
 
 private fun TextStyle.forLocket(family: FontFamily, weight: FontWeight): TextStyle =
     copy(

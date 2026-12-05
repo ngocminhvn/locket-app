@@ -174,12 +174,12 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                             if (it.isFocused) scope.launch { sheetState.expand() }
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        textStyle = locketTextStyle(14.sp, 18.sp, FontWeight.Medium).copy(color = Color.White),
                         cursorBrush = SolidColor(Color.White),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         decorationBox = { inner ->
                             Box {
-                                if (query.isEmpty()) Text("Tìm kiếm emoji", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+                                if (query.isEmpty()) Text("Tìm kiếm emoji", color = Color.White.copy(alpha = 0.5f), style = locketTextStyle(14.sp, 18.sp, FontWeight.Medium), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 inner()
                             }
                         }

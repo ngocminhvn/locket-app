@@ -280,7 +280,8 @@ fun HistoryScreen(
             .background(Brush.verticalGradient(listOf(topRampColor, topRampColor.copy(alpha = 0.88f), Color.Transparent)))
             .statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
             if (!sharedProfileAvatar) Text("Kỷ niệm", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.Center))
+                autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
             if (!sharedProfileAvatar) LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
                 Modifier.align(Alignment.CenterEnd))
         }
@@ -369,7 +370,8 @@ private fun RewindCard(monthTitle: String, enabled: Boolean, onPlay: () -> Unit)
                 contentPadding = PaddingValues(horizontal = 16.dp), modifier = Modifier.height(44.dp)) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("PLAY", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text("PLAY", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                        autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }

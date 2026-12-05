@@ -424,7 +424,8 @@ internal fun rememberMomentReviewSlots(
         header = {
             Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
                 Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.Center))
+                    autoSize = compactLabelSize(23.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
                     enabled = !isPosting && !saving,
@@ -928,6 +929,7 @@ private fun RecipientAvatar(
         }
         Spacer(Modifier.height(8.dp))
         Text(shortName, color = if (selected) selectionColor else Color.White.copy(alpha = 0.44f), fontSize = 16.sp,
+            autoSize = if (all || name == "Tôi") compactLabelSize(16.sp) else null,
             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp))
     }
@@ -952,7 +954,8 @@ private fun CaptionChip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
-        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+            autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -102,7 +102,8 @@ fun ConversationsScreen(
             Box(Modifier.fillMaxWidth().statusBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
                 if (!sharedProfileAvatar) Text("Trò chuyện", color = Color.White, fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center))
+                    fontWeight = FontWeight.Bold, autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
                 if (!sharedProfileAvatar) LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
                     Modifier.align(Alignment.CenterEnd))
             }

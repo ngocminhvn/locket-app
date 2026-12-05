@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.locket.app.api.safeMomentDiagnostic
 import com.locket.app.ui.theme.LocketYellow
+import com.locket.app.ui.theme.compactLabelSize
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -104,14 +105,14 @@ private fun FailureActions(
                 modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = actionColor)) {
-                Text(retryLabel, fontSize = 12.sp, maxLines = 1)
+                Text(retryLabel, fontSize = 12.sp, autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         } else Spacer(Modifier.weight(1f))
         TextButton(onClick = { copyFailure(context, detail) },
             modifier = Modifier.weight(1f).heightIn(min = 40.dp),
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
             colors = ButtonDefaults.textButtonColors(contentColor = actionColor)) {
-            Text("Copy mã lỗi", fontSize = 12.sp, maxLines = 1)
+            Text("Copy mã lỗi", fontSize = 12.sp, autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

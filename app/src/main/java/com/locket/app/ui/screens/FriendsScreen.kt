@@ -493,7 +493,8 @@ fun FriendsScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                                 ) {
-                                    Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1)
+                                    Text("Chấp nhận", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                        autoSize = compactLabelSize(16.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -647,7 +648,8 @@ fun FriendsScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Kết bạn", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text("Kết bạn", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                                        autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))

@@ -1422,11 +1422,13 @@ fun CameraScreen(
                     if (showCameraStreak) {
                         Box(Modifier.size(30.dp).background(Color(0xFFFFD77C), RoundedCornerShape(9.dp))
                             .semantics { contentDescription = "$cameraStreak ngày chuỗi" }, contentAlignment = Alignment.Center) {
-                            Text(cameraStreak.toString(), color = Color(0xFF21190A), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(cameraStreak.toString(), color = Color(0xFF21190A), fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                autoSize = compactLabelSize(16.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         Spacer(Modifier.width(4.dp))
                     }
-                    Text("Lịch sử", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("Lịch sử", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                        autoSize = compactLabelSize(19.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Icon(Icons.Default.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }

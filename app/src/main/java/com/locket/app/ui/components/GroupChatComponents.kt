@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.model.Friend
 import com.locket.app.ui.theme.LocketAvatarBg
-import com.locket.app.ui.theme.LocketFontFamily
+import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketSheetSurface
 import com.locket.app.ui.theme.LocketYellow
 
@@ -160,12 +159,7 @@ internal fun LocketSearchField(
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
             singleLine = true,
-            textStyle = TextStyle(
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = LocketFontFamily
-            ),
+            textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
             cursorBrush = SolidColor(LocketYellow),
             decorationBox = { innerTextField ->
                 Box(contentAlignment = Alignment.CenterStart) {

@@ -371,7 +371,8 @@ fun ModCenterSettings(viewModel: LocketViewModel) {
                         ) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(style.label + " · " + style.description, style = profileTextStyle(16.sp, 21.sp, FontWeight.Bold).copy(fontFamily = fontFamilyFor(style)))
+                                    Text(style.label + " · " + style.description, style = profileTextStyle(16.sp, 21.sp, FontWeight.Bold).copy(fontFamily = fontFamilyFor(style)),
+                                        autoSize = compactLabelSize(16.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                     Text("Chào bạn! Khoảnh khắc hôm nay", style = profileTextStyle(14.sp, 18.sp, FontWeight.Medium).copy(fontFamily = fontFamilyFor(style)), color = LocketTextDim)
                                 }
                                 RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
@@ -419,7 +420,8 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Locket App", modifier = Modifier.weight(1f), style = profileTextStyle(22.sp, 28.sp, FontWeight.Bold))
+                    Text("Locket App", modifier = Modifier.weight(1f), style = profileTextStyle(22.sp, 28.sp, FontWeight.Bold),
+                        autoSize = compactLabelSize(22.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = LocketTextDim)
                     }
@@ -443,6 +445,7 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(icon, null, modifier = Modifier.size(20.dp))
                                 Text(label, style = profileTextStyle(12.sp, 16.sp, FontWeight.SemiBold),
+                                    autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
