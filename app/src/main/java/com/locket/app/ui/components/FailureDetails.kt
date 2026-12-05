@@ -161,6 +161,10 @@ internal fun FailureBanner(
     var expanded by remember(title, message) { mutableStateOf(false) }
     var dragY by remember(title, message) { mutableFloatStateOf(0f) }
     val dismissBanner by rememberUpdatedState(onDismiss)
+    LaunchedEffect(title, message) {
+        kotlinx.coroutines.delay(5_000L)
+        dismissBanner()
+    }
     val swipe = Modifier.pointerInput(title, message, expanded) {
         val threshold = 48.dp.toPx()
         detectVerticalDragGestures(
