@@ -1029,17 +1029,88 @@ class LocketViewModel(
         emit(null)
     }
 
-    internal fun observeOwnStreak(account: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> = flow {
+    internal data class OwnStreakDisplay(val count: Int, val authoritative: Boolean)
+    private data class StreakSnapshot(
+        val owner: String,
+        val fetchedDay: java.time.LocalDate,
+        val streak: LocketApiClient.ServerStreak
+    )
+    private val displayStreak = MutableStateFlow<StreakSnapshot?>(null)
+    private val streakReadLock = Mutex()
+    private var streakDisplayJob: Job? = null
+    private var lastStreakReadOwner: String? = null
+    private var lastStreakReadAt = 0L
+
+    private fun readStreakCache(owner: String): StreakSnapshot? = runCatching {
+        val fields = sessionManager.readAux(owner, "server_streak_display_v1")?.split('|') ?: return null
+        require(fields.size == 3)
+        val count = fields[1].toInt()
+        val last = fields[2].takeIf(String::isNotBlank)?.let(java.time.LocalDate::parse)
+        require(count >= 0 && (count == 0 || last != null))
+        StreakSnapshot(owner, java.time.LocalDate.parse(fields[0]), LocketApiClient.ServerStreak(count, last))
+    }.getOrNull()
+
+    private suspend fun fetchAndRememberServerStreak(owner: String): Result<LocketApiClient.ServerStreak> =
+        streakReadLock.withLock {
+            if (owner.isBlank() || !activeAccount(owner))
+                return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+            val result = apiClient.fetchServerStreak(owner)
+            if (activeAccount(owner)) {
+                result.onSuccess { streak ->
+                    val day = java.time.LocalDate.now()
+                    displayStreak.value = StreakSnapshot(owner, day, streak)
+                    sessionManager.writeAux(owner, "server_streak_display_v1",
+                        "$day|${streak.count}|${streak.lastUpdated ?: ""}")
+                    lastStreakReadOwner = owner
+                    lastStreakReadAt = now()
+                }
+            }
+            result
+        }
+
+    private fun refreshDisplayStreak(owner: String, force: Boolean = false) {
+        if (owner.isBlank() || !foreground || !activeAccount(owner)) return
+        if (!force && streakDisplayJob?.isActive == true) return
+        val day = java.time.LocalDate.now()
+        if (!force && lastStreakReadOwner == owner && displayStreak.value?.fetchedDay == day &&
+            now() - lastStreakReadAt < 5 * 60_000L) return
+        if (force) streakDisplayJob?.cancel()
+        streakDisplayJob = viewModelScope.launch {
+            fetchAndRememberServerStreak(owner)
+        }
+    }
+
+    private fun invalidateDisplayStreak(owner: String) {
+        if (!activeAccount(owner)) return
+        streakDisplayJob?.cancel()
+        streakDisplayJob = null
+        displayStreak.value = null
+        sessionManager.writeAux(owner, "server_streak_display_v1", null)
+        lastStreakReadOwner = null
+        lastStreakReadAt = 0L
+    }
+
+    internal fun observeOwnStreak(account: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<OwnStreakDisplay> = flow {
         cacheReady.await()
         cacheClearJob?.join()
         if (account.isBlank() || !activeAccount(account)) {
-            emit(0)
+            emit(OwnStreakDisplay(0, false))
         } else {
-            emitAll(cache.observeOwnStreak(account, today, zone))
+            if (displayStreak.value?.owner != account) displayStreak.value = readStreakCache(account)
+            refreshDisplayStreak(account)
+            emitAll(combine(cache.observeOwnStreak(account, today, zone), displayStreak) { local, snapshot ->
+                val server = snapshot?.takeIf { it.owner == account && it.fetchedDay == today }?.streak
+                if (server == null || (server.lastUpdated?.isAfter(today) == true)) OwnStreakDisplay(local, false)
+                else {
+                    val count = if (server.lastUpdated == today || server.lastUpdated == today.minusDays(1))
+                        server.count else 0
+                    OwnStreakDisplay(count, true)
+                }
+            }.distinctUntilChanged())
         }
     }.catch { error ->
         if (error is CancellationException) throw error
-        emit(0)
+        emit(OwnStreakDisplay(0, false))
     }
 
     fun setForeground(active: Boolean) {
@@ -1048,9 +1119,13 @@ class LocketViewModel(
         if (active) {
             startFeedListener()
             startSocialListeners()
-            if (_isLoggedIn.value) refreshOwnAvatar(sessionManager.currentUser)
+            if (_isLoggedIn.value) {
+                refreshOwnAvatar(sessionManager.currentUser)
+                refreshDisplayStreak(sessionManager.currentUser.uid)
+            }
             _activeConversationId.value?.let { startChatListener(it) }
         } else {
+            streakDisplayJob?.cancel(); streakDisplayJob = null
             feedListenJob?.cancel(); feedListenJob = null
             chatListenJob?.cancel(); chatListenJob = null
             friendsListenJob?.cancel(); friendsListenJob = null
@@ -1752,7 +1827,7 @@ class LocketViewModel(
 
     internal suspend fun fetchRecoveryCandidate(owner: String): Result<RecoveryCandidate?> {
         if (owner.isBlank() || !activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
-        val result = apiClient.fetchServerStreak(owner)
+        val result = fetchAndRememberServerStreak(owner)
         if (!activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
         return result.map { streak ->
             // Server metadata is authoritative; never hide a candidate using
@@ -1825,7 +1900,7 @@ class LocketViewModel(
                 // An ambiguous restore may already have posted even if the
                 // streak has not advanced. Never replay it merely on user retry.
                 if (item.restoreDate != null && item.attemptedPost) {
-                    val current = apiClient.fetchServerStreak(item.owner)
+                    val current = fetchAndRememberServerStreak(item.owner)
                     if (!activeAccount(item.owner)) return@withLock
                     _streakRecoveryRevision.update { it + 1 }
                     val day = java.time.LocalDate.parse(item.restoreDate.toString(), java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
@@ -2017,12 +2092,18 @@ class LocketViewModel(
             if (!post.success && !post.restoreRateLimited) {
                 // Re-read the authoritative state, but absence of progress is
                 // not evidence that the previous POST did not create a moment.
-                apiClient.fetchServerStreak(item.owner)
+                fetchAndRememberServerStreak(item.owner)
                 if (activeAccount(item.owner)) _streakRecoveryRevision.update { it + 1 }
             }
         }
         check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
-        if (activeAccount(item.owner) && streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
+        if (activeAccount(item.owner) && (streak != null || recovery != null)) {
+            if (streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
+            // The successful upload changed the day/restore state. Do not retain
+            // a pre-upload snapshot or wake a background app to refresh it.
+            invalidateDisplayStreak(item.owner)
+            refreshDisplayStreak(item.owner, force = true)
+        }
         return post.momentId
     }
 
@@ -3029,6 +3110,10 @@ class LocketViewModel(
         _feedLoading.value = false
         _feedError.value = null
         lastFeedRefreshAt = 0L
+        streakDisplayJob?.cancel(); streakDisplayJob = null
+        displayStreak.value = null
+        lastStreakReadOwner = null
+        lastStreakReadAt = 0L
         closeChat()
         chatSends.cancel()
         chatSends = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])

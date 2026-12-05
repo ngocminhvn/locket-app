@@ -160,11 +160,12 @@ fun CameraScreen(
     val (streakDay, streakZone) = rememberHistoryDate()
     val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
     val ownHistoryCoveredThrough by viewModel.ownHistoryCoveredThrough.collectAsState()
-    val cameraStreak by remember(viewModel, currentUser.uid, streakDay, streakZone) {
+    val cameraStreakState by remember(viewModel, currentUser.uid, streakDay, streakZone) {
         viewModel.observeOwnStreak(currentUser.uid, streakDay, streakZone)
-    }.collectAsState(0)
+    }.collectAsState(LocketViewModel.OwnStreakDisplay(0, false))
+    val cameraStreak = cameraStreakState.count
     val streakBoundary = streakDay.minusDays(cameraStreak.toLong() + 1).atStartOfDay(streakZone).toEpochSecond()
-    val showCameraStreak = currentUser.uid.isNotBlank() && cameraStreak > 0 && (!ownHistoryHasMore ||
+    val showCameraStreak = currentUser.uid.isNotBlank() && cameraStreak > 0 && (cameraStreakState.authoritative || !ownHistoryHasMore ||
         (ownHistoryCoveredThrough?.let { it < streakBoundary } == true))
     // Ban dang duoc tra loi rieng (dat khi bam vao moment cua ban do o Home)
     val replyToFriend by viewModel.replyToFriend.collectAsState()
@@ -1007,7 +1008,7 @@ fun CameraScreen(
                 viewModel.loadOwnHistory(verifyRecent = true)
             }
         }
-        val ownStreak = cameraStreak
+        val ownStreak = if (showCameraStreak) cameraStreak else 0
         rememberMomentReviewSlots(
             bitmap = bitmap,
             previewBitmap = if (isPhoto) uploadPreview else bitmap,

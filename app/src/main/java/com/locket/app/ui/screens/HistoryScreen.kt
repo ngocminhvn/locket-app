@@ -171,9 +171,10 @@ fun HistoryScreen(
             viewModel.loadOwnHistory(prefetch = false, countOnly = true)
         }
     }
-    val streak by remember(viewModel, currentUser.uid, today, zone) {
+    val streakState by remember(viewModel, currentUser.uid, today, zone) {
         viewModel.observeOwnStreak(currentUser.uid, today, zone)
-    }.collectAsState(0)
+    }.collectAsState(LocketViewModel.OwnStreakDisplay(0, false))
+    val streak = streakState.count
     val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsState()
     val transition = rememberInfiniteTransition(label = "memoryShimmer")
     val shimmer by transition.animateFloat(
@@ -274,7 +275,7 @@ fun HistoryScreen(
                     Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.15f)))
                     Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = if (serverHasMore && (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())) "Đang tải" else "$streak ngày chuỗi",
+                        text = if (!streakState.authoritative && serverHasMore && (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())) "Đang tải" else "$streak ngày chuỗi",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
