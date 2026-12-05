@@ -59,6 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locket.app.ui.components.ChatHeader
+import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.chatBottomInsets
+import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.ChatMessage
@@ -172,19 +176,11 @@ fun ChatDetailScreen(
     val cachedAttachments by viewModel.cachedChatAttachments.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val friendsByUid = remember(friends, friend) { (friends + friend).associateBy { it.uid } }
-    val density = LocalDensity.current
-    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var headerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
-    var composerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
-    val topPadding = headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp)
-    val bottomPadding = composerHeight.takeIf { it > 0.dp } ?: 90.dp
-
     // Conversation detail uses only genuine attached moment thumbnails.
     val conversationUrl = remember(messages, activeConversationId) {
         messages.asReversed().firstOrNull { it.conversationId == activeConversationId && !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
     }
     val ambient = key(friend.uid) { rememberAmbientPalette(conversationUrl, AmbientMode.CONVERSATION) }
-    val chatColor = LocketBlack
     val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
     val sentColor = Color(0xFFF2F0EF)
     // One continuous, softly tinted surface; reuse the animated conversation
@@ -198,7 +194,6 @@ fun ChatDetailScreen(
             )
         )
     }
-    val composerShape = RoundedCornerShape(34.dp)
     val chromeStops = floatArrayOf(0f, 0.2667f, 0.4667f, 0.6667f, 0.8667f, 1f)
     val topChrome = remember(ambient.top) {
         val alpha = floatArrayOf(1f, 0.823f, 0.676f, 0.52f, 0.18f, 0f)
@@ -273,9 +268,19 @@ fun ChatDetailScreen(
             .fillMaxSize()
             .background(ambient.brush())
             // Apply the larger bottom inset exactly once. The window resizes rather than pans.
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))
+            .chatBottomInsets()
     ) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.boundsInRoot().topLeft }) {
+            Column(Modifier.fillMaxSize()) {
+                ChatHeader(
+                    title = headerName,
+                    onBack = onBack,
+                    background = topChrome,
+                    avatar = {
+                        ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
+                    }
+                )
+                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // Message Stream: tin nhan that tu server (cache Room + sync)
             if (isChatLoading && messages.isEmpty() && pendingHere.isEmpty()) {
                 Box(
@@ -304,7 +309,7 @@ fun ChatDetailScreen(
                         .fillMaxSize()
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
-                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+                    contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(chatRows, key = { it.key }) { row ->
@@ -467,95 +472,20 @@ fun ChatDetailScreen(
                 }
             }
 
-            // Floating composer above the message stream.
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .onSizeChanged { composerHeight = with(density) { it.height.toDp() } }
-                    .background(bottomChrome)
-                    .padding(top = 12.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .clip(composerShape)
-                    .background(composerBrush)
-                    .border(0.5.dp, Color.White.copy(alpha = 0.055f), composerShape)
-                    .heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicTextField(
+                }
+                ChatComposer(
                     value = inputMessage,
                     onValueChange = { updateDraft(it) },
-                    modifier = Modifier.weight(1f),
-                    textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
-                    cursorBrush = SolidColor(Color.White),
-                    singleLine = false,
-                    minLines = 1,
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                    decorationBox = { inner ->
-                        Box {
-                            if (inputMessage.isEmpty()) Text("Gửi tin nhắn...", color = Color.White.copy(alpha = 0.60f), style = locketTextStyle(16.sp, 21.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            inner()
-                        }
-                    }
-                )
-                if (inputMessage.isNotBlank()) {
-                    IconButton(onClick = { sendText(inputMessage, true) }, enabled = !sending, modifier = Modifier.size(36.dp)) {
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = if (sending) 0.4f else 0.9f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.ArrowUpward, "Gửi", tint = chatColor, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                } else {
-                    for (emoji in listOf("🔥", "😍", "💛")) {
-                        Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = !sending) { sendText(emoji) }, contentAlignment = Alignment.Center) {
-                            Text(emoji, fontSize = 27.sp)
-                        }
-                    }
-                    IconButton(onClick = {
+                    onSendText = { sendText(it, true) },
+                    onQuickEmoji = { sendText(it) },
+                    onMoreEmojis = {
                         focusManager.clearFocus()
                         keyboardController?.hide()
                         showQuickEmojis = true
-                    }, enabled = !sending, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f))
-                    }
-                }
-            }
-            // Floating header above the message stream.
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopCenter).fillMaxWidth()
-                    .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                    .background(topChrome)
-                    .statusBarsPadding()
-                    .padding(horizontal = 4.dp, vertical = 10.dp).padding(bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Quay lại",
-                        tint = Color.White
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(LocketAvatarBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Text(
-                    text = headerName,
-                    color = Color.White,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    },
+                    sending = sending,
+                    background = composerBrush,
+                    chrome = bottomChrome
                 )
             }
 

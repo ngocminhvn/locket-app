@@ -54,6 +54,10 @@ import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.ChatHeader
+import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.chatBottomInsets
+import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.ui.components.GroupInfoMemberRow
 import com.locket.app.ui.components.GroupMemberPickerSheet
@@ -368,19 +372,18 @@ internal fun GroupsBrowseDialog(
 
     Dialog(
         onDismissRequest = { back() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         com.locket.app.ui.components.FailureHost(priority = 10)
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .chatBottomInsets()
         ) {
             when (screen) {
                 "list" -> {
+                    Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -466,68 +469,23 @@ internal fun GroupsBrowseDialog(
                     }
                 }
                 else -> {
-                    // Chat header ("chat", "draft", plus underlying backdrop for "info"/"add")
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { back() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Quay lại",
-                                tint = Color.White
+                    ChatHeader(
+                        title = if (screen == "draft") groupName.ifBlank { "Nhóm mới" } else group?.let(::title) ?: "Nhóm",
+                        onBack = { back() },
+                        avatar = if (screen == "draft") null else ({
+                            GroupAvatar(
+                                imageUrl = group?.string("image_url"),
+                                memberUids = members,
+                                friendsByUid = names,
+                                ownerUid = owner,
+                                modifier = Modifier.size(42.dp)
                             )
-                        }
-                        if (screen == "draft") {
-                            Text(
-                                text = groupName.ifBlank { "Nhóm mới" },
-                                color = Color.White,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(start = 6.dp, end = 12.dp)
-                            )
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        groupName = group?.string("name").orEmpty()
-                                        screen = "info"
-                                    }
-                                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                GroupAvatar(
-                                    imageUrl = group?.string("image_url"),
-                                    memberUids = members,
-                                    friendsByUid = names,
-                                    ownerUid = owner,
-                                    modifier = Modifier.size(40.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = group?.let(::title) ?: "Nhóm",
-                                    color = Color.White,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "Thông tin nhóm",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                        }
-                    }
+                        }),
+                        onInfo = if (screen == "draft") null else ({
+                            groupName = group?.string("name").orEmpty()
+                            screen = "info"
+                        })
+                    )
 
                     if (screen == "draft") {
                         LocketInputField(
@@ -544,7 +502,8 @@ internal fun GroupsBrowseDialog(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp),
+                            .clipToBounds()
+                            .padding(horizontal = 8.dp),
                         reverseLayout = true,
                         contentPadding = PaddingValues(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -679,92 +638,20 @@ internal fun GroupsBrowseDialog(
                         )
                     }
 
-                    // Pill Input Bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(Color(0xFF1C1C1E))
-                            .padding(horizontal = 18.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BasicTextField(
-                            value = message,
-                            onValueChange = { message = it },
-                            modifier = Modifier.weight(1f),
-                            textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
-                            cursorBrush = SolidColor(Color.White),
-                            maxLines = 3,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = { send(message) }),
-                            decorationBox = { innerTextField ->
-                                Box(contentAlignment = Alignment.CenterStart) {
-                                    if (message.isEmpty()) {
-                                        Text(
-                                            text = "Gửi tin nhắn...",
-                                            color = Color(0xFF8E8E93),
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    innerTextField()
-                                }
-                            }
-                        )
-                        if (message.isNotBlank()) {
-                            IconButton(
-                                onClick = { send(message) },
-                                enabled = !busy,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = if (busy) 0.4f else 0.9f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ArrowUpward,
-                                        contentDescription = "Gửi",
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        } else if (screen == "chat") {
-                            for (emoji in listOf("🔥", "😍", "💛")) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .clickable(enabled = !busy) { send(emoji) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(emoji, fontSize = 23.sp)
-                                }
-                            }
-                            IconButton(
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    showEmojiSheet = true
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AddReaction,
-                                    contentDescription = "Thêm biểu cảm",
-                                    tint = Color(0xFF8E8E93),
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                    }
+                    ChatComposer(
+                        value = message,
+                        onValueChange = { message = it },
+                        onSendText = { send(it) },
+                        onQuickEmoji = { send(it) },
+                        onMoreEmojis = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            showEmojiSheet = true
+                        },
+                        sending = busy,
+                        showQuickEmojis = screen == "chat",
+                        sendOnIme = true
+                    )
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
