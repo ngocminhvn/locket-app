@@ -39,25 +39,8 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val user by viewModel.currentUser.collectAsState()
-    val recoveryRevision by viewModel.streakRecoveryRevision.collectAsState()
     var candidate by remember(user.uid) { mutableStateOf<LocketViewModel.RecoveryCandidate?>(null) }
-    var loading by remember(user.uid) { mutableStateOf(true) }
-    var streakError by remember(user.uid) { mutableStateOf(false) }
-    var refreshAttempt by remember(user.uid) { mutableIntStateOf(0) }
-    LaunchedEffect(user.uid, recoveryRevision, refreshAttempt) {
-        val owner = user.uid
-        candidate = null
-        streakError = false
-        loading = true
-        if (owner.isNotBlank()) {
-            val result = viewModel.fetchRecoveryCandidate(owner)
-            if (viewModel.currentUser.value.uid == owner) {
-                candidate = result.getOrNull()
-                streakError = result.isFailure
-                loading = false
-            }
-        } else loading = false
-    }
+    var loading by remember(user.uid) { mutableStateOf(false) }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
     var photo by remember(user.uid) { mutableStateOf<RecoveryPhoto?>(null) }
     var busy by remember(user.uid) { mutableStateOf(false) }
@@ -104,27 +87,41 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     ProfileSettingsRow(
         icon = { Icon(Icons.Default.LocalFireDepartment, null, tint = Color(0xFFCCCCCC)) },
         title = "Khôi phục chuỗi",
-        subtitle = when {
-            busy -> "Đang đọc ảnh..."
-            candidateDate != null -> "Mất ngày ${formatRecoveryDate(candidateDate)} · chuỗi ${candidate?.count ?: 0} ngày"
-            loading -> "Đang kiểm tra chuỗi..."
-            streakError -> "Không kiểm tra được chuỗi · Thử lại"
-            else -> "Không có chuỗi cần khôi phục"
+        trailing = {
+            if (loading || busy) {
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = LocketTextDim, strokeWidth = 2.dp)
+                }
+            } else Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim)
         },
-        trailing = { Icon(Icons.Default.ChevronRight, null, tint = LocketTextDim) },
-        enabled = !busy && !loading && selectedDate == null && (candidate != null || streakError),
+        enabled = user.uid.isNotBlank() && !busy && !loading && selectedDate == null,
         onClick = {
-            if (candidateDate != null) {
-                selectedDate = candidateDate
-                photo = null
-                try {
-                    picker.launch("image/*")
-                } catch (e: Exception) {
-                    selectedDate = null
-                    com.locket.app.ui.components.reportFailure(e.message ?: "Không mở được thư viện ảnh")
+            if (!loading && !busy && selectedDate == null && user.uid.isNotBlank()) {
+                val owner = user.uid
+                loading = true
+                candidate = null
+                scope.launch {
+                    try {
+                        val current = viewModel.fetchRecoveryCandidate(owner).getOrThrow()
+                        if (viewModel.currentUser.value.uid != owner) return@launch
+                        candidate = current
+                        if (current == null) {
+                            Toast.makeText(context, "Không có chuỗi để khôi phục", Toast.LENGTH_SHORT).show()
+                        } else {
+                            selectedDate = current.date
+                            photo = null
+                            picker.launch("image/*")
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        if (viewModel.currentUser.value.uid == owner) {
+                            selectedDate = null
+                            candidate = null
+                            com.locket.app.ui.components.reportFailure(e.message ?: "Không kiểm tra được chuỗi")
+                        }
+                    } finally { loading = false }
                 }
             }
-            else if (streakError) refreshAttempt++
         }
     )
     selectedDate?.let { date ->
@@ -139,7 +136,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                 owner = user.uid,
                 avatarUrl = user.profilePictureUrl,
                 avatarName = user.displayName.ifBlank { user.username },
-                onClose = { selectedDate = null; photo = null; refreshAttempt++ }
+                onClose = { selectedDate = null; photo = null; candidate = null }
             )
         }
     }
@@ -240,13 +237,7 @@ private fun StreakRecoveryReview(
                     Spacer(Modifier.weight(1f))
                     review.controls()
                     Spacer(Modifier.weight(1f))
-                    Text("Gửi và khôi phục", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Chọn Tất cả hoặc Tôi để gửi ảnh khôi phục", color = LocketYellow, fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 8.dp))
-                    Text("Áp dụng cho ngày hôm qua bị bỏ lỡ.\nKết quả khôi phục do máy chủ xác nhận.",
-                        color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                    review.recipients()
                     if (!eligible) Text("Ngày khôi phục không còn phù hợp", color = MaterialTheme.colorScheme.error)
                     failure?.let { com.locket.app.ui.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
                     Spacer(Modifier.height(16.dp))

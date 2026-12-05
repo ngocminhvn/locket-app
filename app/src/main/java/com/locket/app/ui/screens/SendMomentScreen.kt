@@ -623,7 +623,9 @@ internal fun rememberMomentReviewSlots(
                     }
                 } else {
                 LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
+                    modifier = if (streakRecovery) Modifier.fillMaxWidth()
+                        else Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
+                    horizontalArrangement = if (streakRecovery) Arrangement.Center else Arrangement.Start,
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
                 item(key = "all-recipients") {
