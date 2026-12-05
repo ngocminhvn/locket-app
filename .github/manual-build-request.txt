@@ -1,2 +1,2 @@
-Build Dev: SignatureKiller via ContentProvider (dex method-id limit fix)
+Build Dev: recaptcha package visibility for com.locket.Locket alias
 Source: pending

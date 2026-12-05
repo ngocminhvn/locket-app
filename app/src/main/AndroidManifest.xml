@@ -21,6 +21,11 @@
         <package android:name="com.zing.zalo" />
         <package android:name="com.instagram.android" />
         <package android:name="com.google.android.apps.messaging" />
+        <!-- reCAPTCHA site key is bound to the original package name. The SDK
+             reads its GMS version, version code and installer, so the app has
+             to be able to see it on Android 11+. -->
+        <package android:name="com.locket.Locket" />
+        <package android:name="com.android.vending" />
     </queries>
 
     <application

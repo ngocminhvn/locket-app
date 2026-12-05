@@ -51,19 +51,14 @@ internal object RecaptchaTokens {
     private var retryAt = 0L
 
     /**
-     * The original package has to exist for PackageManager lookups made by the
-     * SDK (GMS version, installer, signature). Without it the wrapper would be
-     * worse than useless, so fall back to the real application.
+     * The site key is bound to the original package name, so the SDK has to see
+     * that name. `PackageManager` visibility is handled by the `<queries>`
+     * entry in the manifest; no installation check is needed here because the
+     * alias only changes the string the SDK sends, and missing metadata lookups
+     * are caught by the SDK.
      */
     private fun recaptchaApplication(base: Application): Application {
         if (base.packageName == ORIGINAL_PACKAGE) return base
-        val installed = runCatching {
-            base.packageManager.getPackageInfo(ORIGINAL_PACKAGE, 0)
-        }.isSuccess
-        if (!installed) {
-            android.util.Log.w("LocketRecaptcha", "$ORIGINAL_PACKAGE is not installed; using ${base.packageName}")
-            return base
-        }
         aliasApplication?.let { return it }
         return synchronized(this) {
             aliasApplication ?: AliasApplication(base).also {
