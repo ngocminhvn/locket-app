@@ -1538,7 +1538,8 @@ class LocketApiClient(
                     addProperty("direction", direction)
                 })
             }
-            confirmDeletion("deleteFriendRequest", payload, userUid, error, expectedOwner = account)
+            confirmDeletion("deleteFriendRequest", payload, userUid, error,
+                policy = DeleteConfirmation.Policy.FRIEND_REQUEST_ACK, expectedOwner = account)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -6,7 +6,7 @@ import com.google.gson.JsonObject
 /** Endpoint-specific acknowledgement rules. Transport must already be HTTP 2xx. */
 internal object DeleteConfirmation {
     enum class Policy {
-        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND, MUTATION_ACK
+        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND, MUTATION_ACK, FRIEND_REQUEST_ACK
     }
 
     fun confirms(root: JsonElement?, expectedId: String, policy: Policy): Boolean {
@@ -33,6 +33,13 @@ internal object DeleteConfirmation {
             // Missing status is acceptable only with an explicit boolean acknowledgement.
             Policy.MUTATION_ACK -> status(response)?.let { it in 200..299 } == true ||
                 explicitSuccess(response) || (dataObject?.let(::explicitSuccess) == true)
+            // Live deleteFriendRequest returns HTTP 200 with an empty result.
+            // Keep this exception isolated to that endpoint.
+            Policy.FRIEND_REQUEST_ACK -> (result?.isJsonObject == true && response.size() == 0) ||
+                (dataObject?.let(::hasError) != true && (
+                    status(response)?.let { it in 200..299 } == true ||
+                    explicitSuccess(response) || dataObject?.let(::explicitSuccess) == true
+                ))
             // Original removeFriend call site checks errors and status 401, not
             // the contents of data. HTTP failures are already rejected by transport.
             Policy.REMOVE_FRIEND -> result != null || response.has("status") ||

@@ -2514,7 +2514,15 @@ class LocketViewModel(
         if (!activeAccount(account) || _outgoingRequests.value.account != account ||
             _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
         val cancelled = apiClient.cancelOutgoingFriendRequest(account, uid).getOrThrow() == true && activeAccount(account)
-        if (cancelled) com.locket.app.push.FriendRequestPushJob.forgetOutgoing(LocketApplication.instance, account, uid)
+        if (cancelled) {
+            com.locket.app.push.FriendRequestPushJob.forgetOutgoing(LocketApplication.instance, account, uid)
+            val current = _outgoingRequests.value
+            if (current.account == account) {
+                val remaining = current.requests.filterNot { it.uid == uid }
+                _outgoingRequests.value = current.copy(requests = remaining)
+                sessionManager.writeAux(account, "outbox", auxGson.toJson(remaining))
+            }
+        }
         return cancelled
     }
 

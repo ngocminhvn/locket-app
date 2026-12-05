@@ -79,6 +79,10 @@ fun FriendsScreen(
     var sendError by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     val sending = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     val locallySent = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    // Local pending state bridges the acknowledgement and the live outbox.
+    LaunchedEffect(pendingIds) {
+        pendingIds.forEach { locallySent.remove(it) }
+    }
     val searchCache = remember(currentUser.uid) { linkedMapOf<String, Pair<Long, User?>>() }
     LaunchedEffect(sharedInvite, currentUser.uid) {
         if (!sharedInvite.isNullOrBlank() && currentUser.uid.isNotBlank()) {
@@ -99,7 +103,6 @@ fun FriendsScreen(
         val cached = searchCache[query]
         if (cached != null && android.os.SystemClock.elapsedRealtime() - cached.first < 300_000L) {
             searchedUser = cached.second
-            if (cached.second == null) searchError = "Không tìm thấy username chính xác"
             return@LaunchedEffect
         }
         isSearching = true
@@ -108,7 +111,6 @@ fun FriendsScreen(
             val result = viewModel.apiClient.searchUserByUsername(query)
             if (searchQuery.trim() == query) result.onSuccess { user ->
                 searchedUser = user
-                if (user == null) searchError = "Không tìm thấy username chính xác"
                 searchCache[query] = android.os.SystemClock.elapsedRealtime() to user
                 while (searchCache.size > 50) searchCache.remove(searchCache.keys.first())
             }.onFailure { if (searchQuery.trim() == query) searchError = it.message ?: "Không tìm được người dùng" }
@@ -271,7 +273,9 @@ fun FriendsScreen(
                                                         val res = viewModel.sendTrackedFriendRequest(sUser.uid)
                                                         if (res.getOrNull() == true) {
                                                             locallySent[sUser.uid] = true
-                                                            outboxRefresh++
+                                                            if (viewModel.outgoingRequests.value.requests.any { it.uid == sUser.uid }) {
+                                                                locallySent.remove(sUser.uid)
+                                                            }
                                                             Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
                                                         } else if (searchQuery.trim() == queryAtSend) {
                                                             val reason = res.exceptionOrNull()?.message.orEmpty()
@@ -518,7 +522,7 @@ fun FriendsScreen(
                         }
                         item(key = "incoming-gap") { Spacer(Modifier.height(20.dp)) }
                     }
-                    if (pendingSent.isNotEmpty() || outbox?.stale == true) {
+                    if (pendingSent.isNotEmpty()) {
                         item(key = "outgoing-header") {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Lời mời đã gửi", color = Color.White, fontSize = 17.sp,
@@ -555,7 +559,8 @@ fun FriendsScreen(
                                         scope.launch {
                                             try {
                                                 if (viewModel.cancelOutgoingFriendRequest(account, request.uid)) {
-                                                    outboxRefresh++
+                                                    locallySent.remove(request.uid)
+                                                    if (searchedUser?.uid == request.uid) sendError = null
                                                 } else {
                                                     com.locket.app.ui.components.reportFailure("Chưa xác nhận được việc hủy lời mời")
                                                 }
