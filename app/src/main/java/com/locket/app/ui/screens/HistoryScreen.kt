@@ -116,6 +116,11 @@ fun HistoryScreen(
     LaunchedEffect(zone) { viewModel.updateMomentIndexZone(zone) }
     val index = remember(sharedIndex, currentUser.uid) { HistoryIndex(sharedIndex, currentUser.uid) }
     val moments = index.moments
+    val uploadPreviews by viewModel.uploadPreviews.collectAsState()
+    val visibleUploads = remember(uploadPreviews, index, currentUser.uid) {
+        uploadPreviews.filter { row -> row.owner == currentUser.uid &&
+            (row.status == LocketViewModel.UploadPreviewStatus.FAILED || moments.none(row::matches)) }
+    }
     val historyLoading by viewModel.ownHistoryLoading.collectAsState()
     val historyHasMore by viewModel.ownHistoryHasMore.collectAsState()
     val historyError by viewModel.ownHistoryError.collectAsState()
@@ -232,6 +237,10 @@ fun HistoryScreen(
                 )
                 MemoryConnector()
                 if (month == currentMonth) {
+                    if (visibleUploads.isNotEmpty()) {
+                        PendingMomentPreviews(visibleUploads, viewModel, tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED))
+                        MemoryConnector()
+                    }
                     RewindCard(monthData.monthTitle, enabled = currentUser.uid.isNotBlank(), onPlay = playRewind)
                     MemoryConnector()
                 }
@@ -334,6 +343,66 @@ fun HistoryScreen(
     }
 }
 
+
+@Composable
+private fun PendingMomentPreviews(
+    uploads: List<LocketViewModel.UploadPreview>, viewModel: LocketViewModel, animate: Boolean
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var discardId by remember { mutableStateOf<Long?>(null) }
+    val failures by viewModel.momentUploadFailures.collectAsState()
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(uploads, key = { it.id }) { row ->
+            val failed = row.status == LocketViewModel.UploadPreviewStatus.FAILED
+            val confirmed = row.status == LocketViewModel.UploadPreviewStatus.CONFIRMED
+            Column(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF372D23)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val image = if (confirmed) row.remoteUrl else row.thumbnail
+                val request = remember(image) { ImageRequest.Builder(context).data(image)
+                    .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() }
+                coil.compose.AsyncImage(model = request, contentDescription = row.caption.ifBlank { "Ảnh đang gửi" },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF251E16)),
+                    contentScale = ContentScale.Crop)
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (!failed && !confirmed && animate) {
+                        CircularProgressIndicator(Modifier.size(13.dp), color = Color.White, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(if (failed) "Chưa gửi" else if (confirmed) "Đã gửi" else "Đang gửi…",
+                        color = if (failed) Color(0xFFFF9999) else Color.White, fontSize = 13.sp,
+                        maxLines = 1, autoSize = compactLabelSize(13.sp))
+                }
+                if (row.caption.isNotBlank()) Text(row.caption, color = Color.White, fontSize = 12.sp,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (failed) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(onClick = { viewModel.retryMomentUpload(row.id) }, contentPadding = PaddingValues(0.dp)) {
+                            Text(if (row.mayHavePosted) "Kiểm tra" else "Thử lại", color = Color(0xFFFFDE83), fontSize = 12.sp, maxLines = 1)
+                        }
+                        TextButton(onClick = { discardId = row.id }, contentPadding = PaddingValues(0.dp)) {
+                            Text("Xóa", color = Color(0xFFFF9999), fontSize = 12.sp)
+                        }
+                    }
+                    failures.firstOrNull { it.id == row.id }?.let { failure ->
+                        if (failure.mayHavePosted) Text("Chưa xác nhận", fontSize = 11.sp, color = Color.LightGray, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+    discardId?.let { id ->
+        AlertDialog(onDismissRequest = { discardId = null }, title = { Text("Xóa ảnh tạm?") },
+            text = { Text("Chỉ xóa ảnh trên máy và yêu cầu gửi đang lưu. Ảnh đã đăng lên máy chủ (nếu có) không bị xóa.") },
+            confirmButton = { TextButton(onClick = { discardId = null; viewModel.discardMomentUpload(id) }) { Text("Xóa") } },
+            dismissButton = { TextButton(onClick = { discardId = null }) { Text("Hủy") } })
+    }
+}
 
 @Composable
 private fun RewindCard(monthTitle: String, enabled: Boolean, onPlay: () -> Unit) {

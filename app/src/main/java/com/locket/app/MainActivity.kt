@@ -749,8 +749,8 @@ class MainActivity : ComponentActivity() {
                             onDismiss = { hiddenUploadFailures = hiddenUploadFailures + failure.id },
                             onDiscard = { viewModel.discardMomentUpload(failure.id) },
                             onRetry = { viewModel.retryMomentUpload(failure.id) },
-                            warning = if (failure.mayHavePosted) "Kiểm tra lịch sử trước khi gửi lại để tránh đăng trùng." else null,
-                            retryLabel = if (failure.mayHavePosted) "Vẫn thử lại" else "Thử lại",
+                            warning = if (failure.mayHavePosted) "Kiểm tra lịch sử để tránh đăng trùng." else null,
+                            retryLabel = if (failure.mayHavePosted) "Kiểm tra" else "Thử lại",
                             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding()
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         )

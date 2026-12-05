@@ -120,11 +120,13 @@ class LocketViewModel(
         if (!activeAccount(account)) return
         _momentIndex.value = next
         _moments.value = delta.moments
+        pruneConfirmedUploadPreviews(next)
     }
 
     private fun replaceMomentSnapshot(rows: List<Moment>) {
         _momentIndex.value = MomentIndex(_momentIndex.value.zone).update(rows, emptySet())
         _moments.value = rows
+        pruneConfirmedUploadPreviews(_momentIndex.value)
     }
 
     internal suspend fun updateMomentIndexZone(zone: java.time.ZoneId) = momentWriteLock.withLock {
@@ -1663,6 +1665,43 @@ class LocketViewModel(
     private val _momentUploadFailures = MutableStateFlow<List<MomentUploadFailure>>(emptyList())
     val momentUploadFailures = _momentUploadFailures.asStateFlow()
 
+    // UI-only projection of the durable journal; never enters Room, feed,
+    // widget, streak or server history counts.
+    internal enum class UploadPreviewStatus { SENDING, FAILED, CONFIRMED }
+    internal data class UploadPreview(
+        val id: Long, val owner: String, val thumbnail: java.io.File,
+        val caption: String, val status: UploadPreviewStatus,
+        val remoteUrl: String?, val canonicalId: String? = null,
+        val mayHavePosted: Boolean = false
+    ) {
+        fun matches(moment: Moment): Boolean = moment.userUid == owner &&
+            ((canonicalId != null && moment.id == canonicalId) ||
+                (remoteUrl != null && moment.thumbnailUrl == remoteUrl))
+    }
+    private val _uploadPreviews = MutableStateFlow<List<UploadPreview>>(emptyList())
+    internal val uploadPreviews = _uploadPreviews.asStateFlow()
+
+    private fun publishUploadPreview(item: StoredMomentUpload, status: UploadPreviewStatus, canonicalId: String? = null) {
+        if (!activeAccount(item.owner)) return
+        val row = UploadPreview(item.id, item.owner, item.thumbnail, item.caption, status,
+            item.thumbnailUrl, canonicalId, item.attemptedPost)
+        _uploadPreviews.update { rows ->
+            (rows.filterNot { it.id == item.id } + row)
+                .filterNot { it.status == UploadPreviewStatus.CONFIRMED && _momentIndex.value.byOwner(it.owner).any(it::matches) }
+                .sortedByDescending { it.id }
+        }
+    }
+
+    private fun removeUploadPreview(id: Long) {
+        _uploadPreviews.update { rows -> rows.filterNot { it.id == id } }
+    }
+
+    private fun pruneConfirmedUploadPreviews(index: MomentIndex) {
+        _uploadPreviews.update { rows -> rows.filterNot { row ->
+            row.status == UploadPreviewStatus.CONFIRMED && index.byOwner(row.owner).any(row::matches)
+        } }
+    }
+
     internal fun prepareMomentThumbnail(
         bitmap: Bitmap,
         original: ByteArray? = null,
@@ -1681,7 +1720,11 @@ class LocketViewModel(
                 failedUploads[item.id] = item
                 _momentUploadFailures.update { it + MomentUploadFailure(item.id,
                     item.failure ?: "Ứng dụng bị đóng khi đang xác nhận đăng ảnh.", item.attemptedPost) }
-            } else pendingUploads.addLast(item)
+                publishUploadPreview(item, UploadPreviewStatus.FAILED)
+            } else {
+                pendingUploads.addLast(item)
+                publishUploadPreview(item, UploadPreviewStatus.SENDING)
+            }
         }
         drainMomentUploads()
     }
@@ -1759,6 +1802,7 @@ class LocketViewModel(
                 false
             } else {
                 pendingUploads.addLast(item)
+                publishUploadPreview(item, UploadPreviewStatus.SENDING)
                 drainMomentUploads()
                 true
             }
@@ -1784,6 +1828,29 @@ class LocketViewModel(
                     _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message) else it } }
                     return@withLock
                 }
+                if (item.attemptedPost) {
+                    val result = apiClient.fetchHistoryPage(ownOnly = true)
+                    if (!activeAccount(item.owner)) return@withLock
+                    val page = result.getOrNull()
+                    if (page == null) {
+                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Không kiểm tra được lịch sử; hãy thử lại khi có mạng.") else it } }
+                        return@withLock
+                    }
+                    val existing = page.moments.firstOrNull { it.userUid == item.owner && item.thumbnailUrl != null && it.thumbnailUrl == item.thumbnailUrl }
+                    if (existing != null) {
+                        item.confirmed = true
+                        publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, existing.id)
+                        withContext(Dispatchers.IO) { uploadStore.save(item); uploadStore.remove(item) }
+                        failedUploads.remove(id)
+                        _momentUploadFailures.update { rows -> rows.filterNot { it.id == id } }
+                        refreshFeed()
+                        return@withLock
+                    }
+                    // A missing recent page entry is not proof the mutation failed.
+                    // Do not replay a potentially successful non-idempotent POST.
+                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng.") else it } }
+                    return@withLock
+                }
                 // A retry is explicit. Keep the attemptedPost marker until a
                 // successful server response, so a second interruption is safe.
                 try {
@@ -1799,6 +1866,7 @@ class LocketViewModel(
                 failedUploads.remove(id)
                 _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
                 pendingUploads.addLast(item)
+                publishUploadPreview(item, UploadPreviewStatus.SENDING)
                 drainMomentUploads()
             }
         }
@@ -1812,6 +1880,7 @@ class LocketViewModel(
                 val removed = withContext(Dispatchers.IO) { uploadStore.remove(item) }
                 if (removed) {
                     failedUploads.remove(id)
+                    removeUploadPreview(id)
                     _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
                 }
             }
@@ -1826,10 +1895,11 @@ class LocketViewModel(
                 activeUpload = item
                 try {
                     check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
-                    uploadQueuedMoment(item)
+                    val canonicalId = uploadQueuedMoment(item)
                     // Persist confirmed success before cleanup. Even if deletion
                     // fails, the confirmed job will never post a second time.
                     item.confirmed = true
+                    publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, canonicalId)
                     withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                         uploadStore.save(item)
                         uploadStore.remove(item)
@@ -1844,6 +1914,7 @@ class LocketViewModel(
                         if (!item.confirmed) {
                             withContext(Dispatchers.IO) { runCatching { uploadStore.save(item) } }
                             failedUploads[item.id] = item
+                            publishUploadPreview(item, UploadPreviewStatus.FAILED)
                             _momentUploadFailures.update { list ->
                                 list + MomentUploadFailure(item.id, item.failure!!, item.attemptedPost)
                             }
@@ -1854,7 +1925,7 @@ class LocketViewModel(
         }
     }
 
-    private suspend fun uploadQueuedMoment(item: StoredMomentUpload) {
+    private suspend fun uploadQueuedMoment(item: StoredMomentUpload): String? {
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(activeAccount(item.owner) && apiClient.ensureFreshToken() && activeAccount(item.owner)) { "Phiên đăng nhập không hợp lệ" }
@@ -1944,6 +2015,7 @@ class LocketViewModel(
         }
         check(post.success) { post.errorMessage ?: "Lỗi đăng khoảnh khắc" }
         if (activeAccount(item.owner) && streak != null) sessionManager.streakLastUpdatedYyyymmdd = streak
+        return post.momentId
     }
 
     private fun clearMomentUploads() {
@@ -1954,6 +2026,7 @@ class LocketViewModel(
         failedUploads.clear()
         restoredUploadOwner = null
         _momentUploadFailures.value = emptyList()
+        _uploadPreviews.value = emptyList()
     }
 
     override fun onCleared() {
