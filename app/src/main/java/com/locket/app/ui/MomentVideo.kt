@@ -6,6 +6,9 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,6 +83,26 @@ internal object MomentVideoCache {
     }
 }
 
+private object VideoSoundPreference {
+    private const val KEY = "muted"
+    private var initialized = false
+    var muted by mutableStateOf(false)
+        private set
+
+    fun initialize(context: Context) {
+        if (!initialized) {
+            muted = context.getSharedPreferences("locket_video_playback", Context.MODE_PRIVATE).getBoolean(KEY, false)
+            initialized = true
+        }
+    }
+
+    fun toggle(context: Context) {
+        initialize(context)
+        muted = !muted
+        context.getSharedPreferences("locket_video_playback", Context.MODE_PRIVATE).edit().putBoolean(KEY, muted).apply()
+    }
+}
+
 /** Transparent TextureView until the decoder reports its first rendered frame.
  * The caller keeps the real thumbnail underneath throughout playback. */
 @OptIn(UnstableApi::class)
@@ -90,6 +113,8 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
     val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(context) { VideoSoundPreference.initialize(context) }
+    val muted = VideoSoundPreference.muted
     var foreground by remember(lifecycle) { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, _ -> foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
@@ -121,10 +146,12 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.addListener(listener)
             player.setMediaItem(MediaItem.fromUri(url))
             player.repeatMode = if (onFinished == null) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            player.volume = if (muted) 0f else 1f
             player.playWhenReady = autoPlay
             player.prepare()
             onDispose { player.removeListener(listener); player.release() }
         }
+        LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
         LaunchedEffect(player, autoPlay, playbackSpeed) {
             player.setPlaybackSpeed(playbackSpeed)
             player.playWhenReady = autoPlay
@@ -148,6 +175,11 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             })
             if (!rendered && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Color.White, strokeWidth = 2.dp)
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
+            if (rendered && !failed) TextButton(
+                onClick = { VideoSoundPreference.toggle(context) },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+            ) { Text(if (muted) "Bật tiếng" else "Tắt tiếng", color = Color.White) }
         }
     }
 }

@@ -1721,12 +1721,9 @@ class LocketApiClient(
                     addProperty("intensity", intensity)
                 })
             }
-            val resp = callEndpoint("reactToMoment", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception(callableError(resp, "Lỗi gửi biểu cảm")))
-            }
+            confirmDeletion("reactToMoment", payload, momentUid, "Lỗi gửi biểu cảm", DeleteConfirmation.Policy.MUTATION_ACK)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1746,12 +1743,9 @@ class LocketApiClient(
                     addProperty("moment_uid", momentUid)
                 })
             }
-            val resp = callEndpoint("markMomentAsViewed", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                Result.failure(Exception(callableError(resp, "Lỗi đánh dấu đã xem")))
-            }
+            confirmDeletion("markMomentAsViewed", payload, momentUid, "Lỗi đánh dấu đã xem", DeleteConfirmation.Policy.MUTATION_ACK)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1895,13 +1889,9 @@ class LocketApiClient(
                     addProperty("user_uid", userUid)
                 })
             }
-            val resp = callEndpoint("blockFriend", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = callableError(resp, "Lỗi chặn người dùng")
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("blockFriend", payload, userUid, "Lỗi chặn người dùng", DeleteConfirmation.Policy.MUTATION_ACK)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1944,13 +1934,9 @@ class LocketApiClient(
                     addProperty("user_uid", userUid)
                 })
             }
-            val resp = callEndpoint("toggleFriendHidden", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
-                Result.success(true)
-            } else {
-                val err = callableError(resp, "Lỗi ẩn bạn bè")
-                Result.failure(Exception(err))
-            }
+            confirmDeletion("toggleFriendHidden", payload, userUid, "Lỗi ẩn bạn bè", DeleteConfirmation.Policy.MUTATION_ACK)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2680,7 +2666,7 @@ class LocketApiClient(
         payload: JsonObject,
         expectedId: String,
         fallback: String,
-        policy: DeleteConfirmation.Policy = DeleteConfirmation.Policy.STATUS_2XX,
+        policy: DeleteConfirmation.Policy = DeleteConfirmation.Policy.MUTATION_ACK,
         expectedOwner: String? = getUid()
     ): Result<Boolean> {
         check(!expectedOwner.isNullOrBlank() && getUid() == expectedOwner && expectedId.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }

@@ -6,7 +6,7 @@ import com.google.gson.JsonObject
 /** Endpoint-specific acknowledgement rules. Transport must already be HTTP 2xx. */
 internal object DeleteConfirmation {
     enum class Policy {
-        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND
+        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND, MUTATION_ACK
     }
 
     fun confirms(root: JsonElement?, expectedId: String, policy: Policy): Boolean {
@@ -19,6 +19,8 @@ internal object DeleteConfirmation {
         val response = result?.asJsonObject ?: envelope
         val layers = if (response === envelope) listOf(envelope) else listOf(envelope, response)
         if (layers.any(::hasError)) return false
+        val dataObject = response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+        if (policy == Policy.MUTATION_ACK && dataObject?.let(::hasError) == true) return false
         return when (policy) {
             Policy.MOMENT_UID -> {
                 val data = response.get("data")
@@ -28,6 +30,9 @@ internal object DeleteConfirmation {
             }
             Policy.STATUS_200 -> status(response) == 200
             Policy.STATUS_2XX -> status(response)?.let { it in 200..299 } == true
+            // Missing status is acceptable only with an explicit boolean acknowledgement.
+            Policy.MUTATION_ACK -> status(response)?.let { it in 200..299 } == true ||
+                explicitSuccess(response) || (dataObject?.let(::explicitSuccess) == true)
             // Original removeFriend call site checks errors and status 401, not
             // the contents of data. HTTP failures are already rejected by transport.
             Policy.REMOVE_FRIEND -> result != null || response.has("status") ||
@@ -35,9 +40,13 @@ internal object DeleteConfirmation {
         }
     }
 
+    private fun explicitSuccess(obj: JsonObject): Boolean = obj.get("success")?.let {
+        it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean
+    } == true
+
     private fun status(obj: JsonObject): Int? =
         obj.get("status")?.takeUnless { it.isJsonNull }?.let {
-            runCatching { it.asInt }.getOrNull()
+            runCatching { it.asString.toInt() }.getOrNull()
         }
 
     private fun hasError(obj: JsonObject): Boolean {
