@@ -324,17 +324,20 @@ fun FriendsScreen(
                                                 }
                                             },
                                             enabled = !self && !alreadyFriend && !pending && !incoming && !busy,
-                                            colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = LocketYellow,
+                                                contentColor = Color.Black,
+                                                disabledContainerColor = LocketSheetSurface,
+                                                disabledContentColor = LocketTextDim
+                                            ),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
                                             Text(when {
                                                 self -> "Bạn"
                                                 alreadyFriend -> "Đã là bạn"
-                                                pending -> "Đang chờ"
                                                 incoming -> "Đã mời bạn"
-                                                busy -> "Đang gửi"
                                                 else -> "Kết bạn"
-                                            }, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                         }
                                     }
                                     sendError?.let { reason ->
