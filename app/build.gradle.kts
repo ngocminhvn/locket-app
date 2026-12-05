@@ -122,6 +122,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.tukaani:xz:1.10")
     implementation("com.google.code.gson:gson:2.15.0")
+
+    // reCAPTCHA Enterprise tokens for the callables whose original client sends
+    // a body `recaptcha_token` when Firebase App Check is unavailable.
+    implementation("com.google.android.recaptcha:recaptcha:18.8.0")
     // Authenticated Firestore Listen (existing REST session; no second sign-in).
     implementation("com.google.api.grpc:grpc-google-cloud-firestore-v1:3.44.0")
     implementation("io.grpc:grpc-okhttp:1.81.0")

@@ -1,5 +1,8 @@
 # Preserve exact JNI names used by exported Rust entry points.
 -keep class com.locket.app.rust.** { *; }
+# reCAPTCHA Enterprise bridges to Play Services and constructs its client
+# implementation at runtime; keep the public API surface reachable.
+-keep class com.google.android.recaptcha.** { *; }
 # Gson serializes model field names into existing cached JSON.
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*,SourceFile,LineNumberTable
 -keep class com.locket.app.model.** { *; }

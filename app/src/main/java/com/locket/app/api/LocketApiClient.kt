@@ -305,6 +305,82 @@ class LocketApiClient(
         }
     }
 
+    /**
+     * Email signup through the V2 callable. The original client uses this when
+     * App Check is unavailable and adds a reCAPTCHA `signup` token to the body.
+     * A successful response returns a Firebase custom token.
+     */
+    suspend fun createAccountWithEmailPasswordV2(email: String, password: String): AuthResult = withContext(Dispatchers.IO) {
+        try {
+            val recaptchaToken = RecaptchaTokens.token("signup")
+                ?: return@withContext AuthResult(success = false, errorMessage = "Không lấy được reCAPTCHA token")
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    addProperty("email", email)
+                    addProperty("password", password)
+                    addProperty("recaptcha_token", recaptchaToken)
+                })
+            }
+            val resp = callEndpoint("createAccountWithEmailPasswordV2", payload)
+            val customToken = optString(asObj(resp, "data"), "token")
+            if (callableSuccess(resp) && customToken.isNotBlank()) {
+                exchangeCustomToken(customToken)
+            } else {
+                AuthResult(success = false, errorMessage = callableError(resp, "Không tạo được tài khoản"))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AuthResult(success = false, errorMessage = e.localizedMessage ?: "Lỗi tạo tài khoản")
+        }
+    }
+
+    /**
+     * Checks username availability through the V2 callable. Falls back to the
+     * V1 callable when reCAPTCHA cannot produce a token, matching the original
+     * `AppCheck ? V1 : V2` branch.
+     */
+    suspend fun validateUsernameV2(username: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val recaptchaToken = RecaptchaTokens.token("validate_username")
+            val endpoint = if (recaptchaToken != null) "validateUsernameV2" else "validateUsername"
+            val data = JsonObject().apply {
+                addProperty("username", username)
+                recaptchaToken?.let { addProperty("recaptcha_token", it) }
+            }
+            val resp = callEndpoint(endpoint, JsonObject().apply { add("data", data) })
+            if (callableSuccess(resp)) Result.success(true)
+            else Result.failure(Exception(callableError(resp, "Username không hợp lệ")))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Claims a username through the V2 callable. The reCAPTCHA action is
+     * `claim_username`; the V1 fallback keeps the original behavior when the
+     * client cannot obtain a token.
+     */
+    suspend fun setUsernameV2(username: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            val recaptchaToken = RecaptchaTokens.token("claim_username")
+            val endpoint = if (recaptchaToken != null) "setUsernameV2" else "setUsername"
+            val data = JsonObject().apply {
+                addProperty("username", username)
+                recaptchaToken?.let { addProperty("recaptcha_token", it) }
+            }
+            val resp = callEndpoint(endpoint, JsonObject().apply { add("data", data) })
+            if (callableSuccess(resp)) Result.success(true)
+            else Result.failure(Exception(callableError(resp, "Không đặt được username")))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     // idToken chi song 1 gio -> refresh bang refreshToken da luu de app khoi hoi lai account.
     suspend fun refreshIdToken(rejectedToken: String? = null): Boolean {
         val owner = getUid()?.takeIf(String::isNotBlank) ?: return false
@@ -527,6 +603,29 @@ class LocketApiClient(
             Result.success(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
+    }
+
+    /**
+     * Requests a personal data export. The original client appends a
+     * `request_user_data_export` reCAPTCHA token when the data-export gate is
+     * enabled.
+     */
+    suspend fun requestUserDataExport(email: String): Result<JsonObject> = withContext(Dispatchers.IO) {
+        try {
+            check(ensureFreshToken()) { "Chưa đăng nhập" }
+            val recaptchaToken = RecaptchaTokens.token("request_user_data_export")
+            val data = JsonObject().apply {
+                addProperty("email", email.trim())
+                recaptchaToken?.let { addProperty("recaptcha_token", it) }
+            }
+            val resp = callEndpoint("requestUserDataExport", JsonObject().apply { add("data", data) })
+            if (callableSuccess(resp)) Result.success(resp ?: JsonObject())
+            else Result.failure(Exception(callableError(resp, "Không yêu cầu được xuất dữ liệu")))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     // accounts:lookup doc emailVerified cua idToken moi. Tra null khi
@@ -1195,18 +1294,25 @@ class LocketApiClient(
 
     suspend fun sendFriendRequest(targetUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
-            val payload = JsonObject().apply {
-                add("data", JsonObject().apply {
-                    addProperty("user_uid", targetUid)
-                })
+            // Original useSendFriendRequest: with an App Check token it calls the
+            // V1 callable; without one it requests a `send_friend_request`
+            // reCAPTCHA token and calls V2 with the token in the body. This build
+            // has no App Check, so the V2 branch is the one that can pass.
+            val recaptchaToken = RecaptchaTokens.token("send_friend_request")
+            val endpoint = if (recaptchaToken != null) "sendFriendRequestV2" else "sendFriendRequest"
+            val data = JsonObject().apply {
+                addProperty("user_uid", targetUid)
+                recaptchaToken?.let { addProperty("recaptcha_token", it) }
             }
-            val resp = callEndpoint("sendFriendRequest", payload)
-            if (resp != null && resp.get("status")?.asInt in 200..299) {
+            val resp = callEndpoint(endpoint, JsonObject().apply { add("data", data) })
+            if (callableSuccess(resp)) {
                 Result.success(true)
             } else {
                 val err = callableError(resp, "Lỗi gửi kết bạn")
                 Result.failure(Exception(err))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2641,7 +2747,16 @@ class LocketApiClient(
             require(endpoint in setOf("createGroup", "groupChatOp", "groupUserOp", "updateGroup",
                 "getGroupsState", "getGroupMessages", "getGroupChatsUpdates"))
             check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
-            val payload = JsonObject().apply { add("data", args) }
+            // createGroup and groupUserOp share the `group_membership` reCAPTCHA
+            // context in the original client. The token is optional there: it is
+            // omitted when App Check is available or reCAPTCHA cannot run.
+            val callArgs = if (endpoint == "createGroup" || endpoint == "groupUserOp") {
+                val recaptchaToken = RecaptchaTokens.token("group_membership")
+                if (recaptchaToken != null) {
+                    args.deepCopy().apply { addProperty("recaptcha_token", recaptchaToken) }
+                } else args
+            } else args
+            val payload = JsonObject().apply { add("data", callArgs) }
             var httpCode: Int? = null
             val bytes = checkNotNull(callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
                 propagateFailure = true, cancellable = true, expectedUid = owner, onHttpCode = { httpCode = it }))
@@ -2792,7 +2907,9 @@ class LocketApiClient(
         // Preserve optional read/fallback behavior. User-initiated operations
         // propagate transport errors instead of replacing them with a null reply.
         val strict = endpoint in setOf("sendVerificationCode", "checkVerificationCode", "updateEmailAddress",
-            "verifyEditedPhoneNumber", "changeProfileInfo", "generateInviteToken", "sendFriendRequest",
+            "verifyEditedPhoneNumber", "changeProfileInfo", "generateInviteToken",
+            "sendFriendRequest", "sendFriendRequestV2",
+            "createAccountWithEmailPasswordV2", "validateUsernameV2", "setUsernameV2", "requestUserDataExport",
             "reactToMoment", "reportMoment", "blockFriend", "toggleFriendHidden", "sendChatMessageReaction",
             "reportMessage", "getMomentViews", "getLatestMomentV2")
         var httpCode: Int? = null
