@@ -63,6 +63,43 @@ fun FriendsScreen(
     var outboxRefresh by remember(currentUser.uid) { mutableIntStateOf(0) }
     val cancelling = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     val removing = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    var removeCandidate by remember(currentUser.uid) { mutableStateOf<Friend?>(null) }
+    removeCandidate?.let { friend ->
+        val busy = removing[friend.uid] == true
+        val name = friend.displayName.ifBlank { friend.username.ifBlank { "người bạn này" } }
+        AlertDialog(
+            onDismissRequest = { if (!busy) removeCandidate = null },
+            containerColor = LocketModalBg,
+            title = { Text("Xóa bạn bè?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Bạn có chắc muốn xóa $name khỏi danh sách bạn bè?", color = Color.White) },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = LocketRed, contentColor = Color.White),
+                    onClick = {
+                        removing[friend.uid] = true
+                        viewModel.removeFriend(friend.uid, onError = { error ->
+                            removing.remove(friend.uid)
+                            removeCandidate = null
+                            com.locket.app.ui.components.reportFailure(error)
+                        }) {
+                            removing.remove(friend.uid)
+                            removeCandidate = null
+                            Toast.makeText(context, "Đã xóa $name", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    else Text("Xóa", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { removeCandidate = null }) {
+                    Text("Hủy", color = Color.White)
+                }
+            }
+        )
+    }
     LaunchedEffect(owner, currentUser.uid, outboxRefresh) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.observeOutgoingFriendRequests(currentUser.uid)
@@ -747,16 +784,7 @@ fun FriendsScreen(
 
                             // Remove friend button ('X') calling removeFriend callable
                             IconButton(
-                                onClick = {
-                                    removing[friend.uid] = true
-                                    viewModel.removeFriend(friend.uid, onError = { error ->
-                                        removing.remove(friend.uid)
-                                        com.locket.app.ui.components.reportFailure(error)
-                                    }) {
-                                        removing.remove(friend.uid)
-                                        Toast.makeText(context, "Đã xóa ${friend.displayName}", Toast.LENGTH_SHORT).show()
-                                    }
-                                },
+                                onClick = { removeCandidate = friend },
                                 enabled = removing[friend.uid] != true,
                                 modifier = Modifier
                                     .size(34.dp)
