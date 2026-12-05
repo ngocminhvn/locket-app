@@ -401,6 +401,8 @@ class LocketViewModel(
     val momentViewCounts: StateFlow<Map<String, Int>> = _momentViewCounts.asStateFlow()
     private val _momentViewers = MutableStateFlow<Map<String, List<Friend>>>(emptyMap())
     val momentViewers = _momentViewers.asStateFlow()
+    private val _momentViewCursors = MutableStateFlow<Map<String, com.google.gson.JsonElement>>(emptyMap())
+    val momentViewCursors = _momentViewCursors.asStateFlow()
     private val _momentViewErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val momentViewErrors = _momentViewErrors.asStateFlow()
     private val _momentViewsLoading = MutableStateFlow<Set<String>>(emptySet())
@@ -421,22 +423,29 @@ class LocketViewModel(
      * cho moment cua ban (server tra 401 "User does not have access to
      * this moment"). Loi thi giu gia tri cu (hoac rong -> an chip).
      */
-    fun refreshMomentViews(moment: Moment) {
+    fun refreshMomentViews(moment: Moment, loadMore: Boolean = false) {
         val owner = sessionManager.currentUser.uid
         if (owner.isBlank() || moment.userUid != owner || !activeAccount(owner) || moment.id in _momentViewsLoading.value) return
+        val cursor = if (loadMore) _momentViewCursors.value[moment.id] ?: return else null
         _momentViewsLoading.update { it + moment.id }
         _momentViewErrors.update { it - moment.id }
         viewModelScope.launch {
             try {
-                apiClient.getMomentViews(moment.id).onSuccess { viewers ->
-                    if (!activeAccount(owner)) return@onSuccess
+                apiClient.getMomentViews(moment.id, cursor).onSuccess { page ->
+                    if (!activeAccount(owner) || moment.id !in _momentViewsLoading.value) return@onSuccess
+                    val previous = if (loadMore) _momentViewers.value[moment.id].orEmpty() else emptyList()
                     val friendsByUid = _friends.value.associateBy { it.uid }
-                    val resolved = viewers.map { viewer ->
+                    val resolved = page.viewers.map { viewer ->
                         val cached = friendsByUid[viewer.uid]
                         if (cached != null) cached else viewer
                     }
-                    _momentViewers.update { it + (moment.id to resolved) }
-                    _momentViewCounts.update { it + (moment.id to resolved.size) }
+                    val merged = (previous + resolved).distinctBy { it.uid }
+                    _momentViewers.update { it + (moment.id to merged) }
+                    _momentViewCounts.update { it + (moment.id to merged.size) }
+                    _momentViewCursors.update { cursors ->
+                        val next = page.nextCursor
+                        if (next != null) cursors + (moment.id to next) else cursors - moment.id
+                    }
                     // Resolve unknown users from the same authenticated profile API.
                     for (viewer in resolved.filter { it.displayName.isBlank() && it.username.isBlank() }) {
                         if (!activeAccount(owner)) break
@@ -2548,6 +2557,7 @@ class LocketViewModel(
                 cancelMomentPrefetch()
                 _momentViewCounts.update { it - moment.id }
                 _momentViewers.update { it - moment.id }
+                _momentViewCursors.update { it - moment.id }
                 _momentViewErrors.update { it - moment.id }
                 _momentViewsLoading.update { it - moment.id }
                 var localError: String? = null
@@ -3029,6 +3039,7 @@ class LocketViewModel(
         viewedMomentUids.clear()
         _momentViewCounts.value = emptyMap()
         _momentViewers.value = emptyMap()
+        _momentViewCursors.value = emptyMap()
         _momentViewErrors.value = emptyMap()
         _momentViewsLoading.value = emptySet()
         lastConversationSync = 0L

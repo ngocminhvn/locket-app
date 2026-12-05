@@ -645,6 +645,7 @@ internal fun MomentBackdrop(url: String) {
 @Composable
 internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
     val viewersByMoment by viewModel.momentViewers.collectAsState()
+    val cursors by viewModel.momentViewCursors.collectAsState()
     val errors by viewModel.momentViewErrors.collectAsState()
     val loading by viewModel.momentViewsLoading.collectAsState()
     val showViews by viewModel.showViewCount.collectAsState()
@@ -704,6 +705,15 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                                         Text(viewer.displayName.trim().substringBefore(' ').ifBlank { viewer.username.ifBlank { viewer.uid } },
                                             color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                         Text("Đã xem! ✨", color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                            if (cursors[moment.id] != null) item {
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    if (moment.id in loading) CircularProgressIndicator(
+                                        Modifier.size(24.dp), color = LocketYellow, strokeWidth = 2.dp)
+                                    else TextButton(onClick = { viewModel.refreshMomentViews(moment, loadMore = true) }) {
+                                        Text("Tải thêm", color = LocketYellow)
                                     }
                                 }
                             }

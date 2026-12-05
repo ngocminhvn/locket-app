@@ -1764,15 +1764,25 @@ class LocketApiClient(
      * Loi/401 -> Result.failure de UI an chip, khong hien so gia.
      * Chua live-verify cho moment cua minh.
      */
-    suspend fun getMomentViews(momentUid: String): Result<List<Friend>> = withContext(Dispatchers.IO) {
+    // end_before is documented statically; preserve the raw viewed_at JSON.
+    // Cursor wire format remains subject to live verification.
+    data class MomentViewsPage(val viewers: List<Friend>, val nextCursor: JsonElement?)
+
+    suspend fun getMomentViews(momentUid: String, endBefore: JsonElement? = null): Result<MomentViewsPage> = withContext(Dispatchers.IO) {
         try {
             if (!ensureFreshToken()) error("Chưa đăng nhập")
             val payload = JsonObject().apply {
-                add("data", JsonObject().apply { addProperty("moment_uid", momentUid) })
+                add("data", JsonObject().apply {
+                    addProperty("moment_uid", momentUid)
+                    if (endBefore != null) add("end_before", endBefore.deepCopy())
+                })
             }
             val response = callEndpoint("getMomentViews", payload) ?: error("Không nhận được phản hồi")
-            val status = response.get("status")?.asInt
-            if (status != null && status != 200) error(callableError(response, "Không xem được lượt xem"))
+            val status = response.get("status")?.takeUnless { it.isJsonNull }
+            if ((status != null && status.asString.toIntOrNull() != 200) ||
+                response.get("error")?.let { !it.isJsonNull } == true ||
+                response.get("errors")?.let { !it.isJsonNull && (!it.isJsonArray || it.asJsonArray.size() > 0) } == true)
+                error(callableError(response, "Không xem được lượt xem"))
             // moment_views nam o response.data (phong thu them data.data.*).
             val viewsArr: JsonArray? = when {
                 response.has("moment_views") -> response.getAsJsonArray("moment_views")
@@ -1796,7 +1806,16 @@ class LocketApiClient(
                 Friend(uid = uid, username = optString(profile, "username"), displayName = name,
                     avatarUrl = optString(profile, "profile_picture_url"))
             }.distinctBy { it.uid }
-            Result.success(viewers)
+            val last = viewsArr.lastOrNull()?.asJsonObject?.get("viewed_at")
+            val next = last?.takeIf { !it.isJsonNull && (it.isJsonObject ||
+                (it.isJsonPrimitive && (it.asJsonPrimitive.isNumber ||
+                    (it.asJsonPrimitive.isString && it.asString.isNotBlank())))) }
+            check(endBefore == null || viewsArr.size() == 0 || (next != null && next != endBefore)) {
+                "Máy chủ chưa xác nhận được con trỏ lượt xem tiếp theo"
+            }
+            Result.success(MomentViewsPage(viewers, next?.deepCopy()))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
