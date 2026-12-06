@@ -7,8 +7,13 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Matrix
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.graphics.Color
+import com.locket.app.ui.theme.LocketYellow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,38 +28,74 @@ internal enum class BoothLayout(val label: String) {
     GRID("Lưới 2×2"), STRIPS("Dải đôi"), HERO("Nổi bật")
 }
 
+internal enum class PhotoEditorTool(val label: String) {
+    FILTER("Bộ lọc"), ADJUST("Điều chỉnh"), FRAME("Khung ảnh"), STICKER("Sticker")
+}
+
+@Composable
+internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(42.dp)) {
+        Icon(Icons.Default.Tune, contentDescription = "Công cụ",
+            tint = if (!enabled) Color.White.copy(alpha = .4f) else if (active) LocketYellow else Color.White,
+            modifier = Modifier.size(25.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayout, timer: Int,
-    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int) -> Unit) {
+    nextTool: PhotoEditorTool?,
+    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int, PhotoEditorTool?) -> Unit) {
     var selected by remember { mutableStateOf(mode) }
     var selectedLayout by remember { mutableStateOf(layout) }
     var seconds by remember { mutableIntStateOf(timer) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Chế độ chụp") }, text = {
-        Column {
-            CreativeCaptureMode.entries.forEach { option ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected == option, { selected = option })
-                    Text(option.label)
-                }
-            }
-            if (selected == CreativeCaptureMode.BOOTH) {
-                BoothLayout.entries.forEach { option ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selectedLayout == option, { selectedLayout = option })
-                        Text(option.label)
+    var tool by remember { mutableStateOf(nextTool) }
+    ModalBottomSheet(onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 510.dp)
+            .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Công cụ", style = MaterialTheme.typography.titleLarge)
+            Text("Chế độ chụp", style = MaterialTheme.typography.titleSmall)
+            CreativeCaptureMode.entries.chunked(2).forEach { options ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { option ->
+                        FilterChip(selected == option, { selected = option }, { Text(option.label) },
+                            modifier = Modifier.weight(1f))
                     }
                 }
             }
-            Text("Hẹn giờ")
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (selected == CreativeCaptureMode.BOOTH) {
+                Text("Bố cục", style = MaterialTheme.typography.titleSmall)
+                BoothLayout.entries.forEach { option ->
+                    FilterChip(selectedLayout == option, { selectedLayout = option }, { Text(option.label) })
+                }
+            }
+            Text("Hẹn giờ chụp", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 3, 5, 10).forEach { value ->
                     FilterChip(seconds == value, { seconds = value }, { Text(if (value == 0) "Tắt" else "${value}s") })
                 }
             }
-            if (selected != CreativeCaptureMode.NORMAL) Text("Dùng khung xem trước, không dùng flash hoặc chế độ chụp tĩnh.")
+            HorizontalDivider()
+            Text("Chỉnh sửa sau khi chụp", style = MaterialTheme.typography.titleSmall)
+            PhotoEditorTool.entries.chunked(2).forEach { options ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEach { option ->
+                        FilterChip(tool == option, { tool = if (tool == option) null else option }, { Text(option.label) },
+                            modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (tool != null) Text("Công cụ đã chọn sẽ mở sau khi chụp ảnh.", style = MaterialTheme.typography.bodySmall)
+            if (selected != CreativeCaptureMode.NORMAL) Text("Dùng khung xem trước, không dùng flash hoặc chế độ chụp tĩnh.",
+                style = MaterialTheme.typography.bodySmall)
         }
-    }, confirmButton = { TextButton(onClick = { onApply(selected, selectedLayout, seconds) }) { Text("Xong") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } })
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Hủy") }
+            TextButton(onClick = { onApply(selected, selectedLayout, seconds, tool) }) { Text("Xong") }
+        }
+        Spacer(Modifier.navigationBarsPadding())
+    }
 }
 
 internal fun creativeSquare(source: Bitmap, limit: Int, flip: Boolean): Bitmap {

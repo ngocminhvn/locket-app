@@ -440,12 +440,6 @@ internal fun rememberMomentReviewSlots(
                 Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
                     autoSize = compactLabelSize(23.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-                if (onEditPhoto != null) {
-                    TextButton(onClick = onEditPhoto, enabled = !isPosting && !saving && !editingText,
-                        modifier = Modifier.align(Alignment.CenterStart)) {
-                        Text("Sửa ảnh", color = Color.White)
-                    }
-                }
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
                     enabled = !isPosting && !saving,
@@ -564,6 +558,11 @@ internal fun rememberMomentReviewSlots(
                                 .clickable(enabled = !isPosting, onClick = tap))
                         }
                     }
+                }
+                if (onEditPhoto != null && !editingText) {
+                    CreativeToolsButton(active = false, enabled = !isPosting && !saving,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
+                        onClick = onEditPhoto)
                 }
                 if (videoFile == null && previewBitmap == null && !previewFailed) {
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,

@@ -139,12 +139,13 @@ private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?,
 }
 
 @Composable
-internal fun CreativePhotoEditor(source: Bitmap, onDismiss: () -> Unit, onApply: (Bitmap) -> Unit) {
+internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = PhotoEditorTool.FILTER,
+    onDismiss: () -> Unit, onApply: (Bitmap) -> Unit) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var edit by remember { mutableStateOf(PhotoEdit()) }
     var slider by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTool.ordinal) }
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var working by remember { mutableStateOf(false) }

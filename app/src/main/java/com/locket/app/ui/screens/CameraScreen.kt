@@ -248,6 +248,7 @@ fun CameraScreen(
     var creativeLayout by remember { mutableStateOf(BoothLayout.GRID) }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
+    var nextPhotoTool by remember { mutableStateOf<PhotoEditorTool?>(null) }
     var creativeBusy by remember { mutableStateOf(false) }
     var creativeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var creativeCountdown by remember { mutableIntStateOf(0) }
@@ -1063,11 +1064,13 @@ fun CameraScreen(
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
         var editedBitmap by remember(bitmap) { mutableStateOf<Bitmap?>(null) }
-        var editOpen by remember(bitmap) { mutableStateOf(false) }
+        var editTool by remember(bitmap) { mutableStateOf(nextPhotoTool ?: PhotoEditorTool.FILTER) }
+        var editOpen by remember(bitmap) { mutableStateOf(isPhoto && nextPhotoTool != null) }
+        LaunchedEffect(bitmap) { nextPhotoTool = null }
         val photoSource = editedBitmap ?: bitmap
         val original = capturedUploadOriginal.takeIf { editedBitmap == null }
         if (editOpen && isPhoto) {
-            CreativePhotoEditor(photoSource, onDismiss = { editOpen = false }, onApply = {
+            CreativePhotoEditor(photoSource, initialTool = editTool, onDismiss = { editOpen = false }, onApply = {
                 editedBitmap = it
                 editOpen = false
             })
@@ -1142,7 +1145,7 @@ fun CameraScreen(
             },
             originalJpeg = capturedOriginalJpeg.takeIf { editedBitmap == null },
             exportBitmap = photoSource,
-            onEditPhoto = if (isPhoto) ({ editOpen = true }) else null,
+            onEditPhoto = if (isPhoto) ({ editTool = PhotoEditorTool.FILTER; editOpen = true }) else null,
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
             preparedThumbnail = prepared,
@@ -1454,16 +1457,13 @@ fun CameraScreen(
                     }
                 }
 
-                if (hasCameraPermission && !recording.let { it != null } && !holdingShutter) {
-                    TextButton(
-                        onClick = { creativeMenu = true },
+                if (hasCameraPermission && recording == null && !holdingShutter) {
+                    CreativeToolsButton(
+                        active = creativeMode != CreativeCaptureMode.NORMAL || creativeTimer != 0 || nextPhotoTool != null,
                         enabled = !creativeBusy && !capturingPhoto && !processingVideo,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 16.dp)
-                    ) {
-                        Text(if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) "Chế độ"
-                            else creativeMode.label + if (creativeTimer > 0) " · ${creativeTimer}s" else "",
-                            color = Color.White)
-                    }
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
+                        onClick = { creativeMenu = true }
+                    )
                 }
                 if (creativeBusy) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
@@ -1474,10 +1474,11 @@ fun CameraScreen(
                     }
                 }
                 if (creativeMenu) {
-                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer,
+                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, nextPhotoTool,
                         onDismiss = { creativeMenu = false },
-                        onApply = { mode, layout, timer ->
-                            creativeMode = mode; creativeLayout = layout; creativeTimer = timer; creativeMenu = false
+                        onApply = { mode, layout, timer, tool ->
+                            creativeMode = mode; creativeLayout = layout; creativeTimer = timer
+                            nextPhotoTool = tool; creativeMenu = false
                         })
                 }
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
