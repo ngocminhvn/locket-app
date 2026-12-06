@@ -251,6 +251,15 @@ fun CameraScreen(
     val cameraPaused = cameraCovered || capturedBitmap != null
     var creativeMode by remember { mutableStateOf(CreativeCaptureMode.NORMAL) }
     var creativeLayout by remember { mutableStateOf(BoothLayout.GRID) }
+    var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
+    val activeBoothTemplate = creativeTemplate.takeIf { creativeMode == CreativeCaptureMode.BOOTH && capturedBitmap == null }
+    val boothTemplatePreview by produceState<Bitmap?>(null, activeBoothTemplate) {
+        value = null
+        val template = activeBoothTemplate ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            BitmapFactory.decodeFile(template.preview.absolutePath)
+        }
+    }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
     var nextPhotoTool by remember { mutableStateOf<PhotoEditorTool?>(null) }
@@ -897,6 +906,8 @@ fun CameraScreen(
         val initialFront = frontCamera
         val initialTimer = creativeTimer
         val layout = creativeLayout
+        val template = creativeTemplate.takeIf { mode == CreativeCaptureMode.BOOTH }
+        val boothCount = template?.cells?.size ?: 4
         val start = SystemClock.elapsedRealtime()
         creativeBusy = true
         creativeJob = scope.launch {
@@ -925,7 +936,7 @@ fun CameraScreen(
                 } else if (mode == CreativeCaptureMode.BOOTH) {
                     boothThumbnails = emptyList()
                     boothFlying = null
-                    repeat(4) { index ->
+                    repeat(boothCount) { index ->
                         creativeShot = index + 1
                         countdown(if (index == 0) initialTimer.takeIf { it > 0 } ?: 3 else 3)
                         val shot = captureFrame()
@@ -940,7 +951,7 @@ fun CameraScreen(
                     }
                     processingFrame = boothThumbnails.lastOrNull()
                     creativeCompositing = true
-                    composite = withContext(Dispatchers.Default) { composeBooth(frames, layout) }
+                    composite = withContext(Dispatchers.Default) { composeBooth(frames, layout, template) }
                 } else {
                     creativeShot = 1
                     countdown(initialTimer)
@@ -969,7 +980,7 @@ fun CameraScreen(
                         capturedOriginalJpeg = null
                         capturedUploadOriginal = null
                         photoCaptureStarted = start
-                        captureDetails = if (mode == CreativeCaptureMode.BOOTH) "Photobooth · 4 ảnh" else "Dual Camera · 2 ảnh"
+                        captureDetails = if (mode == CreativeCaptureMode.BOOTH) "Photobooth · ${boothCount} ảnh" else "Dual Camera · 2 ảnh"
                         capturedBitmap = result
                         composite = null
                     }
@@ -1504,17 +1515,17 @@ fun CameraScreen(
                 if (creativeBusy && boothFlying == null && !creativeCompositing) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) 4 else 2}", color = Color.White)
+                        if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) (creativeTemplate?.cells?.size ?: 4) else 2}", color = Color.White)
                         Text(if (creativeCountdown > 0) creativeCountdown.toString() else "Đang chụp…", color = Color.White, fontSize = 32.sp)
                         TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
                     }
                 }
                 if (creativeMenu) {
-                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, nextPhotoTool,
+                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, nextPhotoTool, creativeTemplate,
                         onDismiss = { creativeMenu = false },
-                        onApply = { mode, layout, timer, tool ->
+                        onApply = { mode, layout, timer, tool, template ->
                             creativeMode = mode; creativeLayout = layout; creativeTimer = timer
-                            nextPhotoTool = tool; creativeMenu = false
+                            creativeTemplate = template; nextPhotoTool = tool; creativeMenu = false
                         })
                 }
                 DevelopingMediaOverlay(
@@ -1537,7 +1548,8 @@ fun CameraScreen(
                 }
                 if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
                     BoothCaptureGuide(creativeLayout, boothThumbnails, boothFlying,
-                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize())
+                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize(),
+                        template = creativeTemplate, templatePreview = boothTemplatePreview)
                 }
             }
 

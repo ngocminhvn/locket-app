@@ -1,6 +1,23 @@
 package com.locket.app.ui.screens
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.graphics.Canvas
 import android.graphics.Color as AColor
 import android.graphics.Paint
@@ -50,12 +67,13 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayout, timer: Int,
-    nextTool: PhotoEditorTool?,
-    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int, PhotoEditorTool?) -> Unit) {
+    nextTool: PhotoEditorTool?, template: BoothTemplate?,
+    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int, PhotoEditorTool?, BoothTemplate?) -> Unit) {
     var selected by remember { mutableStateOf(mode) }
     var selectedLayout by remember { mutableStateOf(layout) }
     var seconds by remember { mutableIntStateOf(timer) }
     var tool by remember { mutableStateOf(nextTool) }
+    var selectedTemplate by remember { mutableStateOf(template) }
     ModalBottomSheet(onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 510.dp)
@@ -73,8 +91,10 @@ internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayou
             if (selected == CreativeCaptureMode.BOOTH) {
                 Text("Bố cục", style = MaterialTheme.typography.titleSmall)
                 BoothLayout.entries.forEach { option ->
-                    FilterChip(selectedLayout == option, { selectedLayout = option }, { Text(option.label) })
+                    FilterChip(selectedTemplate == null && selectedLayout == option,
+                        { selectedLayout = option; selectedTemplate = null }, { Text(option.label) })
                 }
+                BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
             }
             Text("Hẹn giờ chụp", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,7 +118,7 @@ internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayou
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) { Text("Hủy") }
-            TextButton(onClick = { onApply(selected, selectedLayout, seconds, tool) }) { Text("Xong") }
+            TextButton(onClick = { onApply(selected, selectedLayout, seconds, tool, selectedTemplate) }) { Text("Xong") }
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -128,12 +148,12 @@ private fun drawCrop(canvas: Canvas, bitmap: Bitmap, target: RectF, radius: Floa
 }
 
 // One normalized geometry for the empty guide, flight destination and final export.
-private data class BoothCell(val shot: Int, val x: Float, val y: Float, val w: Float, val h: Float) {
+internal data class BoothCell(val shot: Int, val x: Float, val y: Float, val w: Float, val h: Float) {
     fun rect(left: Float, top: Float, side: Float) =
         RectF(left+x*side, top+y*side, left+(x+w)*side, top+(y+h)*side)
 }
 
-private fun boothCells(layout: BoothLayout): List<BoothCell> = when (layout) {
+private fun boothCells(layout: BoothLayout, template: BoothTemplate? = null): List<BoothCell> = template?.cells ?: when (layout) {
     BoothLayout.GRID -> List(4) { i ->
         BoothCell(i, .04f+(i%2)*.47f, .04f+(i/2)*.4525f, .45f, .4325f)
     }
@@ -145,14 +165,23 @@ private fun boothCells(layout: BoothLayout): List<BoothCell> = when (layout) {
         List(3) { i -> BoothCell(i+1,.04f+i*.313333f,.631667f,.293333f,.293333f) }
 }
 
-internal fun composeBooth(frames: List<Bitmap>, layout: BoothLayout): Bitmap {
-    require(frames.size == 4)
+internal fun composeBooth(frames: List<Bitmap>, layout: BoothLayout, template: BoothTemplate? = null): Bitmap {
+    require(frames.size == (template?.cells?.size ?: 4))
     val side = 1920f
     val out = Bitmap.createBitmap(1920, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     canvas.drawColor(AColor.WHITE)
-    boothCells(layout).forEach { cell ->
-        drawCrop(canvas, frames[cell.shot], cell.rect(0f,0f,side), 22f)
+    boothCells(layout, template).forEach { cell ->
+        val rect = cell.rect(0f,0f,side)
+        if (template != null) rect.inset(-2f,-2f)
+        drawCrop(canvas, frames[cell.shot], rect, if (template == null) 22f else 0f)
+    }
+    if (template != null) {
+        val overlay = BitmapFactory.decodeFile(template.frame.absolutePath)
+            ?: error("Không đọc được mẫu Photobooth")
+        try { canvas.drawBitmap(overlay,null,RectF(0f,0f,side,side),Paint(Paint.FILTER_BITMAP_FLAG)) }
+        finally { overlay.recycle() }
+        return out
     }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.DKGRAY; textSize = 48f; textAlign = Paint.Align.CENTER }
     canvas.drawText(java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault()).format(java.util.Date()), side/2, side*.977f, paint)
@@ -166,13 +195,16 @@ internal fun BoothCaptureGuide(
     frames: List<Bitmap>,
     flying: Bitmap?,
     progress: () -> Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    template: BoothTemplate? = null,
+    templatePreview: Bitmap? = null
 ) {
-    val cells = remember(layout) { boothCells(layout) }
+    val cells = remember(layout, template) { boothCells(layout, template) }
+    val count = template?.cells?.size ?: 4
     val cardPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE } }
     val emptyPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() } }
     val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 } }
-    ComposeCanvas(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/4 ảnh" }) {
+    ComposeCanvas(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/$count ảnh" }) {
         val side = minOf(112.dp.toPx(), size.width*.30f, size.height*.40f)
         if (side <= 1f) return@ComposeCanvas
         val left = size.width - side - 12.dp.toPx()
@@ -189,8 +221,11 @@ internal fun BoothCaptureGuide(
             cells.forEach { cell ->
                 val rect = cell.rect(left,top,side)
                 val image = frames.getOrNull(cell.shot)
-                if (image != null) drawCrop(canvas,image,rect,radius)
-                else canvas.drawRoundRect(rect,radius,radius,emptyPaint)
+                if (image != null) drawCrop(canvas,image,rect,if(template==null)radius else 0f)
+                else canvas.drawRoundRect(rect,if(template==null)radius else 0f,if(template==null)radius else 0f,emptyPaint)
+            }
+            templatePreview?.let {
+                canvas.drawBitmap(it,null,RectF(left,top,left+side,top+side),Paint(Paint.FILTER_BITMAP_FLAG))
             }
             // The double-strip layout has two copies of each shot. Both fill
             // after the single flight reaches its primary slot.
