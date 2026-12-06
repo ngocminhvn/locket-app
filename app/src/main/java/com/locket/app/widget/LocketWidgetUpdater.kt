@@ -540,7 +540,8 @@ object LocketWidgetUpdater {
     ): Pair<RemoteViews, Bitmap?> {
         val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
-        views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
+        // Temporarily hide manual refresh; automatic widget updates are unchanged.
+        views.setViewVisibility(R.id.widget_refresh, View.GONE)
         views.setViewVisibility(R.id.widget_refresh_loading, View.GONE)
         // Keep the photo square inside non-square launcher cells on Android 12+.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
@@ -582,12 +583,8 @@ object LocketWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-        val refreshIntent = Intent(context, WidgetRefreshReceiver::class.java)
-            .setAction(WidgetRefreshReceiver.MANUAL_WIDGET_UPDATE)
-        val refresh = PendingIntent.getBroadcast(context, 41205, refreshIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        views.setOnClickPendingIntent(R.id.widget_refresh, refresh)
-        views.setOnClickPendingIntent(R.id.widget_refresh_loading, refresh)
+        views.setOnClickPendingIntent(R.id.widget_refresh, null)
+        views.setOnClickPendingIntent(R.id.widget_refresh_loading, null)
 
         if (latest == null) {
             // Chua co du lieu that: hien trang thai trong that, khong dung anh mau
