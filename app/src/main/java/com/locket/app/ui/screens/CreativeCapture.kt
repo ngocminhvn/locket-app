@@ -176,17 +176,20 @@ internal fun composeBooth(frames: List<Bitmap>, layout: BoothLayout, template: B
     val side = 1920f
     val out = Bitmap.createBitmap(1920, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
-    canvas.drawColor(AColor.WHITE)
+    canvas.drawColor(template?.paperColor ?: AColor.WHITE)
     boothCells(layout, template).forEach { cell ->
         val rect = cell.rect(0f,0f,side)
-        if (template != null) rect.inset(-2f,-2f)
+        // Layout-only templates use exactly the declared cell geometry.
+        if (template != null && !template.layoutOnly) rect.inset(-2f,-2f)
         drawCrop(canvas, frames[cell.shot], rect, if (template == null) 22f else 0f)
     }
     if (template != null) {
-        val overlay = BitmapFactory.decodeFile(template.frame.absolutePath)
-            ?: error("Không đọc được mẫu Photobooth")
-        try { canvas.drawBitmap(overlay,null,RectF(0f,0f,side,side),Paint(Paint.FILTER_BITMAP_FLAG)) }
-        finally { overlay.recycle() }
+        if (!template.layoutOnly) {
+            val overlay = BitmapFactory.decodeFile(template.frame.absolutePath)
+                ?: error("Không đọc được mẫu Photobooth")
+            try { canvas.drawBitmap(overlay,null,RectF(0f,0f,side,side),Paint(Paint.FILTER_BITMAP_FLAG)) }
+            finally { overlay.recycle() }
+        }
         return out
     }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.DKGRAY; textSize = 48f; textAlign = Paint.Align.CENTER }
@@ -207,7 +210,9 @@ internal fun BoothCaptureGuide(
 ) {
     val cells = remember(layout, template) { boothCells(layout, template) }
     val count = template?.cells?.size ?: 4
-    val cardPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE } }
+    val cardPaint = remember(template) { Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = template?.paperColor ?: AColor.WHITE
+    } }
     val emptyPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() } }
     val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 } }
     ComposeCanvas(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/$count ảnh" }) {
@@ -230,7 +235,9 @@ internal fun BoothCaptureGuide(
                 if (image != null) drawCrop(canvas,image,rect,if(template==null)radius else 0f)
                 else canvas.drawRoundRect(rect,if(template==null)radius else 0f,if(template==null)radius else 0f,emptyPaint)
             }
-            templatePreview?.let {
+            // For generated layouts, render the vector geometry directly, not
+            // the small picker bitmap. The guide and full export use the same cells.
+            if (template?.layoutOnly != true) templatePreview?.let {
                 canvas.drawBitmap(it,null,RectF(left,top,left+side,top+side),Paint(Paint.FILTER_BITMAP_FLAG))
             }
             // The double-strip layout has two copies of each shot. Both fill

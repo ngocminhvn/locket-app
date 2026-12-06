@@ -4,6 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.provider.OpenableColumns
 import java.security.MessageDigest
 import kotlin.math.max
@@ -39,7 +44,17 @@ import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 internal data class BoothTemplate(val id: String, val name: String, val cells: List<BoothCell>,
-    val frame: File, val preview: File)
+    val frame: File, val preview: File, val layoutOnly: Boolean = false) {
+    // Original, locally rendered paper colors. Never derive artwork from a thumbnail.
+    val paperColor: Int get() = if (!layoutOnly) Color.WHITE else boothPaperColors[
+        Math.floorMod(id.hashCode(), boothPaperColors.size)]
+}
+
+private val boothPaperColors = intArrayOf(
+    0xfff7f3eb.toInt(), 0xffe8ddd2.toInt(), 0xfff0dce5.toInt(),
+    0xffdce9e2.toInt(), 0xffdce5f1.toInt(), 0xffe7dff0.toInt(),
+    0xfff4e8bb.toInt(), 0xff27272b.toInt(), Color.WHITE
+)
 
 private val validId = Regex("[A-Za-z0-9_-]{1,80}")
 private val fullEntry = Regex("frames/full/(system|community)/booth/([A-Za-z0-9_-]{1,80})__([A-Za-z0-9_-]{1,80})[.](webp|png)")
@@ -61,15 +76,40 @@ private fun readTemplate(dir: File): BoothTemplate? = runCatching {
     require(validId.matches(id) && id==dir.name)
     val frame=File(dir,"frame.webp")
     val preview=File(dir,"preview.webp")
-    require(frame.isFile && preview.isFile)
-    BoothTemplate(id,meta.getString("name"),parseCells(meta.getJSONArray("cells")),frame,preview)
+    val layoutOnly=meta.optBoolean("layoutOnly",false)
+    require(preview.isFile && (layoutOnly || frame.isFile))
+    BoothTemplate(id,meta.getString("name"),parseCells(meta.getJSONArray("cells")),frame,preview,layoutOnly)
 }.getOrNull()
 
 private fun catalog(context: Context): List<BoothTemplate> =
     root(context).listFiles()?.filter { it.isDirectory && validId.matches(it.name) }
         ?.mapNotNull(::readTemplate)?.sortedBy { it.name.lowercase() }.orEmpty()
 
-private data class ImportReport(val imported: Int, val missing: Int, val rejected: Int)
+private data class ImportReport(val imported: Int, val generated: Int, val rejected: Int)
+
+// A layout-only template stores coordinates and a small transparent preview,
+// not a 1920px bitmap. The export draws the same paper and cells at full size.
+private fun saveLayoutOnlyTemplate(stage: File, target: File, id: String,
+    cellsJson: JSONArray, cells: List<BoothCell>, number: Int) {
+    val ready=File(stage,"layout-$id").apply{check(mkdirs())}
+    val preview=File(ready,"preview.webp")
+    val name="Bố cục "+number.toString().padStart(3,'0')
+    val template=BoothTemplate(id,name,cells,File(ready,"frame.webp"),preview,true)
+    val bitmap=Bitmap.createBitmap(320,320,Bitmap.Config.ARGB_8888)
+    try {
+        val canvas=Canvas(bitmap)
+        canvas.drawColor(template.paperColor)
+        val clear=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+            xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+        }
+        cells.forEach{canvas.drawRect(it.rect(0f,0f,320f),clear)}
+        preview.outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))}
+        File(ready,"layout.json").writeText(JSONObject().put("id",id).put("name",name)
+            .put("cells",cellsJson).put("layoutOnly",true).toString())
+        if(target.exists())target.deleteRecursively()
+        check(ready.renameTo(target)){"Không lưu được bố cục"}
+    } finally { bitmap.recycle() }
+}
 
 private class ZipBudget(var total: Long = 0) {
     suspend fun copy(input: InputStream, dest: File?, limit: Long) {
@@ -128,15 +168,23 @@ private suspend fun importBoothZip(context: Context, uri: Uri): ImportReport = w
                 if(obj.optString("kind")=="booth" && validId.matches(id)) rows[id]=obj
             }
         }
-        var imported=0;var missing=0;var rejected=0
-        for((id,obj) in rows) {
+        var imported=0;var generated=0;var rejected=0
+        for((index,entry) in rows.entries.withIndex()) {
             currentCoroutineContext().ensureActive()
+            val (id,obj)=entry
             val source=candidates[id]
-            if(source==null) { missing++;continue }
             val target=File(directory,id)
-            if(readTemplate(target)!=null) { imported++;continue }
+            val existing=readTemplate(target)
+            if(existing!=null && !existing.layoutOnly) { imported++;continue }
+            if(source==null && existing?.layoutOnly==true) { generated++;continue }
             try {
-                val cells=parseCells(obj.getJSONArray("cells"))
+                val cellsJson=obj.getJSONArray("cells")
+                val cells=parseCells(cellsJson)
+                if(source==null) {
+                    saveLayoutOnlyTemplate(stage,target,id,cellsJson,cells,index+1)
+                    generated++
+                    continue
+                }
                 val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
                 BitmapFactory.decodeFile(source.absolutePath,bounds)
                 require(bounds.outWidth==bounds.outHeight && bounds.outWidth in 960..4096)
@@ -173,7 +221,7 @@ private suspend fun importBoothZip(context: Context, uri: Uri): ImportReport = w
             } catch(e:CancellationException) { throw e }
             catch(_:Exception) { rejected++ }
         }
-        ImportReport(imported,missing,rejected)
+        ImportReport(imported,generated,rejected)
     } finally { stage.deleteRecursively() }
 }
 
@@ -292,7 +340,8 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
             try {
                 val result=importBoothZip(context,uri)
                 templates=withContext(Dispatchers.IO){catalog(context)}
-                message="Có ${result.imported} mẫu hợp lệ · ${result.missing} thiếu khung gốc · ${result.rejected} không hợp lệ"
+                message="Có ${result.imported + result.generated} mẫu · ${result.imported} khung gốc · ${result.generated} bố cục tự dựng" +
+                    if(result.rejected>0)" · ${result.rejected} không hợp lệ" else ""
             } catch(e:CancellationException){throw e}
             catch(e:Exception){message=e.message ?: "Không nhập được ZIP"}
             finally{busy=false}
@@ -335,7 +384,9 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                 AsyncImage(model=remember(template.preview){ImageRequest.Builder(context).data(template.preview).size(320).build()},
                     contentDescription=template.name,modifier=Modifier.fillMaxWidth().aspectRatio(1f))
                 Text(template.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
-                Text("${template.cells.size} ảnh",style=MaterialTheme.typography.labelSmall)
+                Text(if(template.layoutOnly)"${template.cells.size} ảnh · Tự dựng" else "${template.cells.size} ảnh",
+                    style=MaterialTheme.typography.labelSmall, maxLines=1,
+                    overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }
