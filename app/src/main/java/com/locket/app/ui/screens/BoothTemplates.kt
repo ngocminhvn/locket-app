@@ -35,7 +35,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-private const val FRAME_ROOT = "https://raw.githubusercontent.com/ngocminhvn/locket-app/main/photobooth"
+private const val FRAME_ROOT = "https://raw.githubusercontent.com/ngocminhvn/locket-app/main/assets/photobooth"
 
 internal data class BoothTemplate(
     val id: String, val name: String, val cells: List<BoothCell>,

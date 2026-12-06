@@ -12,7 +12,7 @@ parser.add_argument("pack", type=pathlib.Path)
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 assets = root / "app/src/main/assets/photobooth"
-remote = root / "photobooth"
+remote = root / "assets" / "photobooth"
 catalog = assets / "catalog.json"
 
 def check_webp(data):
@@ -65,4 +65,4 @@ for row, frame, preview in prepared:
     by_id[id] = row
 catalog.write_text(json.dumps(list(by_id.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(f"Imported {len(prepared)} frames; full WebP outside APK, previews inside APK.")
-print("Review git diff and commit both photobooth/ and app/src/main/assets/photobooth/.")
+print("Review git diff and commit both assets/photobooth/ and app/src/main/assets/photobooth/.")

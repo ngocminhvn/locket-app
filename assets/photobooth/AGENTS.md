@@ -6,12 +6,12 @@
 
 | Đường dẫn tính từ gốc repo | Nội dung |
 | --- | --- |
-| `photobooth/frames/<id>.webp` | Khung chính, được tải theo yêu cầu từ GitHub Raw; không đóng gói APK |
+| `assets/photobooth/frames/<id>.webp` | Khung chính, được tải theo yêu cầu từ GitHub Raw; không đóng gói APK |
 | `app/src/main/assets/photobooth/previews/<id>.webp` | Preview nhỏ, đóng gói APK |
 | `app/src/main/assets/photobooth/catalog.json` | Mảng JSON metadata của mọi mẫu |
 | `scripts/import-downloadable-photobooth.py` | Import và kiểm tra pack ZIP |
 
-URL runtime: `https://raw.githubusercontent.com/ngocminhvn/locket-app/main/photobooth/frames/<id>.webp`.
+URL runtime: `https://raw.githubusercontent.com/ngocminhvn/locket-app/main/assets/photobooth/frames/<id>.webp`.
 
 Chỉ dùng tài nguyên có quyền phân phối. Không đưa ảnh người dùng, ảnh mẫu chụp thật, token hoặc dữ liệu riêng tư vào repo.
 
@@ -68,7 +68,7 @@ ZIP phải có đúng một catalog.json; mỗi mục catalog có cả hai WebP 
 python3 scripts/import-downloadable-photobooth.py /path/to/new-pack.zip
 git status --short
 git diff -- app/src/main/assets/photobooth/catalog.json
-git add photobooth/frames/ app/src/main/assets/photobooth/previews/ app/src/main/assets/photobooth/catalog.json
+git add assets/photobooth/frames/ app/src/main/assets/photobooth/previews/ app/src/main/assets/photobooth/catalog.json
 git commit -m "Add downloadable Photobooth frames"
 ```
 
