@@ -37,6 +37,7 @@ import coil.request.ImageRequest
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -695,7 +696,23 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                     } else if (viewers.isEmpty()) {
                         Text("Chưa có lượt xem", color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(24.dp))
                     } else {
+                        val listState = rememberLazyListState()
+                        val nearEnd by remember(listState, viewers.size) {
+                            derivedStateOf {
+                                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                lastVisible >= 0 && lastVisible >= viewers.size - 2
+                            }
+                        }
+                        val nextCursor = cursors[moment.id]
+                        val isLoading = moment.id in loading
+                        val loadError = errors[moment.id]
+                        LaunchedEffect(moment.id, nextCursor, nearEnd, isLoading, loadError) {
+                            if (nextCursor != null && nearEnd && !isLoading && loadError == null) {
+                                viewModel.refreshMomentViews(moment, loadMore = true)
+                            }
+                        }
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp),
+                            state = listState,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             items(viewers, key = { it.uid }) { viewer ->
@@ -708,13 +725,10 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                                     }
                                 }
                             }
-                            if (cursors[moment.id] != null) item {
+                            if (nextCursor != null && isLoading) item {
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    if (moment.id in loading) CircularProgressIndicator(
+                                    CircularProgressIndicator(
                                         Modifier.size(24.dp), color = LocketYellow, strokeWidth = 2.dp)
-                                    else TextButton(onClick = { viewModel.refreshMomentViews(moment, loadMore = true) }) {
-                                        Text("Tải thêm", color = LocketYellow)
-                                    }
                                 }
                             }
                         }
