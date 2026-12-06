@@ -3,6 +3,11 @@ package com.locket.app.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.provider.OpenableColumns
+import java.security.MessageDigest
+import kotlin.math.max
+import kotlin.math.min
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -172,6 +177,107 @@ private suspend fun importBoothZip(context: Context, uri: Uri): ImportReport = w
     } finally { stage.deleteRecursively() }
 }
 
+private data class AlphaHole(val left: Int, val top: Int, val right: Int, val bottom: Int, val area: Int)
+
+// Analyze a small alpha grid once at import; never inspect RGB/checkerboard
+// pixels or run inference during capture. Allow slots touching one edge,
+// but discard the transparent exterior surrounding the whole design.
+private suspend fun detectBoothCells(bitmap: Bitmap): JSONArray {
+    val n=240
+    val sample=Bitmap.createScaledBitmap(bitmap,n,n,true)
+    val pixels=IntArray(n*n)
+    try { sample.getPixels(pixels,0,n,0,0,n,n) }
+    finally { if(sample!==bitmap)sample.recycle() }
+    val visited=BooleanArray(pixels.size)
+    val queue=IntArray(pixels.size)
+    val holes=mutableListOf<AlphaHole>()
+    for(i in pixels.indices) {
+        if(i%n==0)currentCoroutineContext().ensureActive()
+        if(visited[i] || Color.alpha(pixels[i])>=128)continue
+        var head=0;var tail=1
+        queue[0]=i;visited[i]=true
+        var left=n;var top=n;var right=-1;var bottom=-1
+        fun add(index:Int) {
+            if(!visited[index] && Color.alpha(pixels[index])<128) {
+                visited[index]=true;queue[tail++]=index
+            }
+        }
+        while(head<tail) {
+            val p=queue[head++];val x=p%n;val y=p/n
+            left=min(left,x);top=min(top,y);right=max(right,x);bottom=max(bottom,y)
+            if(x>0)add(p-1)
+            if(x<n-1)add(p+1)
+            if(y>0)add(p-n)
+            if(y<n-1)add(p+n)
+        }
+        val outside=left==0 && top==0 && right==n-1 && bottom==n-1
+        if(!outside && tail>=n*n*.01f)holes.add(AlphaHole(left,top,right+1,bottom+1,tail))
+    }
+    val ordered=holes.sortedByDescending{it.area}
+    val largest=ordered.firstOrNull()?.area ?: error("Không tìm thấy ô ảnh trong suốt")
+    val significant=ordered.filter{it.area>=max(n*n*.03f,largest*.12f)}
+    require(significant.size in 2..4) { "Khung cần 2–4 ô trong suốt tách biệt (tìm thấy ${significant.size})" }
+    // Row-major order, with tall/irregular cells grouped by their top edge.
+    val remaining=significant.sortedBy{it.top}.toMutableList()
+    val cells=JSONArray()
+    while(remaining.isNotEmpty()) {
+        val first=remaining.first()
+        val threshold=first.top+(first.bottom-first.top)/2f
+        val row=remaining.filter{it.top<threshold}.sortedBy{it.left}
+        for(h in row) {
+            cells.put(JSONObject().put("x",h.left.toDouble()/n).put("y",h.top.toDouble()/n)
+                .put("w",(h.right-h.left).toDouble()/n).put("h",(h.bottom-h.top).toDouble()/n))
+        }
+        remaining.removeAll(row.toSet())
+    }
+    return cells
+}
+
+private suspend fun importBoothImage(context: Context, uri: Uri): BoothTemplate = withContext(Dispatchers.IO) {
+    val directory=root(context).apply{mkdirs()}
+    val stage=File(directory,".image-"+java.util.UUID.randomUUID()).apply{check(mkdirs())}
+    try {
+        val source=File(stage,"frame.webp")
+        val input=context.contentResolver.openInputStream(uri) ?: error("Không mở được khung ảnh")
+        input.use{ZipBudget().copy(it,source,24L*1024*1024)}
+        val digest=MessageDigest.getInstance("SHA-256")
+        source.inputStream().use{stream->
+            val buffer=ByteArray(32768)
+            while(true){val count=stream.read(buffer);if(count<0)break;digest.update(buffer,0,count)}
+        }
+        val id="local_"+digest.digest().take(16).joinToString(""){"%02x".format(it.toInt() and 255)}
+        val target=File(directory,id)
+        readTemplate(target)?.let{return@withContext it}
+        val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(source.absolutePath,bounds)
+        require(bounds.outWidth==bounds.outHeight && bounds.outWidth in 480..4096) {
+            "Chọn khung vuông 480–4096 px, khuyến nghị 1920×1920"
+        }
+        require(bounds.outMimeType in listOf("image/png","image/webp")){"Chỉ hỗ trợ PNG hoặc WebP"}
+        val bitmap=BitmapFactory.decodeFile(source.absolutePath,BitmapFactory.Options().apply{
+            inPreferredConfig=Bitmap.Config.ARGB_8888
+        }) ?: error("Không đọc được ảnh")
+        try {
+            require(bitmap.hasAlpha()){"Khung phải có ô trong suốt thật"}
+            val cells=detectBoothCells(bitmap)
+            val thumb=Bitmap.createScaledBitmap(bitmap,320,320,true)
+            try { File(stage,"preview.webp").outputStream().use{
+                check(thumb.compress(Bitmap.CompressFormat.PNG,100,it))
+            } } finally { if(thumb!==bitmap)thumb.recycle() }
+            val name=runCatching{
+                context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{
+                    if(it.moveToFirst())it.getString(0) else null
+                }
+            }.getOrNull()?.substringBeforeLast('.')?.take(100)?.takeIf{it.isNotBlank()} ?: "Mẫu của tôi"
+            File(stage,"layout.json").writeText(JSONObject().put("id",id).put("name",name)
+                .put("cells",cells).toString())
+            if(target.exists())target.deleteRecursively()
+            check(stage.renameTo(target)){"Không lưu được mẫu"}
+            checkNotNull(readTemplate(target))
+        } finally { bitmap.recycle() }
+    } finally { stage.deleteRecursively() }
+}
+
 @Composable
 internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTemplate) -> Unit) {
     val context=LocalContext.current
@@ -192,14 +298,33 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
             finally{busy=false}
         }
     }
-    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.SpaceBetween) {
-        Text("Mẫu Photobooth",style=MaterialTheme.typography.titleSmall)
-        TextButton(enabled=!busy,onClick={launcher.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))}){Text("Nhập ZIP")}
+    val imageLauncher=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if(uris.isNotEmpty() && !busy)scope.launch {
+            busy=true;message=null
+            var success=0;var firstError:String?=null;var last:BoothTemplate?=null
+            try {
+                for(uri in uris.take(50)) {
+                    try { last=importBoothImage(context,uri);success++ }
+                    catch(e:CancellationException){throw e}
+                    catch(e:Exception){if(firstError==null)firstError=e.message ?: "Khung không hợp lệ"}
+                }
+                templates=withContext(Dispatchers.IO){catalog(context)}
+                last?.let(onSelect)
+                message=if(firstError==null)"Đã nhập $success mẫu"
+                    else "Đã nhập $success mẫu · $firstError"
+            } finally {busy=false}
+        }
+    }
+    Text("Mẫu Photobooth",style=MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(enabled=!busy,onClick={launcher.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},
+            modifier=Modifier.weight(1f)){Text("Nhập ZIP")}
+        OutlinedButton(enabled=!busy,onClick={imageLauncher.launch(arrayOf("image/png","image/webp"))},
+            modifier=Modifier.weight(1f)){Text("Thêm khung")}
     }
     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     message?.let { Text(it,style=MaterialTheme.typography.bodySmall) }
-    if(templates.isEmpty()&&!busy) Text("Nhập bộ mẫu có khung trong suốt và tọa độ ô ảnh.",style=MaterialTheme.typography.bodySmall)
+    if(templates.isEmpty()&&!busy) Text("Chọn ZIP hoặc PNG/WebP có 2–4 ô trong suốt.",style=MaterialTheme.typography.bodySmall)
     if(templates.isNotEmpty()) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         items(templates,key={it.id}) { template ->
             val shape=RoundedCornerShape(8.dp)
