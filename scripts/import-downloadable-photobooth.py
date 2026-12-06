@@ -11,9 +11,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("pack", type=pathlib.Path)
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
-assets = root / "app/src/main/assets/photobooth"
 remote = root / "assets" / "photobooth"
-catalog = assets / "catalog.json"
+catalog = remote / "catalog.json"
 
 def check_webp(data):
     if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
@@ -53,16 +52,21 @@ with zipfile.ZipFile(args.pack) as pack:
         prepared.append((dict(row, remote=True), frame, preview))
 
 existing = json.loads(catalog.read_text(encoding="utf-8")) if catalog.exists() else []
-# Retain existing usable entries; do not resurrect missing legacy frames.
-by_id = {r["id"]: r for r in existing
-         if ((assets / ("previews" if r.get("remote") else "frames") / (r["id"] + ".webp")).is_file())}
+# Published IDs and files are immutable. Validate the whole pack before writing.
+by_id = {r["id"]: r for r in existing}
+for row, frame, preview in prepared:
+    id = row["id"]
+    if id in by_id:
+        raise ValueError(f"Published id already exists: {id}; generate a new id")
+    if (remote / "frames" / (id + ".webp")).exists() or (remote / "previews" / (id + ".webp")).exists():
+        raise ValueError(f"Frame or preview already exists: {id}")
 (remote / "frames").mkdir(parents=True, exist_ok=True)
-(assets / "previews").mkdir(parents=True, exist_ok=True)
+(remote / "previews").mkdir(parents=True, exist_ok=True)
 for row, frame, preview in prepared:
     id = row["id"]
     (remote / "frames" / (id + ".webp")).write_bytes(frame)
-    (assets / "previews" / (id + ".webp")).write_bytes(preview)
+    (remote / "previews" / (id + ".webp")).write_bytes(preview)
     by_id[id] = row
 catalog.write_text(json.dumps(list(by_id.values()), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"Imported {len(prepared)} frames; full WebP outside APK, previews inside APK.")
-print("Review git diff and commit both assets/photobooth/ and app/src/main/assets/photobooth/.")
+print(f"Imported {len(prepared)} frames and previews outside APK.")
+print("Review git diff and commit assets/photobooth/; no APK rebuild needed.")

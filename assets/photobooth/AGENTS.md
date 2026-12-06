@@ -7,9 +7,11 @@
 | Đường dẫn tính từ gốc repo | Nội dung |
 | --- | --- |
 | `assets/photobooth/frames/<id>.webp` | Khung chính, được tải theo yêu cầu từ GitHub Raw; không đóng gói APK |
-| `app/src/main/assets/photobooth/previews/<id>.webp` | Preview nhỏ, đóng gói APK |
-| `app/src/main/assets/photobooth/catalog.json` | Mảng JSON metadata của mọi mẫu |
+| `assets/photobooth/previews/<id>.webp` | Preview nhỏ, tải/cache khi hiển thị |
+| `assets/photobooth/catalog.json` | Catalog remote, nguồn chính |
 | `scripts/import-downloadable-photobooth.py` | Import và kiểm tra pack ZIP |
+
+Assets Android hiện có (`app/src/main/assets/photobooth/`) chỉ là bản fallback offline ban đầu; không cập nhật chúng khi thêm mẫu remote.
 
 URL runtime: `https://raw.githubusercontent.com/ngocminhvn/locket-app/main/assets/photobooth/frames/<id>.webp`.
 
@@ -67,12 +69,13 @@ ZIP phải có đúng một catalog.json; mỗi mục catalog có cả hai WebP 
 ```bash
 python3 scripts/import-downloadable-photobooth.py /path/to/new-pack.zip
 git status --short
-git diff -- app/src/main/assets/photobooth/catalog.json
-git add assets/photobooth/frames/ app/src/main/assets/photobooth/previews/ app/src/main/assets/photobooth/catalog.json
+git diff -- assets/photobooth/catalog.json
+git add assets/photobooth/frames/ assets/photobooth/previews/ assets/photobooth/catalog.json
 git commit -m "Add downloadable Photobooth frames"
+git push origin main
 ```
 
-Importer kiểm tra ID, tọa độ, số ô, header WebP, bytes, SHA-256 và giới hạn preview. Nó giữ các mục cũ có asset tương ứng và cập nhật mục trùng ID, vì vậy **phải tự kiểm tra ID mới không trùng trước khi import**. Importer hiện chưa kiểm tra kích thước pixel, alpha thật hoặc độ khớp hình học: kiểm tra riêng bằng trình đọc ảnh/Pillow và ghép thử. Không dùng script `prepare-photobooth-frames.py` cho pack remote: script đó chỉ dành cho 15 khung local cũ.
+Importer kiểm tra ID, tọa độ, số ô, header WebP, bytes, SHA-256 và giới hạn preview. Nó giữ catalog cũ và từ chối mọi ID hoặc file trùng. Không sửa nội dung đã phát hành; tạo ID mới khi thay đổi. Importer hiện chưa kiểm tra kích thước pixel, alpha thật hoặc độ khớp hình học: kiểm tra riêng bằng trình đọc ảnh/Pillow và ghép thử. Không dùng script `prepare-photobooth-frames.py` cho pack remote: script đó chỉ dành cho 15 khung local cũ.
 
 ## 5. UI và hiệu năng — không thay đổi khi thêm mẫu
 
@@ -81,9 +84,9 @@ Importer kiểm tra ID, tọa độ, số ô, header WebP, bytes, SHA-256 và gi
 - Chỉ tải file chính theo thao tác người dùng. Không preload full pack, không polling, WorkManager, service nền hoặc lịch tải định kỳ.
 - Lưu trong `filesDir/photobooth/frames/<id>-<sha256>.webp`. Tải file tạm, kiểm tra bytes, SHA-256, định dạng/kích thước rồi rename. Sử dụng offline qua lần mở app hoặc cập nhật APK nếu vẫn giữ nguyên ID/hash và dữ liệu ứng dụng.
 - Giữ nguyên camera stable, timer mặc định tắt, hiệu ứng/filter đang áp dụng, cơ chế chụp đủ số ô và Canvas ghép cuối. Preview chỉ dùng tài nguyên thu nhỏ; không decode mọi khung full vào RAM.
-- Engine hiện dùng catalog và preview đóng gói APK. **Thêm mẫu mới cần build APK mới** để người dùng nhìn thấy mẫu; không cần sửa Kotlin hoặc đóng gói khung chính. Không tuyên bố cập nhật catalog từ xa khi chưa có cơ chế đó.
+- Engine đọc catalog cache/fallback ngay và kiểm tra catalog GitHub khi mở picker. Preview remote chỉ tải khi item được hiển thị và chưa có bản cache/fallback. Catalog lỗi hoặc mất mạng giữ nguyên dữ liệu hợp lệ trước đó. **Sau khi cài bản APK hỗ trợ catalog remote, thêm mẫu mới chỉ cần push GitHub, không cần build APK.** Không xóa khung đã phát hành khỏi catalog; giữ ID, metadata và file bất biến để khung đã tải tiếp tục dùng offline.
 
-## 6. Checklist trước khi push/build Dev
+## 6. Checklist trước khi push
 
 - [ ] ID mới không trùng, catalog cũ không mất mục ngoài dự kiến.
 - [ ] WebP chính đúng 1920 × 1920, RGBA, alpha mở đúng từng ô; preview 384 × 384 và tương ứng khung chính.
@@ -91,7 +94,7 @@ Importer kiểm tra ID, tọa độ, số ô, header WebP, bytes, SHA-256 và gi
 - [ ] Không có full WebP mới bên trong `app/src/main/assets/photobooth/frames/`.
 - [ ] Diff chỉ gồm tài nguyên mới và catalog, không sửa camera/widget hoặc tính năng khác.
 - [ ] Sau push, URL GitHub Raw trả HTTP 200 và bytes/hash khớp catalog.
-- [ ] Build Dev thành công; kiểm tra APK chỉ có preview và catalog của mẫu remote.
+- [ ] Mở lại picker trên bản APK hỗ trợ remote và kiểm tra mẫu mới xuất hiện không cần cập nhật APK.
 - [ ] Trên Android: cuộn ngang, không chọn được khung chưa tải, icon tải hoạt động, tải lỗi thử lại được, tải xong không tự chọn, mở lại app offline vẫn dùng được.
 - [ ] Chụp đủ ảnh cho từng bố cục mới, kết quả khớp preview; camera thường vẫn hoạt động như cũ.
 

@@ -3,6 +3,8 @@ package com.locket.app.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.AtomicFile
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,14 +66,15 @@ internal fun hasBoothCatalog(context: Context): Boolean =
             context.assets.list("photobooth/frames")?.any { it.endsWith(".webp") } == true
     }.getOrDefault(false)
 
-private fun builtinCatalog(context: Context): List<BoothTemplate> {
-    val data = JSONArray(context.assets.open("photobooth/catalog.json").bufferedReader().use { it.readText() })
-    val available = context.assets.list("photobooth/frames")?.toSet().orEmpty()
-    val previews = context.assets.list("photobooth/previews")?.toSet().orEmpty()
+private fun parseCatalog(json: String, remoteOnly: Boolean = false): List<BoothTemplate> {
+    val data = JSONArray(json)
+    require(data.length() in 1..1000)
+    val ids = mutableSetOf<String>()
     return List(data.length()) { index ->
         val row = data.getJSONObject(index)
         val id = row.getString("id")
-        require(id.matches(Regex("f_[a-f0-9]{24}")))
+        require(id.matches(Regex("f_[a-f0-9]{24}")) && ids.add(id))
+        require(!remoteOnly || row.optBoolean("remote", false))
         val bytes = row.getLong("bytes")
         val sha = row.getString("sha256")
         require(bytes in 1L..5_000_000L && sha.matches(Regex("[a-f0-9]{64}")))
@@ -84,7 +87,95 @@ private fun builtinCatalog(context: Context): List<BoothTemplate> {
             require(x >= 0f && y >= 0f && w > 0f && h > 0f && x+w <= 1.001f && y+h <= 1.001f)
             BoothCell(i, x, y, w.coerceAtMost(1f-x), h.coerceAtMost(1f-y))
         }, bytes, sha, row.optBoolean("remote", false))
-    }.filter { if (it.remote) "${it.id}.webp" in previews else "${it.id}.webp" in available }
+    }
+}
+
+private fun builtinCatalog(context: Context): List<BoothTemplate> {
+    val available = context.assets.list("photobooth/frames")?.toSet().orEmpty()
+    val previews = context.assets.list("photobooth/previews")?.toSet().orEmpty()
+    return parseCatalog(context.assets.open("photobooth/catalog.json").bufferedReader().use { it.readText() })
+        .filter { if (it.remote) "${it.id}.webp" in previews else "${it.id}.webp" in available }
+}
+
+private fun catalogCache(context: Context) =
+    AtomicFile(File(context.filesDir, "photobooth/catalog.json"))
+
+private fun cachedCatalog(context: Context): List<BoothTemplate> =
+    runCatching { parseCatalog(catalogCache(context).readFully().toString(Charsets.UTF_8), remoteOnly = true) }
+        .getOrElse { builtinCatalog(context) }
+
+private suspend fun remoteBytes(path: String, limit: Int): ByteArray = withContext(Dispatchers.IO) {
+    val connection = URL("$FRAME_ROOT/$path").openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 10_000
+        connection.instanceFollowRedirects = false
+        check(connection.responseCode == HttpURLConnection.HTTP_OK)
+        check(connection.contentLength <= limit)
+        val output = ByteArrayOutputStream()
+        connection.inputStream.use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                ensureActive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                check(output.size() + count <= limit)
+                output.write(buffer, 0, count)
+            }
+        }
+        ensureActive()
+        output.toByteArray()
+    } finally {
+        connection.disconnect()
+    }
+}
+
+private suspend fun refreshCatalog(context: Context): List<BoothTemplate> = withContext(Dispatchers.IO) {
+    val bytes = remoteBytes("catalog.json", 512_000)
+    val fresh = parseCatalog(bytes.toString(Charsets.UTF_8), remoteOnly = true)
+    val previous = cachedCatalog(context)
+    val previousById = previous.associateBy { it.id }
+    // IDs are immutable: reject accidental replacement of previously published frames.
+    require(fresh.all { previousById[it.id]?.let { old -> old == it } ?: true })
+    val cache = catalogCache(context)
+    cache.baseFile.parentFile?.mkdirs()
+    val out = cache.startWrite()
+    try {
+        out.write(bytes)
+        ensureActive()
+        cache.finishWrite(out)
+    } catch (e: Throwable) {
+        cache.failWrite(out)
+        throw e
+    }
+    fresh
+}
+
+private fun previewFile(context: Context, frame: BoothTemplate) =
+    File(context.filesDir, "photobooth/previews/${frame.id}-${frame.sha256}.webp")
+
+private suspend fun previewSource(context: Context, frame: BoothTemplate): Any? = withContext(Dispatchers.IO) {
+    if (!frame.remote) return@withContext "file:///android_asset/" + frame.assetPath
+    val dest = previewFile(context, frame)
+    if (dest.isFile && dest.length() in 1L..100_000L) return@withContext dest
+    val asset = runCatching { context.assets.open(frame.previewPath).use { true } }.getOrDefault(false)
+    if (asset) return@withContext "file:///android_asset/" + frame.previewPath
+    try {
+        val data = remoteBytes("previews/${frame.id}.webp", 100_000)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        check(bounds.outWidth == 384 && bounds.outHeight == 384 && bounds.outMimeType == "image/webp")
+        val dir = checkNotNull(dest.parentFile)
+        dir.mkdirs()
+        val tmp = File.createTempFile(frame.id, ".part", dir)
+        try {
+            tmp.writeBytes(data)
+            ensureActive()
+            check(tmp.renameTo(dest))
+        } finally { tmp.delete() }
+        dest
+    } catch (e: CancellationException) { throw e }
+    catch (_: Exception) { frame.localFile(context).takeIf { frame.available(context) } }
 }
 
 private suspend fun downloadFrame(context: Context, frame: BoothTemplate) = withContext(Dispatchers.IO) {
@@ -143,12 +234,22 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
     LaunchedEffect(Unit) {
         try {
             val rows = withContext(Dispatchers.IO) {
-                builtinCatalog(context).map { it to it.available(context) }
+                cachedCatalog(context).map { it to it.available(context) }
             }
             rows.forEach { (frame, exists) -> ready[frame.id] = exists }
             templates = rows.map { it.first }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true; templates = emptyList() }
+        // Only refresh while this picker is open; no service, scheduler or polling.
+        try {
+            val rows = withContext(Dispatchers.IO) {
+                refreshCatalog(context).map { it to it.available(context) }
+            }
+            rows.forEach { (frame, exists) -> ready[frame.id] = exists }
+            templates = rows.map { it.first }
+            error = false
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { /* Keep last valid catalog, including offline fallback. */ }
     }
     Text("Photobooth", style = MaterialTheme.typography.titleMedium,
         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
@@ -198,6 +299,10 @@ private fun BoothFrameItem(
     onSelect: () -> Unit, onDownload: () -> Unit
 ) {
     val context = LocalContext.current
+    var source by remember(frame.id, frame.sha256) { mutableStateOf<Any?>(null) }
+    LaunchedEffect(frame.id, frame.sha256, ready) {
+        if (source == null) source = previewSource(context, frame)
+    }
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.size(80.dp).clip(shape)
         .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -205,9 +310,8 @@ private fun BoothFrameItem(
         .border(if (selected && ready) 2.dp else 1.dp,
             if (selected && ready) com.locket.app.ui.theme.LocketYellow else MaterialTheme.colorScheme.outlineVariant, shape),
         contentAlignment = Alignment.Center) {
-        AsyncImage(model = remember(frame.id, frame.remote) {
-            ImageRequest.Builder(context).data("file:///android_asset/" +
-                if (frame.remote) frame.previewPath else frame.assetPath).size(192).build()
+        AsyncImage(model = remember(source) {
+            ImageRequest.Builder(context).data(source).size(192).build()
         }, contentDescription = frame.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         if (!ready) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)),
