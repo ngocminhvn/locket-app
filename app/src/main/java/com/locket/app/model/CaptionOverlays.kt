@@ -105,6 +105,7 @@ object CaptionOverlays {
             when (kind) {
                 "link" -> LinkCaption.validUrl(boundedText(payload, "url")).orEmpty()
                 "music" -> LinkCaption.validUrl(boundedText(payload, "apple_music_url")).orEmpty()
+                "location" -> mapsUrl(payload, boundedText(data, "text"))
                 else -> ""
             },
             if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
@@ -112,6 +113,23 @@ object CaptionOverlays {
             boundedText(data, "material_blur"),
             boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty()
         )
+    }
+
+    /** Google Maps link for a location caption: name + coordinates when present. */
+    private fun mapsUrl(payload: JsonObject?, fallbackName: String): String {
+        val name = boundedText(payload, "location_name").ifBlank { fallbackName }
+        val coords = payload?.get("location_coords")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.takeIf { it.size() >= 2 }
+        val lat = coords?.get(0)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+        val lng = coords?.get(1)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+        val query = when {
+            lat != null && lng != null && name.isNotBlank() -> "$name@$lat,$lng"
+            lat != null && lng != null -> "$lat,$lng"
+            name.isNotBlank() -> name
+            else -> return ""
+        }
+        return "https://www.google.com/maps/search/?api=1&query=" +
+            java.net.URLEncoder.encode(query, "UTF-8")
     }
 
     private fun boundedText(value: JsonObject?, key: String): String =

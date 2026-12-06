@@ -71,7 +71,10 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
         data?.takeIf { it.kind == "music" }?.let { SpotifyCaptionSource.canonicalTrack(it.spotifyUrl) }
     }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val targetUrl = spotifyUrl ?: data?.takeIf { it.kind == "link" || it.kind == "music" }?.linkUrl?.takeIf { it.isNotBlank() }
+    // Tap: music opens Spotify (Apple Music fallback), location opens Google
+    // Maps with the address, link opens its URL.
+    val targetUrl = spotifyUrl ?: data?.takeIf { it.kind in setOf("link", "music", "location") }
+        ?.linkUrl?.takeIf { it.isNotBlank() }
     val action = if (targetUrl != null) Modifier.clickable {
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
