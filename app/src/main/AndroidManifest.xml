@@ -464,6 +464,60 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity-alias android:name=".LauncherIcon69" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_69" android:roundIcon="@drawable/custom_icon_69">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon70" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_70" android:roundIcon="@drawable/custom_icon_70">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon71" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_71" android:roundIcon="@drawable/custom_icon_71">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon72" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_72" android:roundIcon="@drawable/custom_icon_72">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon73" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_73" android:roundIcon="@drawable/custom_icon_73">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon74" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_74" android:roundIcon="@drawable/custom_icon_74">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon75" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_75" android:roundIcon="@drawable/custom_icon_75">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon76" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_76" android:roundIcon="@drawable/custom_icon_76">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherIcon77" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_77" android:roundIcon="@drawable/custom_icon_77">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"
