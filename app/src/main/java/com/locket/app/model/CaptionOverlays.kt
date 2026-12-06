@@ -3,7 +3,6 @@ package com.locket.app.model
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.google.gson.JsonNull
 
 object CaptionOverlays {
     fun icon(type: String, data: String, color: String? = null) = JsonObject().apply {
@@ -28,8 +27,11 @@ object CaptionOverlays {
                 add("colors", JsonArray().apply { colors.forEach { add(it) } })
                 blur?.let { addProperty("material_blur", it) }
             })
-            add("icon", icon ?: JsonNull.INSTANCE)
-            add("payload", payload ?: JsonNull.INSTANCE)
+            // Omit absent icon/payload like the original client (undefined):
+            // the server drops the whole overlay when icon is JSON null
+            // (live-verified 2026-12-06 with location overlay variants).
+            icon?.let { add("icon", it) }
+            payload?.let { add("payload", it) }
         })
     }
 
