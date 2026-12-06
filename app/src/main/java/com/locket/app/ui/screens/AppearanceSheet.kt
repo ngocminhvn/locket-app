@@ -282,6 +282,8 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     }
                 }
                 "camera" -> {
+                    val moments by viewModel.moments.collectAsState()
+                    val photo = moments.firstOrNull()
                     AppearanceTitle("Choose camera theme", "Chọn một chủ đề để trang trí máy ảnh của bạn")
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         val width = maxWidth * 0.64f
