@@ -72,15 +72,40 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
     }
     val context = androidx.compose.ui.platform.LocalContext.current
     val targetUrl = spotifyUrl ?: data?.takeIf { it.kind == "link" || it.kind == "music" }?.linkUrl?.takeIf { it.isNotBlank() }
-    val action = if (targetUrl != null) Modifier.clickable {
-        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
+    val previewUrl = data?.takeIf { it.kind == "music" }?.previewUrl?.takeIf { it.isNotBlank() }
+    var playing by androidx.compose.runtime.remember(data) { androidx.compose.runtime.mutableStateOf(false) }
+    val player = androidx.compose.runtime.remember(data) { android.media.MediaPlayer() }
+    androidx.compose.runtime.DisposableEffect(data) {
+        onDispose { runCatching { player.release() } }
+    }
+    fun openTarget() {
+        val url = targetUrl ?: return
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
-    } else Modifier
-    if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
+    }
+    val action = when {
+        previewUrl != null -> Modifier.clickable {
+            runCatching {
+                if (player.isPlaying) { player.pause(); playing = false }
+                else if (playing) { player.start() }
+                else {
+                    player.reset()
+                    player.setDataSource(previewUrl)
+                    player.setOnPreparedListener { it.start(); playing = true }
+                    player.setOnCompletionListener { playing = false }
+                    player.prepareAsync()
+                }
+            }.onFailure { playing = false; openTarget() }
+        }
+        targetUrl != null -> Modifier.clickable { openTarget() }
+        else -> Modifier
+    }
+    if (data != null || fallback.isNotBlank())
+        MomentOverlayPill(data, fallback, modifier.then(action), playing = playing && previewUrl != null)
 }
 
 @Composable
-internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier: Modifier = Modifier) {
+internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier: Modifier = Modifier, playing: Boolean = false) {
     val type = data?.kind
     val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
@@ -119,16 +144,16 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         Box(modifier.clip(shape)) {
             SkeletonAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            PillContent(data, type, label, foreground, Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+            PillContent(data, type, label, foreground, Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), playing)
         }
         return
     }
     PillContent(data, type, label, foreground,
-        surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+        surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), playing)
 }
 
 @Composable
-private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier) {
+private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier, playing: Boolean = false) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val name = data?.iconData.orEmpty()
@@ -161,6 +186,11 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
             "image" -> if (name.startsWith("https://")) SkeletonAsyncImage(name, null, Modifier.size(22.dp))
             else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(20.dp))
         }
+        if (type == "music") Icon(
+            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null,
+            tint = foreground, modifier = Modifier.size(20.dp))
+        if (type == "link") Icon(Icons.Default.OpenInNew, null,
+            tint = foreground, modifier = Modifier.size(18.dp))
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             maxLines = data?.maxLines ?: 4,
             overflow = TextOverflow.Ellipsis)
