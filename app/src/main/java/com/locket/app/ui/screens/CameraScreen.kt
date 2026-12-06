@@ -985,7 +985,10 @@ fun CameraScreen(
             if (creativeMode == CreativeCaptureMode.BOOTH && creativeTimer == 0) {
                 // A tap while a manual booth is waiting takes the next shot.
                 // Ignore extra taps during capture, flight animation or export.
-                manualBoothShutter?.complete(Unit)
+                if (boundCamera != null && videoStreamReady &&
+                    previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                    manualBoothShutter?.complete(Unit)
+                }
             } else creativeJob?.cancel()
             return
         }
@@ -1010,7 +1013,16 @@ fun CameraScreen(
                 creativeCountdown = 0
             }
             suspend fun captureFrame(): Bitmap {
-                check(previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) { "Camera chưa sẵn sàng" }
+                // A lens switch during the countdown must finish before reading a frame.
+                val ready = withTimeoutOrNull(4000L) {
+                    while (boundCamera == null || !videoStreamReady ||
+                        previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+                        if (cameraError != null) error(checkNotNull(cameraError))
+                        delay(50)
+                    }
+                    true
+                }
+                check(ready == true) { "Camera chưa sẵn sàng" }
                 val raw = previewView.bitmap ?: error("Không lấy được khung camera")
                 try {
                     check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
@@ -1737,9 +1749,13 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
-                        .clickable(enabled = chromeReady && !creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                        .clickable(enabled = chromeReady &&
+                            (!creativeBusy || (creativeMode == CreativeCaptureMode.BOOTH &&
+                                (manualBoothShutter != null || creativeCountdown > 0) && videoStreamReady)) &&
+                            !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
                             returnFrame = null
                             resumeZoom = null
+                            videoStreamReady = false
                             frontCamera = !frontCamera
                             flashMode = ImageCapture.FLASH_MODE_OFF
                         },
@@ -1786,10 +1802,9 @@ fun CameraScreen(
         if (creativeMenu && review == null) {
             CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,
                 onLookChange = { cameraLook = it },
-                onDismiss = { creativeMenu = false },
-                onApply = { timer, template ->
-                    creativeTimer = timer; creativeTemplate = template; creativeMenu = false
-                })
+                onTimerChange = { creativeTimer = it },
+                onTemplateChange = { creativeTemplate = it },
+                onDismiss = { creativeMenu = false })
         }
         if (review != null) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {

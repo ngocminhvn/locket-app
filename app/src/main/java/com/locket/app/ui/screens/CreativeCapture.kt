@@ -72,15 +72,12 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 internal fun CreativeCaptureDialog(timer: Int,
     look: CameraLook, template: BoothTemplate?,
     onLookChange: (CameraLook) -> Unit,
-    onDismiss: () -> Unit, onApply: (Int, BoothTemplate?) -> Unit) {
-    var seconds by remember { mutableIntStateOf(timer) }
-    val initialLook = remember { look }
+    onTimerChange: (Int) -> Unit, onTemplateChange: (BoothTemplate?) -> Unit,
+    onDismiss: () -> Unit) {
     var adjustment by remember { mutableIntStateOf(0) }
-    val dismiss = { onLookChange(initialLook); onDismiss() }
     val context=LocalContext.current
     val hasBoothFrames=remember(context) { hasBoothCatalog(context) }
-    var selectedTemplate by remember { mutableStateOf(template.takeIf { hasBoothFrames }) }
-    ModalBottomSheet(onDismissRequest = dismiss, scrimColor = Color.Transparent,
+    ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 340.dp)
             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -90,7 +87,7 @@ internal fun CreativeCaptureDialog(timer: Int,
                 TextButton(onClick={onLookChange(CameraLook())}) { Text("Đặt lại",color=LocketYellow) }
             }
             if(hasBoothFrames) {
-                BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
+                BoothTemplatePicker(template, onTemplateChange)
                 HorizontalDivider()
             }
             Text("Bộ lọc",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
@@ -144,15 +141,11 @@ internal fun CreativeCaptureDialog(timer: Int,
             LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(listOf(0,3,5,10)) { value ->
                     CameraCircleOption(if(value==0)"Tắt" else "${value} giây",
-                        if(value==0)"🚫" else "${value}s",seconds==value) { seconds=value }
+                        if(value==0)"🚫" else "${value}s",timer==value) { onTimerChange(value) }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = dismiss) { Text("Hủy") }
-            TextButton(onClick = { onApply(seconds, selectedTemplate) }) { Text("Xong") }
-        }
-        Spacer(Modifier.navigationBarsPadding())
+        Spacer(Modifier.height(12.dp).navigationBarsPadding())
     }
 }
 
@@ -249,7 +242,11 @@ internal fun BoothCaptureGuide(
             val shadowOffset = 3.dp.toPx()
             canvas.drawRoundRect(RectF(left-shadowOffset,top+shadowOffset,left+side+shadowOffset,top+side+shadowOffset*2),
                 side*.07f,side*.07f,shadowPaint)
-            canvas.drawRoundRect(RectF(left,top,left+side,top+side), side*.06f,side*.06f,cardPaint)
+            val card = RectF(left,top,left+side,top+side)
+            val corner = 10.dp.toPx().coerceAtMost(side / 2f)
+            canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(card, corner, corner, Path.Direction.CW) })
+            canvas.drawRoundRect(card, corner, corner,cardPaint)
             cells.forEach { cell ->
                 val rect = cell.rect(left,top,side)
                 val image = frames.getOrNull(cell.shot)
@@ -259,6 +256,7 @@ internal fun BoothCaptureGuide(
             templatePreview?.let {
                 canvas.drawBitmap(it,null,RectF(left,top,left+side,top+side),overlayPaint)
             }
+            canvas.restore()
             if (flying != null) {
                 val t=progress().coerceIn(0f,1f)
                 val destination=cells.firstOrNull { it.shot==frames.size }?.rect(left,top,side)
