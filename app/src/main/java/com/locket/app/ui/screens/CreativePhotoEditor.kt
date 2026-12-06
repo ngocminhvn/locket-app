@@ -196,6 +196,7 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
     var frame by remember { mutableStateOf<Bitmap?>(null) }
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var working by remember { mutableStateOf(false) }
+    var applying by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var faces by remember(source) { mutableStateOf<List<StudioFace>?>(null) }
     var mask by remember(source) { mutableStateOf<StudioMask?>(null) }
@@ -334,6 +335,8 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                         if (!edit.studio.behindPerson) drawPhotoSticker(canvas,side,edit)
                     }
                 }
+                DevelopingMediaOverlay(applying, bitmap = null, modifier = Modifier.matchParentSize(),
+                    blurFrame = false)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement=Arrangement.spacedBy(4.dp)) {
@@ -404,16 +407,17 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                 TextButton(onClick={visionRetry++}){Text("Thử lại")}
             }
             error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
-            if(working) CircularProgressIndicator(Modifier.size(24.dp))
+            if(working && !applying) CircularProgressIndicator(Modifier.size(24.dp))
         }
     },confirmButton={TextButton(enabled=!working && visionReady,onClick={
         if(edit==PhotoEdit() && frame==null){onDismiss();return@TextButton}
         working=true
+        applying=true
         scope.launch {
             try {
                 val output=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,1920,faces,mask,backgroundImage)}
                 onApply(output)
-            }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{working=false}
+            }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{applying=false;working=false}
         }
     }){Text("Áp dụng")}},dismissButton={
         Row {TextButton(enabled=!working,onClick={edit=PhotoEdit();frame=null;backgroundImage=null;error=null}){Text("Đặt lại")}

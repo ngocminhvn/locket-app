@@ -497,11 +497,11 @@ internal fun rememberMomentReviewSlots(
                         onRelease = { it.stopPlayback() }
                     )
                 } else {
-                    val displayed = detailedPreview ?: previewBitmap
-                    if (displayed != null) {
-                        val painter = remember(displayed) { BitmapPainter(displayed.asImageBitmap()) }
-                        Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
-                    }
+                    // Never leave an empty viewfinder while encoding/decoding.
+                    // The exact upload preview still replaces the source when ready.
+                    val displayed = detailedPreview ?: previewBitmap ?: exportBitmap
+                    val painter = remember(displayed) { BitmapPainter(displayed.asImageBitmap()) }
+                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
                 }
 
                 HorizontalPager(
@@ -564,13 +564,10 @@ internal fun rememberMomentReviewSlots(
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
                         onClick = onEditPhoto)
                 }
-                if (videoFile == null && previewBitmap == null && !previewFailed) {
-                    Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-                        Text("Đang xử lý ảnh…", color = Color.White, fontSize = 13.sp)
-                    }
-                }
+                DevelopingMediaOverlay(
+                    active = videoFile == null && previewBitmap == null && !previewFailed,
+                    bitmap = exportBitmap, modifier = Modifier.matchParentSize()
+                )
                 if (videoFile == null && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -629,7 +626,8 @@ internal fun rememberMomentReviewSlots(
                             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
-                    if (isPosting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+                    if (isPosting || (videoFile == null && previewBitmap == null && !previewFailed))
+                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
                     else ReviewActionIcon(ReviewIcon.SEND, if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
                 }
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {

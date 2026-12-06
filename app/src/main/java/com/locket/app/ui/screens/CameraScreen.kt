@@ -220,6 +220,8 @@ fun CameraScreen(
     var recordingElapsedMs by remember { mutableLongStateOf(0L) }
     var processingVideo by remember { mutableStateOf(false) }
     var capturingPhoto by remember { mutableStateOf(false) }
+    var creativeCompositing by remember { mutableStateOf(false) }
+    var processingFrame by remember { mutableStateOf<Bitmap?>(null) }
     var capturedVideo by remember { mutableStateOf<File?>(null) }
     var screenActive by remember { mutableStateOf(true) }
     val previewView = remember(context) {
@@ -282,6 +284,7 @@ fun CameraScreen(
     fun clearCapture(lastFrame: Bitmap? = null) {
         returnFrame = lastFrame?.takeIf { hasCameraPermission && !cameraCovered }
         capturedBitmap = null
+        processingFrame = null
         capturedOriginalJpeg = null
         capturedUploadOriginal = null
         captureDetails = null
@@ -935,8 +938,9 @@ fun CameraScreen(
                         boothThumbnails = boothThumbnails + thumb
                         boothFlying = null
                     }
+                    processingFrame = boothThumbnails.lastOrNull()
+                    creativeCompositing = true
                     composite = withContext(Dispatchers.Default) { composeBooth(frames, layout) }
-                    delay(100)
                 } else {
                     creativeShot = 1
                     countdown(initialTimer)
@@ -955,6 +959,8 @@ fun CameraScreen(
                     check(ready) { "Không mở được camera còn lại" }
                     countdown(2)
                     frames.add(captureFrame())
+                    processingFrame = withContext(Dispatchers.Default) { creativeSquare(frames.last(), 480, false) }
+                    creativeCompositing = true
                     composite = withContext(Dispatchers.Default) { composeDual(frames, mode == CreativeCaptureMode.DUAL_SPLIT) }
                 }
                 if (mode != CreativeCaptureMode.NORMAL) {
@@ -974,6 +980,8 @@ fun CameraScreen(
             } finally {
                 boothFlying = null
                 boothThumbnails = emptyList()
+                creativeCompositing = false
+                processingFrame = null
                 frames.forEach { it.recycle() }
                 composite?.recycle()
                 if (mode == CreativeCaptureMode.DUAL_PIP || mode == CreativeCaptureMode.DUAL_SPLIT) frontCamera = initialFront
@@ -1110,8 +1118,8 @@ fun CameraScreen(
         DisposableEffect(prepared) {
             onDispose { if (!transferred[0]) prepared?.cancel() }
         }
-        // Show only the decoded upload payload. Keep the source for original export.
-        // A display-sized decode avoids retaining a second full-resolution bitmap.
+        // The review displays a temporary source frame while preparing bytes.
+        // Only the decoded upload payload enables Send. Keep original for export.
         var uploadPreview by remember(prepared) { mutableStateOf<Bitmap?>(null) }
         var captureToPreviewMs by remember(prepared) { mutableStateOf<Long?>(null) }
         var previewFailed by remember(prepared) { mutableStateOf(false) }
@@ -1184,7 +1192,7 @@ fun CameraScreen(
             streak = ownStreak,
             isPosting = persistingUpload,
             onCancel = {
-                clearCapture(if (isPhoto) uploadPreview else bitmap)
+                clearCapture(if (isPhoto) uploadPreview ?: photoSource else bitmap)
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
@@ -1196,7 +1204,7 @@ fun CameraScreen(
                             if (viewModel.enqueueMoment(photoSource, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
                                 // Only dismiss after the exact upload payload is durable.
                                 transferred[0] = true
-                                clearCapture(uploadPreview ?: bitmap)
+                                clearCapture(uploadPreview ?: photoSource)
                                 viewModel.setReplyToFriend(null)
                                 Toast.makeText(context, "Đã thêm vào hàng đợi gửi", Toast.LENGTH_SHORT).show()
                             } else com.locket.app.ui.components.reportFailure("Hàng đợi đầy hoặc chưa đăng nhập")
@@ -1493,7 +1501,7 @@ fun CameraScreen(
                         onClick = { creativeMenu = true }
                     )
                 }
-                if (creativeBusy && boothFlying == null) {
+                if (creativeBusy && boothFlying == null && !creativeCompositing) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) 4 else 2}", color = Color.White)
@@ -1509,6 +1517,12 @@ fun CameraScreen(
                             nextPhotoTool = tool; creativeMenu = false
                         })
                 }
+                DevelopingMediaOverlay(
+                    active = creativeCompositing || processingVideo,
+                    bitmap = processingFrame,
+                    modifier = Modifier.matchParentSize(),
+                    label = if (processingVideo) "Đang xử lý…" else "Đang ghép ảnh…"
+                )
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
                 // The recorder owns the duration and size limits; this is visual feedback only.
                 if (recording != null || holdingShutter) {
