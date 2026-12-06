@@ -40,7 +40,9 @@ internal data class CaptionMusic(
     val spotifyUrl: String,
     val title: String,
     val artist: String,
-    val artwork: String?
+    val artwork: String?,
+    val previewUrl: String? = null,
+    val appleMusicUrl: String? = null
 ) {
     val label get() = "$title $artist".trim()
     fun overlay() = CaptionOverlays.make("music", label, blur = "ultra_thin",
@@ -49,7 +51,9 @@ internal data class CaptionMusic(
             addProperty("song_title", title)
             addProperty("artist", artist)
             addProperty("spotify_url", spotifyUrl)
-            // oEmbed does not supply ISRC or audio preview URLs. Never invent them.
+            previewUrl?.let { addProperty("preview_url", it) }
+            appleMusicUrl?.let { addProperty("apple_music_url", it) }
+            // oEmbed does not supply ISRC. Never invent it.
         })
 }
 
@@ -84,6 +88,63 @@ internal object SpotifyCaptionSource {
                 uri?.scheme == "https" && uri.host?.let { it == "i.scdn.co" || it.endsWith(".scdn.co") || it.endsWith(".spotifycdn.com") } == true
             }
             CaptionMusic(url, title, artist, artwork)
+        }
+    }
+
+    /** Fill missing artwork/artist (and preview/Apple link) instead of giving up:
+     *  Spotify oEmbed first, then iTunes Search matched on title + artist. */
+    suspend fun enrich(music: CaptionMusic): CaptionMusic = withContext(Dispatchers.IO) {
+        var result = music
+        if (result.artwork == null || result.artist.isBlank()) {
+            runCatching { resolve(result.spotifyUrl) }.getOrNull()?.let { oembed ->
+                result = result.copy(
+                    artwork = result.artwork ?: oembed.artwork,
+                    artist = result.artist.ifBlank { oembed.artist }
+                )
+            }
+        }
+        if (result.artwork == null || result.artist.isBlank() || result.previewUrl == null) {
+            runCatching { itunesLookup(result.title, result.artist) }.getOrNull()?.let { hit ->
+                result = result.copy(
+                    artwork = result.artwork ?: hit.artwork,
+                    artist = result.artist.ifBlank { hit.artist },
+                    previewUrl = result.previewUrl ?: hit.previewUrl,
+                    appleMusicUrl = result.appleMusicUrl ?: hit.appleMusicUrl
+                )
+            }
+        }
+        result
+    }
+
+    private fun itunesLookup(title: String, artist: String): CaptionMusic? {
+        val term = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        if (term.isBlank()) return null
+        val endpoint = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", term)
+            .addQueryParameter("entity", "song")
+            .addQueryParameter("limit", "5")
+            .build()
+        client.newCall(Request.Builder().url(endpoint).build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val results = JSONObject(response.body?.string() ?: return null)
+                .optJSONArray("results") ?: return null
+            val wantedTitle = title.trim().lowercase()
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                if (item.optString("trackName").trim().lowercase() != wantedTitle) continue
+                val artwork = item.optString("artworkUrl100")
+                    .replace("100x100bb", "600x600bb")
+                    .takeIf { it.startsWith("https://") }
+                return CaptionMusic(
+                    spotifyUrl = "",
+                    title = item.optString("trackName").trim(),
+                    artist = item.optString("artistName").trim(),
+                    artwork = artwork,
+                    previewUrl = item.optString("previewUrl").takeIf { it.startsWith("https://") },
+                    appleMusicUrl = item.optString("trackViewUrl").takeIf { it.startsWith("https://") }
+                )
+            }
+            return null
         }
     }
 }
@@ -198,20 +259,15 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
 
     fun pick(music: CaptionMusic) {
         if (selectedUrl != null) return
-        if (music.artwork != null && music.artist.isNotBlank()) { finish(music); return }
         selectedUrl = music.spotifyUrl
         scope.launch {
             try {
-                // MusicBrainz/Broadcast supplies the actual title, artist and track relation.
-                // Spotify oEmbed only enriches missing artwork/artist; do not replace credits.
-                val enriched = try {
-                    SpotifyCaptionSource.resolve(music.spotifyUrl)
+                // Fill missing artwork/artist/preview from oEmbed, then iTunes;
+                // existing credits from MusicBrainz/Broadcast are never replaced.
+                val completed = try {
+                    SpotifyCaptionSource.enrich(music)
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { null }
-                val completed = music.copy(
-                    artwork = music.artwork ?: enriched?.artwork,
-                    artist = music.artist.ifBlank { enriched?.artist.orEmpty() }
-                )
+                catch (_: Exception) { music }
                 // The original client drops music pills without artwork or artist,
                 // so refuse here instead of sending an invisible caption.
                 if (completed.artwork == null || completed.artist.isBlank()) {
