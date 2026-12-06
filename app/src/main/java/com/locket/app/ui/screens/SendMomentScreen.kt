@@ -111,6 +111,8 @@ internal fun rememberMomentReviewSlots(
     previewFailed: Boolean = false,
     onRetryPreview: () -> Unit = {},
     originalJpeg: ByteArray? = null,
+    exportBitmap: Bitmap = bitmap,
+    onEditPhoto: (() -> Unit)? = null,
     showPhotoInfo: Boolean = false,
     captureDetails: String? = null,
     preparedThumbnail: Deferred<ByteArray>? = null,
@@ -403,7 +405,7 @@ internal fun rememberMomentReviewSlots(
                         context.contentResolver.openOutputStream(uri)?.use { out ->
                             if (videoFile != null) videoFile.inputStream().use { it.copyTo(out) }
                             else if (originalJpeg != null) out.write(originalJpeg)
-                            else check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                            else check(exportBitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
                         } ?: error("Không mở được tệp")
                     }
                     Toast.makeText(context, "Đã lưu", Toast.LENGTH_SHORT).show()
@@ -438,6 +440,12 @@ internal fun rememberMomentReviewSlots(
                 Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
                     autoSize = compactLabelSize(23.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                if (onEditPhoto != null) {
+                    TextButton(onClick = onEditPhoto, enabled = !isPosting && !saving && !editingText,
+                        modifier = Modifier.align(Alignment.CenterStart)) {
+                        Text("Sửa ảnh", color = Color.White)
+                    }
+                }
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
                     enabled = !isPosting && !saving,

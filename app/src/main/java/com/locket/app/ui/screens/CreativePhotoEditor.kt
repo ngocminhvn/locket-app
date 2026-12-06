@@ -1,0 +1,232 @@
+package com.locket.app.ui.screens
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color as AColor
+import android.graphics.Paint
+import android.graphics.RectF
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import kotlin.math.*
+
+private data class ColorPreset(val name: String, val ops: List<Pair<String, Float>> = emptyList(),
+    val tint: Int = 0, val amount: Float = 0f, val screen: Boolean = false)
+private fun ops(vararg values: Pair<String, Float>) = values.toList()
+private val presets = listOf(
+    ColorPreset("Gốc"),
+    ColorPreset("Trong trẻo", ops("c" to 1.12f,"s" to 1.30f,"b" to 1.03f),0x7ec8ff,.15f),
+    ColorPreset("Ấm áp", ops("s" to 1.15f,"c" to 1.05f,"b" to 1.04f),0xff9d4d,.35f),
+    ColorPreset("Mát lạnh", ops("s" to .95f,"c" to 1.05f,"b" to 1.04f),0x4d9dff,.35f),
+    ColorPreset("Nắng", ops("p" to .20f,"s" to 1.35f,"c" to 1.06f,"b" to 1.04f),0xffbe5c,.40f),
+    ColorPreset("Hồng", ops("s" to 1.10f,"c" to 1.02f,"b" to 1.05f),0xff6f9f,.35f),
+    ColorPreset("Hoài cổ", ops("p" to .30f,"c" to .88f,"b" to 1.08f,"s" to 1.20f),0x3a2a1a,.50f,true),
+    ColorPreset("Phim", ops("c" to .90f,"s" to .85f,"b" to 1.05f),0x1c2c40,.60f,true),
+    ColorPreset("Đen trắng", ops("s" to 0f,"c" to 1.10f,"b" to 1.04f)),
+    ColorPreset("Noir", ops("s" to 0f,"c" to 1.50f,"b" to .95f))
+)
+private val adjustmentNames = listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái","Vùng sáng","Vùng tối","Phai màu","Làm nét","Viền tối","Hạt phim")
+private data class PhotoEdit(val preset: Int = 0, val adjust: List<Float> = List(11) { 0f },
+    val sticker: String = "", val x: Float = .5f, val y: Float = .5f, val scale: Float = .18f,
+    val angle: Float = 0f)
+
+private fun smooth(lo: Float, hi: Float, v: Float): Float {
+    val t = ((v-lo)/(hi-lo)).coerceIn(0f,1f)
+    return t*t*(3f-2f*t)
+}
+private fun blend(base: Float, tint: Float, screen: Boolean): Float {
+    if (screen) return base+tint-base*tint
+    if (tint <= .5f) return base-(1f-2f*tint)*base*(1f-base)
+    val d = if (base <= .25f) ((16f*base-12f)*base+4f)*base else sqrt(base)
+    return base+(2f*tint-1f)*(d-base)
+}
+private fun channel(c: Int, shift: Int) = ((c shr shift) and 255)/255f
+
+/** Original implementation; deterministic still-image rendering, no camera analyser. */
+private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?, limit: Int): Bitmap {
+    val result = creativeSquare(source, limit, false)
+    var success = false
+    try {
+        val side = result.width
+        val preset = presets[edit.preset]
+        val a = edit.adjust
+        if (edit.preset != 0 || a.any { it != 0f }) {
+            val data = IntArray(side*side)
+            result.getPixels(data,0,side,0,0,side,side)
+            val raw = if (a[8] > 0f) data.copyOf() else data
+            val exposure = 2.0.pow(a[0]*.8).toFloat()
+            val contrast = 1f+a[1]*.5f
+            val tintR = channel(preset.tint,16); val tintG = channel(preset.tint,8); val tintB = channel(preset.tint,0)
+            for (y in 0 until side) {
+                currentCoroutineContext().ensureActive()
+                for (x in 0 until side) {
+                    val i = y*side+x
+                    val p = raw[i]
+                    var r = channel(p,16); var g = channel(p,8); var b = channel(p,0)
+                    if (a[8] > 0f) {
+                        val l=raw[y*side+(x-1).coerceAtLeast(0)]
+                        val rr=raw[y*side+(x+1).coerceAtMost(side-1)]
+                        val u=raw[(y-1).coerceAtLeast(0)*side+x]
+                        val d=raw[(y+1).coerceAtMost(side-1)*side+x]
+                        fun sharp(v:Float,s:Int) = (v+(v-(channel(l,s)+channel(rr,s)+channel(u,s)+channel(d,s))*.25f)*a[8]*2f).coerceIn(0f,1f)
+                        r=sharp(r,16); g=sharp(g,8); b=sharp(b,0)
+                    }
+                    for ((op,v) in preset.ops) {
+                        when(op) {
+                            "b" -> {r*=v;g*=v;b*=v}
+                            "c" -> {r=(r-.5f)*v+.5f;g=(g-.5f)*v+.5f;b=(b-.5f)*v+.5f}
+                            "s" -> { val l=.213f*r+.715f*g+.072f*b;r=l+(r-l)*v;g=l+(g-l)*v;b=l+(b-l)*v }
+                            "p" -> { val nr=.393f*r+.769f*g+.189f*b;val ng=.349f*r+.686f*g+.168f*b;val nb=.272f*r+.534f*g+.131f*b;r+=(nr-r)*v;g+=(ng-g)*v;b+=(nb-b)*v }
+                        }
+                        r=r.coerceIn(0f,1f);g=g.coerceIn(0f,1f);b=b.coerceIn(0f,1f)
+                    }
+                    if (preset.amount > 0f) {
+                        r+=(blend(r,tintR,preset.screen)-r)*preset.amount
+                        g+=(blend(g,tintG,preset.screen)-g)*preset.amount
+                        b+=(blend(b,tintB,preset.screen)-b)*preset.amount
+                    }
+                    r=(r*exposure-.5f)*contrast+.5f;g=(g*exposure-.5f)*contrast+.5f;b=(b*exposure-.5f)*contrast+.5f
+                    val l=.2126f*r+.7152f*g+.0722f*b
+                    r=l+(r-l)*(1f+a[2]);g=l+(g-l)*(1f+a[2]);b=l+(b-l)*(1f+a[2])
+                    r=(r*(1f+a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
+                    g=(g*(1f+a[3]*.015f)*(1f-a[4]*.07f)).coerceIn(0f,1f)
+                    b=(b*(1f-a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
+                    val lum=.3f*r+.59f*g+.11f*b
+                    val high=a[5]*.35f*smooth(.45f,1f,lum);val low=a[6]*.35f*(1f-smooth(0f,.55f,lum))
+                    fun tone(v:Float):Float { val h=v+high*(if(high>0)1f-v else v);val k=h+low*(if(low>0)1f-h else h);return (k+(k*.8f+.13f-k)*a[7]).coerceIn(0f,1f) }
+                    r=tone(r);g=tone(g);b=tone(b)
+                    if (a[9]!=0f) {
+                        val dx=(x+.5f)/side-.5f;val dy=(y+.5f)/side-.5f
+                        val v=smooth(.35f,1f,sqrt(dx*dx+dy*dy)/.7071068f)
+                        fun vig(c:Float)=if(a[9]>0f)c*(1f-a[9]*.75f*v) else c+(1f-c)*(-a[9])*.6f*v
+                        r=vig(r);g=vig(g);b=vig(b)
+                    }
+                    if(a[10]>0f) {
+                        val hash=(x*73856093 xor y*19349663).let { it xor (it ushr 13) }
+                        val noise=(((hash and 1023)/1023f)-.5f)*a[10]*.16f
+                        r+=noise;g+=noise;b+=noise
+                    }
+                    fun byte(v:Float)=(v.coerceIn(0f,1f)*255).roundToInt()
+                    data[i]=AColor.rgb(byte(r),byte(g),byte(b))
+                }
+            }
+            result.setPixels(data,0,side,0,0,side,side)
+        }
+        val canvas=Canvas(result)
+        if(frame!=null) canvas.drawBitmap(frame,null,RectF(0f,0f,side.toFloat(),side.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
+        if(edit.sticker.isNotBlank()) {
+            val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=side*edit.scale; textAlign=Paint.Align.CENTER }
+            val cx=side*edit.x;val cy=side*edit.y
+            canvas.save();canvas.rotate(edit.angle,cx,cy);canvas.drawText(edit.sticker,cx,cy-(p.ascent()+p.descent())/2,p);canvas.restore()
+        }
+        currentCoroutineContext().ensureActive()
+        success=true
+        return result
+    } finally { if(!success) result.recycle() }
+}
+
+@Composable
+internal fun CreativePhotoEditor(source: Bitmap, onDismiss: () -> Unit, onApply: (Bitmap) -> Unit) {
+    val context=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var edit by remember { mutableStateOf(PhotoEdit()) }
+    var slider by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(0) }
+    var frame by remember { mutableStateOf<Bitmap?>(null) }
+    var preview by remember { mutableStateOf<Bitmap?>(null) }
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val framePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri:Uri? ->
+        if(uri!=null && !working) scope.launch {
+            working=true
+            try {
+                val decoded=withContext(Dispatchers.IO) {
+                    val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+                    require(bounds.outWidth>0 && bounds.outHeight>0) { "Ảnh khung không hợp lệ" }
+                    var sample=1
+                    while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2048)sample*=2
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=sample }) }
+                        ?: error("Không đọc được khung")
+                }
+                require(decoded.hasAlpha()) { "Chọn khung PNG/WebP có vùng trong suốt" }
+                frame=decoded
+            } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message} finally {working=false}
+        }
+    }
+    LaunchedEffect(edit,frame) {
+        delay(100)
+        try {
+            preview=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,480)}
+        } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message}
+    }
+    AlertDialog(onDismissRequest={if(!working)onDismiss()},title={Text("Chỉnh sửa ảnh")},text={
+        Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally) {
+            Image((preview?:source).asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1f))
+            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                listOf("Lọc","Chỉnh","Khung","Sticker").forEachIndexed { index,name ->
+                    FilterChip(tab==index,{tab=index},{Text(name)},enabled=!working)
+                }
+            }
+            when(tab) {
+                0 -> {
+                    presets.chunked(2).forEachIndexed { row,items ->
+                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                            items.forEachIndexed { col,p -> val index=row*2+col
+                                FilterChip(edit.preset==index,{edit=edit.copy(preset=index)},{Text(p.name)},enabled=!working)
+                            }
+                        }
+                    }
+                }
+                1 -> {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(onClick={expanded=true},enabled=!working){Text(adjustmentNames[slider])}
+                        DropdownMenu(expanded,{expanded=false}) { adjustmentNames.forEachIndexed { i,name ->
+                            DropdownMenuItem(text={Text(name)},onClick={slider=i;expanded=false})
+                        } }
+                    }
+                    Text((edit.adjust[slider]*100).roundToInt().toString())
+                    Slider(edit.adjust[slider],{ value -> edit=edit.copy(adjust=edit.adjust.toMutableList().apply {set(slider,value)}) },
+                        valueRange=if(slider in listOf(7,8,10)) 0f..1f else -1f..1f,enabled=!working)
+                }
+                2 -> { TextButton(onClick={framePicker.launch(arrayOf("image/png","image/webp"))},enabled=!working){Text("Chọn khung từ máy")}
+                    TextButton(onClick={frame=null},enabled=!working&&frame!=null){Text("Bỏ khung")} }
+                else -> {
+                    OutlinedTextField(edit.sticker,{edit=edit.copy(sticker=it.take(20))},label={Text("Emoji hoặc chữ")},singleLine=true,enabled=!working)
+                    Text("Ngang");Slider(edit.x,{edit=edit.copy(x=it)},enabled=!working)
+                    Text("Dọc");Slider(edit.y,{edit=edit.copy(y=it)},enabled=!working)
+                    Text("Kích thước");Slider(edit.scale,{edit=edit.copy(scale=it)},valueRange=.05f.. .5f,enabled=!working)
+                    Text("Xoay");Slider(edit.angle,{edit=edit.copy(angle=it)},valueRange=-180f..180f,enabled=!working)
+                }
+            }
+            error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+            if(working) CircularProgressIndicator(Modifier.size(24.dp))
+        }
+    },confirmButton={TextButton(enabled=!working,onClick={
+        if(edit==PhotoEdit() && frame==null){onDismiss();return@TextButton}
+        working=true
+        scope.launch {
+            try {
+                val output=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,1920)}
+                onApply(output)
+            }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{working=false}
+        }
+    }){Text("Áp dụng")}},dismissButton={
+        Row {TextButton(enabled=!working,onClick={edit=PhotoEdit();frame=null;error=null}){Text("Đặt lại")}
+            TextButton(enabled=!working,onClick=onDismiss){Text("Hủy")} }
+    })
+}

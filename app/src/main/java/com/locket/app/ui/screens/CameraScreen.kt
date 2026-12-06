@@ -244,7 +244,27 @@ fun CameraScreen(
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
     val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
     val cameraPaused = cameraCovered || capturedBitmap != null
-    val canSwipe = !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null
+    var creativeMode by remember { mutableStateOf(CreativeCaptureMode.NORMAL) }
+    var creativeLayout by remember { mutableStateOf(BoothLayout.GRID) }
+    var creativeTimer by remember { mutableIntStateOf(0) }
+    var creativeMenu by remember { mutableStateOf(false) }
+    var creativeBusy by remember { mutableStateOf(false) }
+    var creativeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var creativeCountdown by remember { mutableIntStateOf(0) }
+    var creativeShot by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cameraCovered) { if (cameraCovered) creativeJob?.cancel() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) creativeJob?.cancel()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            creativeJob?.cancel()
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = creativeBusy) { creativeJob?.cancel() }
+    val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null
     SideEffect {
         onSwipeEnabledChange(canSwipe)
         onReviewVisibleChange(capturedBitmap != null)
@@ -849,14 +869,101 @@ fun CameraScreen(
         startVideo()
     }
     val openLatest = {
-        if (!holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null) {
+        if (!creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null) {
             viewModel.selectFriend(null)
             onNavigate("latest")
         }
     }
-    val tapShutter by rememberUpdatedState<() -> Unit>({ takePhoto() })
+    // Creative modes use the same transformed CameraX preview as quick photos.
+    // Normal capture keeps the existing still/flash/extension pipeline untouched.
+    fun creativeCapture() {
+        if (creativeBusy) { creativeJob?.cancel(); return }
+        if (boundCamera == null || recording != null || holdingShutter || processingVideo ||
+            capturingPhoto || capturedBitmap != null || cameraCovered) return
+        if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) { takePhoto(); return }
+        val mode = creativeMode
+        val initialFront = frontCamera
+        val initialTimer = creativeTimer
+        val layout = creativeLayout
+        val start = SystemClock.elapsedRealtime()
+        creativeBusy = true
+        creativeJob = scope.launch {
+            val frames = mutableListOf<Bitmap>()
+            var composite: Bitmap? = null
+            suspend fun countdown(seconds: Int) {
+                for (remaining in seconds downTo 1) {
+                    creativeCountdown = remaining
+                    delay(1000)
+                }
+                creativeCountdown = 0
+            }
+            suspend fun captureFrame(): Bitmap {
+                check(previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) { "Camera chưa sẵn sàng" }
+                val raw = previewView.bitmap ?: error("Không lấy được khung camera")
+                try {
+                    check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
+                    val flip = frontCamera && !cameraPreferences.mirror
+                    return withContext(Dispatchers.Default) { creativeSquare(raw, 1920, flip) }
+                } finally { raw.recycle() }
+            }
+            try {
+                if (mode == CreativeCaptureMode.NORMAL) {
+                    countdown(initialTimer)
+                    takePhoto()
+                } else if (mode == CreativeCaptureMode.BOOTH) {
+                    repeat(4) { index ->
+                        creativeShot = index + 1
+                        countdown(if (index == 0) initialTimer.takeIf { it > 0 } ?: 3 else 3)
+                        frames.add(captureFrame())
+                    }
+                    composite = withContext(Dispatchers.Default) { composeBooth(frames, layout) }
+                } else {
+                    creativeShot = 1
+                    countdown(initialTimer)
+                    frames.add(captureFrame())
+                    val oldCamera = boundCamera
+                    returnFrame = null
+                    resumeZoom = null
+                    flashMode = ImageCapture.FLASH_MODE_OFF
+                    frontCamera = !initialFront
+                    creativeShot = 2
+                    val ready = withTimeoutOrNull(6000) {
+                        while (boundCamera == null || boundCamera === oldCamera ||
+                            previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) delay(50)
+                        true
+                    } == true
+                    check(ready) { "Không mở được camera còn lại" }
+                    countdown(2)
+                    frames.add(captureFrame())
+                    composite = withContext(Dispatchers.Default) { composeDual(frames, mode == CreativeCaptureMode.DUAL_SPLIT) }
+                }
+                if (mode != CreativeCaptureMode.NORMAL) {
+                    val result = checkNotNull(composite)
+                    if (screenActive) {
+                        capturedOriginalJpeg = null
+                        capturedUploadOriginal = null
+                        photoCaptureStarted = start
+                        captureDetails = if (mode == CreativeCaptureMode.BOOTH) "Photobooth · 4 ảnh" else "Dual Camera · 2 ảnh"
+                        capturedBitmap = result
+                        composite = null
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                if (screenActive) com.locket.app.ui.components.reportFailure(e.message ?: "Không thể chụp ảnh")
+            } finally {
+                frames.forEach { it.recycle() }
+                composite?.recycle()
+                if (mode == CreativeCaptureMode.DUAL_PIP || mode == CreativeCaptureMode.DUAL_SPLIT) frontCamera = initialFront
+                creativeCountdown = 0
+                creativeShot = 0
+                creativeBusy = false
+            }
+        }
+    }
+    val tapShutter by rememberUpdatedState<() -> Unit>({ creativeCapture() })
     val beginHold by rememberUpdatedState<() -> Unit>({
-        if (recording == null && !holdingShutter && !processingVideo && !capturingPhoto &&
+        if (!creativeBusy && creativeMode == CreativeCaptureMode.NORMAL && recording == null && !holdingShutter && !processingVideo && !capturingPhoto &&
             capturedBitmap == null && boundCamera != null) {
             if (!hasAudioPermission && !audioPermissionAsked) {
                 audioPermissionAsked = true
@@ -955,14 +1062,23 @@ fun CameraScreen(
 
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
-        val original = capturedUploadOriginal
+        var editedBitmap by remember(bitmap) { mutableStateOf<Bitmap?>(null) }
+        var editOpen by remember(bitmap) { mutableStateOf(false) }
+        val photoSource = editedBitmap ?: bitmap
+        val original = capturedUploadOriginal.takeIf { editedBitmap == null }
+        if (editOpen && isPhoto) {
+            CreativePhotoEditor(photoSource, onDismiss = { editOpen = false }, onApply = {
+                editedBitmap = it
+                editOpen = false
+            })
+        }
         var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
-        val encodingStats = remember(bitmap, isPhoto, original, prepareAttempt) {
+        val encodingStats = remember(photoSource, isPhoto, original, prepareAttempt) {
             java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>(null)
         }
-        val prepared = remember(bitmap, isPhoto, original, prepareAttempt) {
+        val prepared = remember(photoSource, isPhoto, original, prepareAttempt) {
             if (isPhoto) viewModel.prepareMomentThumbnail(
-                bitmap, original, if (cameraPreferences.showPhotoInfo) ({ stats -> encodingStats.set(stats) }) else null
+                photoSource, original, if (cameraPreferences.showPhotoInfo) ({ stats -> encodingStats.set(stats) }) else null
             ) else null
         }
         var persistingUpload by remember(bitmap) { mutableStateOf(false) }
@@ -1024,7 +1140,9 @@ fun CameraScreen(
                 previewFailed = false
                 if (preparedBytesReady) decodeAttempt++ else prepareAttempt++
             },
-            originalJpeg = capturedOriginalJpeg,
+            originalJpeg = capturedOriginalJpeg.takeIf { editedBitmap == null },
+            exportBitmap = photoSource,
+            onEditPhoto = if (isPhoto) ({ editOpen = true }) else null,
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
             preparedThumbnail = prepared,
@@ -1051,7 +1169,7 @@ fun CameraScreen(
                     val video = capturedVideo
                     scope.launch {
                         try {
-                            if (viewModel.enqueueMoment(bitmap, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
+                            if (viewModel.enqueueMoment(photoSource, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
                                 // Only dismiss after the exact upload payload is durable.
                                 transferred[0] = true
                                 clearCapture(uploadPreview ?: bitmap)
@@ -1336,6 +1454,32 @@ fun CameraScreen(
                     }
                 }
 
+                if (hasCameraPermission && !recording.let { it != null } && !holdingShutter) {
+                    TextButton(
+                        onClick = { creativeMenu = true },
+                        enabled = !creativeBusy && !capturingPhoto && !processingVideo,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 16.dp)
+                    ) {
+                        Text(if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) "Chế độ"
+                            else creativeMode.label + if (creativeTimer > 0) " · ${creativeTimer}s" else "",
+                            color = Color.White)
+                    }
+                }
+                if (creativeBusy) {
+                    Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
+                        .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) 4 else 2}", color = Color.White)
+                        Text(if (creativeCountdown > 0) creativeCountdown.toString() else "Đang chụp…", color = Color.White, fontSize = 32.sp)
+                        TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
+                    }
+                }
+                if (creativeMenu) {
+                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer,
+                        onDismiss = { creativeMenu = false },
+                        onApply = { mode, layout, timer ->
+                            creativeMode = mode; creativeLayout = layout; creativeTimer = timer; creativeMenu = false
+                        })
+                }
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
                 // The recorder owns the duration and size limits; this is visual feedback only.
                 if (recording != null || holdingShutter) {
@@ -1378,7 +1522,7 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .clickable(
-                            enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto,
+                            enabled = chromeReady && !creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto,
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
                         ) {
                             if (nextUpload != null) pendingPickerOpen = true
@@ -1453,7 +1597,7 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
-                        .clickable(enabled = chromeReady && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                        .clickable(enabled = chromeReady && !creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
                             returnFrame = null
                             resumeZoom = null
                             frontCamera = !frontCamera
