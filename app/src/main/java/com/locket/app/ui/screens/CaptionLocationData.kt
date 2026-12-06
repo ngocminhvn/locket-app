@@ -65,6 +65,22 @@ internal object CaptionLocationData {
         listOfNotNull(address.locality, address.subLocality, address.subAdminArea, address.adminArea)
             .map { it.trim() }.firstOrNull { it.isNotBlank() }
 
+    /** Most specific label first, like the original's POI name: place, then
+     *  street address, then area. Numeric feature names are house numbers. */
+    private fun detailedName(address: android.location.Address): String? {
+        val feature = address.featureName?.trim().orEmpty()
+        if (feature.isNotBlank() && feature.any { it.isLetter() } &&
+            feature != address.locality && feature != address.subLocality) return feature
+        val street = listOfNotNull(address.subThoroughfare, address.thoroughfare)
+            .map { it.trim() }.filter { it.isNotBlank() }.joinToString(" ")
+        val locality = area(address)
+        return when {
+            street.isNotBlank() && locality != null -> "$street, $locality"
+            street.isNotBlank() -> street
+            else -> locality
+        }
+    }
+
     @Suppress("DEPRECATION")
     private suspend fun platformArea(context: Context, location: Location): String? {
         if (!Geocoder.isPresent()) return null
@@ -90,7 +106,7 @@ internal object CaptionLocationData {
         } else withContext(Dispatchers.IO) {
             geocoder.getFromLocation(location.latitude, location.longitude, 3).orEmpty()
         }
-        return addresses.firstNotNullOfOrNull(::area)
+        return addresses.firstNotNullOfOrNull(::detailedName)
     }
 
     /** Resolve only the current device location, on the device, after an explicit Location action. */
