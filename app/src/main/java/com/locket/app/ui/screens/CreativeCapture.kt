@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlin.math.roundToInt
 
 internal enum class CreativeCaptureMode(val label: String) {
@@ -67,18 +68,36 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BoothFramePickerDialog(template: BoothTemplate?, onSelect: (BoothTemplate?) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BoothTemplatePicker(template) { frame ->
-                onSelect(frame)
-                onDismiss()
-            }
+internal fun BoothPreviewDialog(
+    template: BoothTemplate,
+    frames: List<Bitmap>,
+    filling: Bitmap?,
+    templatePreview: Bitmap?,
+    onDismiss: () -> Unit
+) {
+    // Decode a sharper overlay only while the enlarged preview is visible.
+    val context = LocalContext.current
+    val detailedPreview by produceState<Bitmap?>(null, template) {
+        value = null
+        var unpublished: Bitmap? = null
+        try {
+            withContext(Dispatchers.IO) { unpublished = template.decode(context, 4) }
+            value = unpublished
+            unpublished = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the already decoded guide if the detailed overlay is unavailable.
+        } finally {
+            unpublished?.recycle()
         }
-        Spacer(Modifier.height(12.dp).navigationBarsPadding())
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Spacer(Modifier.fillMaxWidth().aspectRatio(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .semantics { contentDescription = "Xem trước Photobooth: ${frames.size}/${template.cells.size} ảnh" }
+            .boothPreview(template, frames, filling, { 1f }, detailedPreview ?: templatePreview))
     }
 }
 
@@ -256,64 +275,73 @@ internal fun BoothCaptureGuide(
     progress: () -> Float,
     modifier: Modifier = Modifier,
     templatePreview: Bitmap? = null,
-    onChooseFrame: (() -> Unit)? = null
+    onPreview: (() -> Unit)? = null
 ) {
-    val cells = template.cells
     BoxWithConstraints(modifier) {
         val sideDp = minOf(64.dp, maxWidth * .16f, maxHeight * .22f)
         Spacer(Modifier.align(Alignment.BottomStart)
             .padding(start = 20.dp, bottom = 20.dp)
             .size(sideDp)
             .clip(RoundedCornerShape(10.dp))
-            .then(if (onChooseFrame != null) Modifier.clickable(onClickLabel = "Chọn khung Photobooth", onClick = onChooseFrame) else Modifier)
-            .semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
-            .drawWithCache {
-            val side = size.minDimension
-            val left = 0f
-            val top = 0f
-            val card = RectF(left, top, left+side, top+side)
-            val corner = 10.dp.toPx().coerceAtMost(side / 2f)
-            val clip = Path().apply { addRoundRect(card, corner, corner, Path.Direction.CW) }
-            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE }
-            val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() }
-            val overlayPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-            val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            // Cache slot and crop geometry. During fill, only the new photo's opacity changes.
-            val slots = cells.map { cell ->
-                val rect = cell.rect(left, top, side)
-                val image = frames.getOrNull(cell.shot) ?: filling.takeIf { cell.shot == frames.size }
-                val crop = image?.let { bitmap ->
-                    val ratio = rect.width() / rect.height()
-                    val srcRatio = bitmap.width.toFloat() / bitmap.height
-                    val w = if (srcRatio > ratio) (bitmap.height * ratio).roundToInt() else bitmap.width
-                    val h = if (srcRatio < ratio) (bitmap.width / ratio).roundToInt() else bitmap.height
-                    val x = (bitmap.width - w) / 2
-                    val y = (bitmap.height - h) / 2
-                    Rect(x, y, x+w, y+h)
-                }
-                Triple(cell.shot, rect, image to crop)
+            .then(if (onPreview != null) Modifier.clickable(onClickLabel = "Xem trước Photobooth", onClick = onPreview) else Modifier)
+            .semantics { contentDescription = "Photobooth: ${frames.size}/${template.cells.size} ảnh" }
+            .boothPreview(template, frames, filling, progress, templatePreview))
+    }
+}
+
+// Shared cached drawing geometry for the small guide and the enlarged dialog.
+private fun Modifier.boothPreview(
+    template: BoothTemplate,
+    frames: List<Bitmap>,
+    filling: Bitmap?,
+    progress: () -> Float,
+    templatePreview: Bitmap?
+): Modifier = drawWithCache {
+    val cells = template.cells
+    val side = size.minDimension
+    val left = 0f
+    val top = 0f
+    val card = RectF(left, top, left+side, top+side)
+    val corner = 10.dp.toPx().coerceAtMost(side / 2f)
+    val clip = Path().apply { addRoundRect(card, corner, corner, Path.Direction.CW) }
+    val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE }
+    val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() }
+    val overlayPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // Cache slot and crop geometry. During fill, only the new photo's opacity changes.
+    val slots = cells.map { cell ->
+        val rect = cell.rect(left, top, side)
+        val image = frames.getOrNull(cell.shot) ?: filling.takeIf { cell.shot == frames.size }
+        val crop = image?.let { bitmap ->
+            val ratio = rect.width() / rect.height()
+            val srcRatio = bitmap.width.toFloat() / bitmap.height
+            val w = if (srcRatio > ratio) (bitmap.height * ratio).roundToInt() else bitmap.width
+            val h = if (srcRatio < ratio) (bitmap.width / ratio).roundToInt() else bitmap.height
+            val x = (bitmap.width - w) / 2
+            val y = (bitmap.height - h) / 2
+            Rect(x, y, x+w, y+h)
+        }
+        Triple(cell.shot, rect, image to crop)
+    }
+    onDrawBehind {
+        if (side > 1f) drawIntoCanvas { target ->
+            val canvas = target.nativeCanvas
+            val t = if (filling != null) progress().coerceIn(0f, 1f) else 1f
+            val fillAlpha = ((1f - (1f-t)*(1f-t))*255).roundToInt()
+            canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawRoundRect(card, corner, corner, cardPaint)
+            slots.forEach { (shot, rect, photo) ->
+                val (image, crop) = photo
+                if (image != null && crop != null) {
+                    val isFilling = filling != null && shot == frames.size
+                    if (isFilling) canvas.drawRect(rect, emptyPaint)
+                    photoPaint.alpha = if (isFilling) fillAlpha else 255
+                    canvas.drawBitmap(image, crop, rect, photoPaint)
+                } else canvas.drawRect(rect, emptyPaint)
             }
-            onDrawBehind {
-                if (side > 1f) drawIntoCanvas { target ->
-                    val canvas = target.nativeCanvas
-                    val t = if (filling != null) progress().coerceIn(0f, 1f) else 1f
-                    val fillAlpha = ((1f - (1f-t)*(1f-t))*255).roundToInt()
-                    canvas.save()
-                    canvas.clipPath(clip)
-                    canvas.drawRoundRect(card, corner, corner, cardPaint)
-                    slots.forEach { (shot, rect, photo) ->
-                        val (image, crop) = photo
-                        if (image != null && crop != null) {
-                            val isFilling = filling != null && shot == frames.size
-                            if (isFilling) canvas.drawRect(rect, emptyPaint)
-                            photoPaint.alpha = if (isFilling) fillAlpha else 255
-                            canvas.drawBitmap(image, crop, rect, photoPaint)
-                        } else canvas.drawRect(rect, emptyPaint)
-                    }
-                    templatePreview?.let { canvas.drawBitmap(it, null, card, overlayPaint) }
-                    canvas.restore()
-                }
-            }
-        })
+            templatePreview?.let { canvas.drawBitmap(it, null, card, overlayPaint) }
+            canvas.restore()
+        }
     }
 }

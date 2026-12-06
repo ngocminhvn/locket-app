@@ -276,7 +276,7 @@ fun CameraScreen(
     }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
-    var boothFrameMenu by remember { mutableStateOf(false) }
+    var boothPreviewOpen by remember(activeBoothTemplate) { mutableStateOf(false) }
     var cameraLook by remember { mutableStateOf(CameraLook()) }
     val previewLook = if (holdingShutter || recording != null || videoSession || capturedBitmap != null)
         CameraLook() else cameraLook
@@ -1687,9 +1687,8 @@ fun CameraScreen(
                         BoothCaptureGuide(frame, boothThumbnails, boothFilling,
                             progress = { boothFill.value }, modifier = Modifier.matchParentSize(),
                             templatePreview = boothTemplatePreview,
-                            onChooseFrame = if (!creativeBusy && !capturingPhoto && !processingVideo &&
-                                !holdingShutter && recording == null && !videoSession && !cameraCovered) {
-                                { boothFrameMenu = true }
+                            onPreview = if (!holdingShutter && recording == null && !videoSession && !cameraCovered) {
+                                { boothPreviewOpen = true }
                             } else null)
                     }
                     if (manualBoothShutter != null ||
@@ -1866,9 +1865,11 @@ fun CameraScreen(
         }
 
         // A modal belongs to the screen, not the clipped viewfinder.
-        if (boothFrameMenu && review == null) {
-            BoothFramePickerDialog(creativeTemplate,
-                onSelect = { creativeTemplate = it }, onDismiss = { boothFrameMenu = false })
+        if (boothPreviewOpen && review == null) {
+            activeBoothTemplate?.let { frame ->
+                BoothPreviewDialog(frame, boothThumbnails, boothFilling, boothTemplatePreview,
+                    onDismiss = { boothPreviewOpen = false })
+            }
         }
         if (creativeMenu && review == null) {
             CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,
