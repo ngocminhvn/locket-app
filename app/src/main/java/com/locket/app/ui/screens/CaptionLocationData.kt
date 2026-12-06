@@ -178,8 +178,20 @@ internal object CaptionLocationData {
         android.os.SystemClock.elapsedRealtime() - it.first < 300_000L
     }?.second
 
-    /** Open-Meteo direct. Coordinates are rounded before requesting weather. */
-    suspend fun weather(location: Location): CaptionWeather = withContext(Dispatchers.IO) {
+    /** Weather chain, all free without a key: Open-Meteo, then MET Norway,
+     *  then wttr.in. Coordinates are rounded before requesting. */
+    suspend fun weather(location: Location): CaptionWeather {
+        val result = try { openMeteoWeather(location) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            try { metNorwayWeather(location) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { wttrWeather(location) }
+        }
+        return result.also { rememberWeather(it) }
+    }
+
+    private suspend fun openMeteoWeather(location: Location): CaptionWeather = withContext(Dispatchers.IO) {
         val lat = String.format(Locale.US, "%.2f", location.latitude)
         val lon = String.format(Locale.US, "%.2f", location.longitude)
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,is_day,cloud_cover&daily=sunrise,sunset&timezone=auto&timeformat=unixtime&temperature_unit=celsius"
@@ -216,9 +228,79 @@ internal object CaptionLocationData {
             }
             val twilight = when { near("sunrise") -> "sunrise"; near("sunset") -> "sunset"; else -> null }
             CaptionWeather(temperature, condition, current.getInt("is_day") == 1, cloudCover.coerceIn(0.0, 1.0), twilight)
-                .also { rememberWeather(it) }
         }
     }
+    private suspend fun metNorwayWeather(location: Location): CaptionWeather = withContext(Dispatchers.IO) {
+        val lat = String.format(Locale.US, "%.2f", location.latitude)
+        val lon = String.format(Locale.US, "%.2f", location.longitude)
+        val url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=$lat&lon=$lon"
+        client.newCall(Request.Builder().url(url)
+            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
+            .build()).execute().use { response ->
+            check(response.isSuccessful) { "MET Norway HTTP ${response.code}" }
+            val first = JSONObject(response.body?.string() ?: error("Thiếu dữ liệu thời tiết"))
+                .getJSONObject("properties").getJSONArray("timeseries").getJSONObject(0)
+                .getJSONObject("data")
+            val details = first.getJSONObject("instant").getJSONObject("details")
+            val symbol = first.optJSONObject("next_1_hours")?.optJSONObject("summary")
+                ?.optString("symbol_code").orEmpty()
+            val daylight = !symbol.endsWith("_night")
+            val condition = when {
+                symbol.startsWith("clearsky") -> "clear"
+                symbol.startsWith("fair") -> "mostlyClear"
+                symbol.startsWith("partlycloudy") -> "partlyCloudy"
+                symbol.startsWith("cloudy") -> "cloudy"
+                symbol.startsWith("fog") -> "foggy"
+                symbol.contains("thunder") -> "thunderstorms"
+                symbol.startsWith("heavyrain") || symbol.startsWith("heavyrainshowers") -> "heavyRain"
+                symbol.startsWith("lightrain") || symbol.startsWith("lightrainshowers") -> "drizzle"
+                symbol.contains("rain") || symbol.contains("sleet") -> "rain"
+                symbol.startsWith("heavysnow") -> "heavySnow"
+                symbol.startsWith("lightsnow") -> "flurries"
+                symbol.contains("snow") -> "snow"
+                else -> "cloudy"
+            }
+            CaptionWeather(
+                details.getDouble("air_temperature"), condition, daylight,
+                (details.optDouble("cloud_area_fraction", 0.0) / 100.0).coerceIn(0.0, 1.0)
+            )
+        }
+    }
+
+    private suspend fun wttrWeather(location: Location): CaptionWeather = withContext(Dispatchers.IO) {
+        val lat = String.format(Locale.US, "%.2f", location.latitude)
+        val lon = String.format(Locale.US, "%.2f", location.longitude)
+        val url = "https://wttr.in/$lat,$lon?format=j1"
+        client.newCall(Request.Builder().url(url)
+            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
+            .build()).execute().use { response ->
+            check(response.isSuccessful) { "wttr.in HTTP ${response.code}" }
+            val current = JSONObject(response.body?.string() ?: error("Thiếu dữ liệu thời tiết"))
+                .getJSONArray("current_condition").getJSONObject(0)
+            val code = current.optString("weatherCode").toIntOrNull() ?: 0
+            val condition = when (code) {
+                113 -> "clear"
+                116 -> "partlyCloudy"
+                119, 122 -> "cloudy"
+                143, 248, 260 -> "foggy"
+                176, 263, 266, 293, 296, 353 -> "drizzle"
+                179, 227, 323, 326, 368 -> "flurries"
+                182, 185, 281, 284, 311, 314, 317, 320, 350, 362, 365, 374, 377 -> "sleet"
+                200, 386, 389, 392, 395 -> "thunderstorms"
+                230, 338, 371 -> "heavySnow"
+                299, 302, 356 -> "rain"
+                305, 308, 359 -> "heavyRain"
+                329, 332, 335, 371 -> "snow"
+                else -> "cloudy"
+            }
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            CaptionWeather(
+                current.optString("temp_C").toDouble(), condition, hour in 6..18,
+                (current.optString("cloudcover").toDoubleOrNull()?.div(100.0) ?: 0.0).coerceIn(0.0, 1.0)
+            )
+        }
+    }
+
     fun rememberWeather(weather: CaptionWeather) {
         cachedWeather = android.os.SystemClock.elapsedRealtime() to weather
     }
