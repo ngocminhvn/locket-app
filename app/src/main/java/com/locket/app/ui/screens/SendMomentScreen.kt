@@ -259,8 +259,8 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.MUSIC -> music?.overlay()
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
-            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFE38B", "#FFB900"),
-                textColor = "#191919FF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#191919FF"))
+            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFD25F", "#EAA900"),
+                textColor = "#1C1B1FFF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#1C1B1FFF"))
             CaptionKind.PARTY -> preset("caption:party_time", "Party Time!", "🪩", listOf("#5EFFF5", "#FCFF57"), "#000000E6")
             CaptionKind.OOTD -> preset("caption:ootd", "OOTD", "🕶", listOf("#FFFFFF", "#DBDBDB"), "#101010E6")
             CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
@@ -668,9 +668,9 @@ internal fun rememberMomentReviewSlots(
                         CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
                         CaptionChip(time, icon = Icons.Default.AccessTime) { choose(CaptionKind.TIME) }
                         if (streak > 0) CaptionChip(
-                            streak.toString(), foreground = Color(0xFF191919),
-                            icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF191919),
-                            gradient = Brush.verticalGradient(listOf(Color(0xFFFFE38B), Color(0xFFFFB900)))
+                            streak.toString(), foreground = Color(0xFF1C1B1F),
+                            icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F),
+                            gradient = Brush.verticalGradient(listOf(Color(0xFFFFD25F), Color(0xFFEAA900)))
                         ) { choose(CaptionKind.STREAK) }
                     }
                     Spacer(Modifier.height(6.dp))
