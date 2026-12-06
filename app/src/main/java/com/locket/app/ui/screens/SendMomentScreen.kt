@@ -224,6 +224,10 @@ internal fun rememberMomentReviewSlots(
         buildList {
             addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
             if (streak > 0) add(CaptionKind.STREAK)
+            add(CaptionKind.PARTY)
+            if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
+            if (hour >= 19.5f) add(CaptionKind.NIGHT)
+            addAll(listOf(CaptionKind.OOTD, CaptionKind.MISS))
         }
     }
     val pages = remember(general, hasSelection) {
@@ -241,6 +245,11 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
+        CaptionKind.PARTY -> "🪩 Party Time!"
+        CaptionKind.OOTD -> "🕶 OOTD"
+        CaptionKind.MISS -> "🥰 Miss you"
+        CaptionKind.MORNING -> "☀️ Good morning"
+        CaptionKind.NIGHT -> "🌙 Goodnight"
         CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label ?: pickedCustom?.text.orEmpty()
     }
 
@@ -271,6 +280,11 @@ internal fun rememberMomentReviewSlots(
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
             CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFD25F", "#EAA900"),
                 textColor = "#1C1B1FFF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#1C1B1FFF"))
+            CaptionKind.PARTY -> preset("caption:party_time", "Party Time!", "🪩", listOf("#5EFFF5", "#FCFF57"), "#000000E6")
+            CaptionKind.OOTD -> preset("caption:ootd", "OOTD", "🕶", listOf("#FFFFFF", "#DBDBDB"), "#101010E6")
+            CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
+            CaptionKind.MORNING -> preset("caption:good_morning", "Good morning", "☀️", listOf("#EF7402", "#EABF0F"), "#FFFFFFE5")
+            CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
             CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay() ?: pickedCustom?.overlay()
         }
     }
@@ -711,9 +725,21 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Cung hoàng đạo") { sheet = false; zodiacOpen = true }
+                        CaptionChip("🪩 Party Time!", foreground = Color.Black,
+                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
+                        if (CaptionKind.NIGHT in general) {
+                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
+                        }
+                        if (CaptionKind.MORNING in general) {
+                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
+                        }
+                        CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
+                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
+                        CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
+                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
+                    Text("Thời tiết: Open-Meteo / MET Norway · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
                         color = Color.White.copy(alpha = 0.46f), fontSize = 11.sp)
                     Spacer(Modifier.height(12.dp))
                 }
