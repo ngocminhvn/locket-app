@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.graphics.Color
 import com.locket.app.ui.theme.LocketYellow
 import androidx.compose.material3.*
@@ -94,10 +95,26 @@ internal fun BoothPreviewDialog(
         }
     }
     Dialog(onDismissRequest = onDismiss) {
-        Spacer(Modifier.fillMaxWidth().aspectRatio(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .semantics { contentDescription = "Xem trước Photobooth: ${frames.size}/${template.cells.size} ảnh" }
-            .boothPreview(template, frames, filling, { 1f }, detailedPreview ?: templatePreview))
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Xem trước", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold)
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Đóng")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.fillMaxWidth().aspectRatio(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .semantics { contentDescription = "Xem trước Photobooth: ${frames.size}/${template.cells.size} ảnh" }
+                    .boothPreview(template, frames, filling, { 1f }, detailedPreview ?: templatePreview))
+            }
+        }
     }
 }
 
