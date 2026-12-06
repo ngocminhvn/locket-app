@@ -41,6 +41,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 internal enum class CreativeCaptureMode(val label: String) {
@@ -90,9 +91,14 @@ internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayou
             }
             if (selected == CreativeCaptureMode.BOOTH) {
                 Text("Bố cục", style = MaterialTheme.typography.titleSmall)
-                BoothLayout.entries.forEach { option ->
-                    FilterChip(selectedTemplate == null && selectedLayout == option,
-                        { selectedLayout = option; selectedTemplate = null }, { Text(option.label) })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BoothLayout.entries.forEach { option ->
+                        FilterChip(selectedTemplate == null && selectedLayout == option,
+                            { selectedLayout = option; selectedTemplate = null },
+                            { Text(option.label, maxLines = 1, softWrap = false,
+                                fontSize = 12.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                            modifier = Modifier.weight(1f))
+                    }
                 }
                 BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
             }

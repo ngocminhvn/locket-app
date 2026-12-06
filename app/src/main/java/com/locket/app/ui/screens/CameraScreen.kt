@@ -211,6 +211,11 @@ fun CameraScreen(
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoSession by remember { mutableStateOf(false) }
     var boundVideoSession by remember { mutableStateOf(false) }
+    var videoStreamReady by remember { mutableStateOf(false) }
+    var boundVideoHdr by remember { mutableStateOf(false) }
+    // Runtime failures are remembered per lens for this camera screen, not written
+    // into the user's HDR preference. A new screen can try HDR again.
+    var hdrFailedLenses by remember { mutableStateOf(emptySet<Boolean>()) }
     var holdingShutter by remember { mutableStateOf(false) }
     var resumeZoom by remember { mutableStateOf<Float?>(null) }
     var audioPermissionAsked by remember { mutableStateOf(false) }
@@ -315,11 +320,11 @@ fun CameraScreen(
     // Video keeps its own standard session when a photo extension is selected.
     val requestedExtension = if (videoSession) ExtensionMode.NONE else cameraPreferences.extension
     val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE && cameraPreferences.highQualityPhoto
-    val requestedVideoHdr = videoSession && cameraPreferences.videoHdr
+    val requestedVideoHdr = videoSession && cameraPreferences.videoHdr && frontCamera !in hdrFailedLenses
     val capabilities = remember(context.applicationContext) { mutableMapOf<CameraSelector, CameraCapabilities>() }
     val extensionSelectors = remember(context.applicationContext) { mutableMapOf<Pair<CameraSelector, Int>, CameraSelector>() }
     DisposableEffect(hasCameraPermission, cameraSelector, lifecycleOwner, previewView, requestedExtension,
-        requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
+        videoSession, requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
         cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused) {
         var active = true
         var provider: ProcessCameraProvider? = null
@@ -332,6 +337,7 @@ fun CameraScreen(
         val openingStarted = SystemClock.elapsedRealtime()
         var firstStreamLogged = false
         val streamObserver = androidx.lifecycle.Observer<PreviewView.StreamState> { state ->
+            if (active) videoStreamReady = boundCamera != null && state == PreviewView.StreamState.STREAMING
             if (active && !firstStreamLogged && boundCamera != null && state == PreviewView.StreamState.STREAMING) {
                 firstStreamLogged = true
                 if (resumeZoom == null) returnFrame = null
@@ -362,6 +368,8 @@ fun CameraScreen(
         cameraError = null
         extensionActive = false
         boundVideoSession = false
+        videoStreamReady = false
+        boundVideoHdr = false
         val job = if (hasCameraPermission && !cameraPaused) scope.launch {
             try {
                 val cameraProvider = ProcessCameraProvider.awaitInstance(context.applicationContext)
@@ -406,7 +414,9 @@ fun CameraScreen(
                         if (advanced && cameraPreferences.stabilization && !extension &&
                             standard.stabilization && !requestedHighQuality) setPreviewStabilizationEnabled(true)
                     }.build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                    val photo = ImageCapture.Builder()
+                    // In a dedicated video session, ImageCapture is unnecessary and
+                    // can force unsupported HDR stream combinations on some devices.
+                    val photo = if (videoSession && includeVideo && !extension) null else ImageCapture.Builder()
                         .setTargetRotation(rotation)
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
@@ -414,14 +424,21 @@ fun CameraScreen(
                             if (!extension && advanced) setResolutionSelector(cameraPhotoResolutionSelector(requestedHighQuality))
                         }
                         .build()
-                    if (frontCamera && !extension && cameraPreferences.selfieFlash && activity != null) {
+                    if (photo != null && frontCamera && !extension && cameraPreferences.selfieFlash && activity != null) {
                         previewView.screenFlash?.let { photo.setScreenFlash(it) }
                     }
-                    val group = UseCaseGroup.Builder().setViewPort(viewPort).addUseCase(preview).addUseCase(photo)
+                    val group = UseCaseGroup.Builder().setViewPort(viewPort).addUseCase(preview)
+                    photo?.let { group.addUseCase(it) }
                     val video = if (includeVideo && !extension) {
-                        val recorder = Recorder.Builder().setQualitySelector(
-                            QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
-                        ).build()
+                        val range = if (hdr && standard.hlgVideo) DynamicRange.HLG_10_BIT else DynamicRange.SDR
+                        val selector = if (range == DynamicRange.HLG_10_BIT) {
+                            val supported = standard.videoCapabilities.getSupportedQualities(range)
+                            val quality = listOf(Quality.HD, Quality.FHD, Quality.SD, Quality.UHD)
+                                .firstOrNull { it in supported } ?: supported.firstOrNull()
+                                ?: error("Không có chất lượng video HDR phù hợp")
+                            QualitySelector.from(quality)
+                        } else QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
+                        val recorder = Recorder.Builder().setQualitySelector(selector).build()
                         VideoCapture.Builder(recorder).apply {
                             setMirrorMode(if (cameraPreferences.mirror) MirrorMode.MIRROR_MODE_ON_FRONT_ONLY else MirrorMode.MIRROR_MODE_OFF)
                             if (hdr && standard.hlgVideo) {
@@ -429,14 +446,26 @@ fun CameraScreen(
                             }
                         }.build().also { group.addUseCase(it) }
                     } else null
-                    ownedUseCases = if (video != null) arrayOf(preview, photo, video) else arrayOf(preview, photo)
+                    ownedUseCases = listOfNotNull<UseCase>(preview, photo, video).toTypedArray()
                     return cameraProvider.bindToLifecycle(lifecycleOwner, selector, group.build()).also {
                         imageCapture = photo
                         videoCapture = video
                         extensionActive = extension
+                        boundVideoHdr = video != null && hdr && standard.hlgVideo
                     }
                 }
-                val camera = if (selected != cameraSelector) {
+                val camera = if (videoSession) {
+                    // Prefer HLG at a supported quality, without stabilization or a
+                    // still stream. Fallback remains a dedicated SDR video session.
+                    val tryHdr = requestedVideoHdr && standard.hlgVideo
+                    if (tryHdr) {
+                        try { bind(cameraSelector, false, true, false, true) }
+                        catch (e: Exception) {
+                            android.util.Log.w("LocketCamera", "HDR video bind failed; using SDR", e)
+                            bind(cameraSelector, false, false, false, true)
+                        }
+                    } else bind(cameraSelector, false, false, false, true)
+                } else if (selected != cameraSelector) {
                     try { bind(selected, true, false, false, false) }
                     catch (_: Exception) {
                         try { bind(cameraSelector, false, false, true, true) }
@@ -809,7 +838,20 @@ fun CameraScreen(
             com.locket.app.ui.components.reportFailure("Camera này chưa sẵn sàng quay video")
             return
         }
+        val recordingHdr = boundVideoHdr
+        val recordingLens = frontCamera
         val file = File.createTempFile("locket-video-", ".mp4", context.cacheDir)
+        fun retrySdr(): Boolean {
+            if (!recordingHdr || !screenActive || recordingLens in hdrFailedLenses) return false
+            hdrFailedLenses = hdrFailedLenses + recordingLens
+            // Don't create a new recording after the user has released the shutter.
+            if (!holdingShutter) return false
+            resumeZoom = cameraZoomRatio
+            boundVideoSession = false
+            videoStreamReady = false
+            Toast.makeText(context, "HDR không tương thích, chuyển sang SDR", Toast.LENGTH_SHORT).show()
+            return true
+        }
         try {
             val options = FileOutputOptions.Builder(file)
                 .setDurationLimitMillis(MomentVideoLimits.MAX_DURATION_MS)
@@ -829,16 +871,26 @@ fun CameraScreen(
                 if (event is VideoRecordEvent.Finalize) {
                     recordingStartedAt = 0L
                     recording = null
-                    holdingShutter = false
                     val reachedLimit = event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ||
                         event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
                     if (!screenActive || (event.hasError() && !reachedLimit)) {
                         file.delete()
+                        android.util.Log.w("LocketCamera", "Video finalize error=${event.error}, HDR=$recordingHdr", event.cause)
+                        val encoderError = event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_ENCODING_FAILED ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_RECORDER_ERROR ||
+                            event.error == VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE
+                        if (encoderError && retrySdr()) return@start
+                        holdingShutter = false
                         if (screenActive) {
                             restorePhotoSession()
-                            com.locket.app.ui.components.reportFailure("Không thể quay video (${event.error})")
+                            val message = if (recordingHdr && encoderError)
+                                "HDR không tương thích. Giữ nút quay lần nữa để dùng SDR."
+                                else "Không thể quay video (${event.error})"
+                            com.locket.app.ui.components.reportFailure(message)
                         }
                     } else {
+                        holdingShutter = false
                         processingVideo = true
                         scope.launch {
                             try {
@@ -875,6 +927,8 @@ fun CameraScreen(
             }
         } catch (e: Exception) {
             file.delete()
+            android.util.Log.w("LocketCamera", "Video start failed; HDR=$recordingHdr", e)
+            if (retrySdr()) return
             holdingShutter = false
             restorePhotoSession()
             com.locket.app.ui.components.reportFailure("Lỗi quay video: ${e.message}")
@@ -883,10 +937,28 @@ fun CameraScreen(
 
     // A hold can temporarily switch from photo extensions to a normal video
     // session (or HDR video). Never start recording after the finger is lifted.
-    LaunchedEffect(holdingShutter, videoSession, boundVideoSession, boundCamera, videoCapture, cameraError) {
+    LaunchedEffect(holdingShutter, videoSession, boundVideoSession, boundCamera, videoCapture, cameraError, videoStreamReady) {
         if (!holdingShutter || recording != null) return@LaunchedEffect
         if (videoSession && !boundVideoSession && cameraError == null) return@LaunchedEffect
         if (boundCamera == null && cameraError == null) return@LaunchedEffect
+        if (cameraError == null && videoCapture != null && !videoStreamReady) {
+            delay(3500)
+            if (!holdingShutter || recording != null || videoStreamReady) return@LaunchedEffect
+            if (boundVideoHdr && frontCamera !in hdrFailedLenses) {
+                hdrFailedLenses = hdrFailedLenses + frontCamera
+                resumeZoom = cameraZoomRatio
+                boundVideoSession = false
+                Toast.makeText(context, "HDR chưa sẵn sàng, chuyển sang SDR", Toast.LENGTH_SHORT).show()
+            } else {
+                holdingShutter = false
+                restorePhotoSession()
+                com.locket.app.ui.components.reportFailure("Camera chưa sẵn sàng quay video")
+            }
+            return@LaunchedEffect
+        }
+        if (videoSession && cameraPreferences.videoHdr && !boundVideoHdr) {
+            Toast.makeText(context, "Đang quay SDR do HDR không khả dụng", Toast.LENGTH_SHORT).show()
+        }
         startVideo()
     }
     val openLatest = {
@@ -1011,8 +1083,11 @@ fun CameraScreen(
                 audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 holdingShutter = true
-                if (extensionActive || requestedHighQuality || cameraPreferences.videoHdr) {
+                if (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null) {
+                    returnFrame = runCatching { previewView.bitmap }.getOrNull()?.takeIf { hasPreviewPixels(it) }
                     resumeZoom = cameraZoomRatio
+                    boundVideoSession = false
+                    videoStreamReady = false
                     videoSession = true
                 }
             }
@@ -1716,8 +1791,9 @@ private class CameraCapabilities(info: CameraInfo) {
     val hasFlash by lazy(LazyThreadSafetyMode.NONE) { info.hasFlashUnit() }
     val lowLightBoost by lazy(LazyThreadSafetyMode.NONE) { info.isLowLightBoostSupported }
     val stabilization by lazy(LazyThreadSafetyMode.NONE) { Preview.getPreviewCapabilities(info).isStabilizationSupported }
+    val videoCapabilities by lazy(LazyThreadSafetyMode.NONE) { Recorder.getVideoCapabilities(info) }
     val hlgVideo by lazy(LazyThreadSafetyMode.NONE) {
-        DynamicRange.HLG_10_BIT in Recorder.getVideoCapabilities(info).supportedDynamicRanges
+        DynamicRange.HLG_10_BIT in videoCapabilities.supportedDynamicRanges
     }
 }
 
