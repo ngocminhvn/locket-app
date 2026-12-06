@@ -70,13 +70,11 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreativeCaptureDialog(timer: Int,
-    look: CameraLook, template: BoothTemplate?, photoQuality: CameraToolQuality, videoQuality: CameraToolQuality,
+    look: CameraLook, template: BoothTemplate?,
     onLookChange: (CameraLook) -> Unit,
-    onDismiss: () -> Unit, onApply: (Int, BoothTemplate?, CameraToolQuality, CameraToolQuality) -> Unit) {
+    onDismiss: () -> Unit, onApply: (Int, BoothTemplate?) -> Unit) {
     var seconds by remember { mutableIntStateOf(timer) }
     val initialLook = remember { look }
-    var selectedPhotoQuality by remember { mutableStateOf(photoQuality) }
-    var selectedVideoQuality by remember { mutableStateOf(videoQuality) }
     var adjustment by remember { mutableIntStateOf(0) }
     val dismiss = { onLookChange(initialLook); onDismiss() }
     val context=LocalContext.current
@@ -144,21 +142,17 @@ internal fun CreativeCaptureDialog(timer: Int,
                 }
             }
             HorizontalDivider()
-            Text("Cấu hình camera",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            Text("⏱️ Hẹn giờ",style=MaterialTheme.typography.bodyMedium)
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("Hẹn giờ chụp",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(listOf(0,3,5,10)) { value ->
-                    CameraConfigPill(if(value==0)"Tắt" else "${value} giây",seconds==value){seconds=value}
+                    CameraCircleOption(if(value==0)"Tắt" else "${value} giây",
+                        if(value==0)"🚫" else "${value}s",seconds==value) { seconds=value }
                 }
             }
-            Text("📷 Chất lượng ảnh",style=MaterialTheme.typography.bodyMedium)
-            CameraQualityRow(selectedPhotoQuality){selectedPhotoQuality=it}
-            Text("🎥 Chất lượng video",style=MaterialTheme.typography.bodyMedium)
-            CameraQualityRow(selectedVideoQuality){selectedVideoQuality=it}
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = dismiss) { Text("Hủy") }
-            TextButton(onClick = { onApply(seconds, selectedTemplate, selectedPhotoQuality, selectedVideoQuality) }) { Text("Xong") }
+            TextButton(onClick = { onApply(seconds, selectedTemplate) }) { Text("Xong") }
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -177,27 +171,6 @@ private fun CameraCircleOption(label:String,symbol:String,selected:Boolean,onCli
         Text(label,color=foreground,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal,
             style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,
             textAlign=TextAlign.Center)
-    }
-}
-
-@Composable
-private fun CameraConfigPill(label:String,selected:Boolean,onClick:()->Unit) {
-    val fill=if(selected)MaterialTheme.colorScheme.onSurface else Color.Transparent
-    Box(Modifier.clip(CircleShape).background(fill).border(1.dp,
-        if(selected)fill else MaterialTheme.colorScheme.outlineVariant,CircleShape)
-        .selectable(selected=selected,onClick=onClick).padding(horizontal=14.dp,vertical=9.dp),
-        contentAlignment=Alignment.Center) {
-        Text(label,color=if(selected)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
-            style=MaterialTheme.typography.labelLarge,maxLines=1)
-    }
-}
-
-@Composable
-private fun CameraQualityRow(selected:CameraToolQuality,onSelect:(CameraToolQuality)->Unit) {
-    LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        items(CameraToolQuality.entries.toList()) { q ->
-            CameraConfigPill(q.label,q==selected){onSelect(q)}
-        }
     }
 }
 

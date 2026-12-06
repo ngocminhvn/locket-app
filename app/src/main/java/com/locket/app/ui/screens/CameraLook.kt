@@ -18,9 +18,6 @@ internal enum class CameraColorPreset(val label: String, val saturation: Float =
     MONO("Đen trắng",0f,1.1f,5f), NOIR("Noir",0f,1.5f,-5f)
 }
 
-internal enum class CameraToolQuality(val label:String,val photoLimit:Int) {
-    AUTO("Tự động",Int.MAX_VALUE), HIGH("Cao",Int.MAX_VALUE), MEDIUM("Vừa",960), LOW("Thấp",480)
-}
 internal enum class LiveCameraEffect(val label:String,val symbol:String) {
     NONE("Không","🚫"), DREAM("Mơ màng","☁️"), SUN("Ánh nắng","🌅"),
     OLD("Phim cũ","🎞️"), VHS("VHS","📼")
@@ -79,16 +76,14 @@ internal fun setLiveCameraLook(view: PreviewView, look: CameraLook) {
 }
 
 // Only called for actual captures; no continuous bitmap readback.
-internal fun bakeCameraLook(source: Bitmap, look: CameraLook, flip: Boolean = false, limit:Int=Int.MAX_VALUE): Bitmap {
-    val scale=minOf(1f,limit.toFloat()/maxOf(source.width,source.height))
-    if(!look.active && !flip && scale==1f)return source
-    val w=(source.width*scale).toInt().coerceAtLeast(1)
-    val h=(source.height*scale).toInt().coerceAtLeast(1)
+internal fun bakeCameraLook(source: Bitmap, look: CameraLook, flip: Boolean = false): Bitmap {
+    if(!look.active && !flip)return source
+    val w=source.width
+    val h=source.height
     val out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     try {
         val canvas=Canvas(out)
         canvas.save()
-        canvas.scale(w.toFloat()/source.width,h.toFloat()/source.height)
         if(flip){canvas.translate(source.width.toFloat(),0f);canvas.scale(-1f,1f)}
         val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if(look.active)paint.colorFilter=look.colorFilter()
