@@ -227,8 +227,8 @@ internal fun BoothCaptureGuide(
     Spacer(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
         .drawWithCache {
             val side = minOf(95.dp.toPx(), size.width*.255f, size.height*.34f)
-            val left = size.width - side - 12.dp.toPx()
-            val top = size.height - side + 16.dp.toPx()
+            val left = 20.dp.toPx()
+            val top = size.height - side - 20.dp.toPx()
             val card = RectF(left, top, left+side, top+side)
             val corner = 10.dp.toPx().coerceAtMost(side / 2f)
             val clip = Path().apply { addRoundRect(card, corner, corner, Path.Direction.CW) }

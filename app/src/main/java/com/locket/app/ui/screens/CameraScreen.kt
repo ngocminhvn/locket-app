@@ -1603,20 +1603,15 @@ fun CameraScreen(
                         onClick = { creativeMenu = true }
                     )
                 }
-                if (manualBoothShutter != null) {
-                    TextButton(
-                        onClick = { creativeJob?.cancel() },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
-                            .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(20.dp))
-                    ) { Text("Hủy", color = Color.White) }
-                }
                 if (creativeBusy && !creativeCompositing && manualBoothShutter == null &&
                     (creativeMode == CreativeCaptureMode.NORMAL || creativeCountdown > 0)) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (creativeShot > 0) Text("${creativeShot}/${creativeTemplate?.cells?.size ?: 0}", color = Color.White)
                         Text(if (creativeCountdown > 0) creativeCountdown.toString() else "Đang chụp…", color = Color.White, fontSize = 32.sp)
-                        TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
+                        if (creativeMode != CreativeCaptureMode.BOOTH) {
+                            TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
+                        }
                     }
                 }
                 DevelopingMediaOverlay(
@@ -1650,6 +1645,19 @@ fun CameraScreen(
                         BoothCaptureGuide(frame, boothThumbnails, boothFilling,
                             progress = { boothFill.value }, modifier = Modifier.matchParentSize(),
                             templatePreview = boothTemplatePreview)
+                    }
+                    if (manualBoothShutter != null ||
+                        (creativeBusy && !creativeCompositing && creativeCountdown > 0)) {
+                        IconButton(
+                            onClick = { creativeJob?.cancel() },
+                            modifier = Modifier.align(Alignment.BottomEnd)
+                                .padding(end = 20.dp, bottom = 20.dp)
+                                .size(44.dp)
+                                .background(Color.Black.copy(alpha = .45f), CircleShape)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Hủy", tint = LocketYellow,
+                                modifier = Modifier.size(24.dp))
+                        }
                     }
                 }
             }
