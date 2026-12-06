@@ -110,7 +110,6 @@ object CaptionOverlays {
             if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
             kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition"))),
             boundedText(data, "material_blur"),
-            if (kind == "music") LinkCaption.validUrl(boundedText(payload, "preview_url")).orEmpty() else "",
             boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty()
         )
     }
@@ -157,7 +156,6 @@ internal data class CaptionOverlay(
     val cloudCover: Float? = null,
     val snow: Boolean = false,
     val blur: String = "",
-    val previewUrl: String = "",
     val backgroundImage: String = ""
 )
 
