@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import android.media.MediaMetadataRetriever
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -272,6 +273,7 @@ fun CameraScreen(
     var creativeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var creativeCountdown by remember { mutableIntStateOf(0) }
     var creativeShot by remember { mutableIntStateOf(0) }
+    var manualBoothShutter by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     // These small, immutable thumbnails are only retained during a booth run.
     // Full-size captures stay in the capture coroutine and are recycled there.
     var boothThumbnails by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
@@ -970,7 +972,14 @@ fun CameraScreen(
     // Creative modes use the same transformed CameraX preview as quick photos.
     // Normal capture keeps the existing still/flash/extension pipeline untouched.
     fun creativeCapture() {
-        if (creativeBusy) { creativeJob?.cancel(); return }
+        if (creativeBusy) {
+            if (creativeMode == CreativeCaptureMode.BOOTH && creativeTimer == 0) {
+                // A tap while a manual booth is waiting takes the next shot.
+                // Ignore extra taps during capture, flight animation or export.
+                manualBoothShutter?.complete(Unit)
+            } else creativeJob?.cancel()
+            return
+        }
         if (boundCamera == null || recording != null || holdingShutter || processingVideo ||
             capturingPhoto || capturedBitmap != null || cameraCovered) return
         if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) { takePhoto(); return }
@@ -1010,7 +1019,13 @@ fun CameraScreen(
                     boothFlying = null
                     repeat(boothCount) { index ->
                         creativeShot = index + 1
-                        countdown(if (index == 0) initialTimer.takeIf { it > 0 } ?: 3 else 3)
+                        if (initialTimer > 0) {
+                            countdown(initialTimer)
+                        } else if (index > 0) {
+                            val shutter = CompletableDeferred<Unit>()
+                            manualBoothShutter = shutter
+                            try { shutter.await() } finally { manualBoothShutter = null }
+                        }
                         val shot = captureFrame()
                         frames.add(shot)
                         val thumb = withContext(Dispatchers.Default) { creativeSquare(shot, 480, false) }
@@ -1040,7 +1055,7 @@ fun CameraScreen(
                         true
                     } == true
                     check(ready) { "Không mở được camera còn lại" }
-                    countdown(2)
+                    countdown(initialTimer)
                     frames.add(captureFrame())
                     processingFrame = withContext(Dispatchers.Default) { creativeSquare(frames.last(), 480, false) }
                     creativeCompositing = true
@@ -1068,6 +1083,7 @@ fun CameraScreen(
                 frames.forEach { it.recycle() }
                 composite?.recycle()
                 if (mode == CreativeCaptureMode.DUAL_PIP || mode == CreativeCaptureMode.DUAL_SPLIT) frontCamera = initialFront
+                manualBoothShutter = null
                 creativeCountdown = 0
                 creativeShot = 0
                 creativeBusy = false
@@ -1587,7 +1603,14 @@ fun CameraScreen(
                         onClick = { creativeMenu = true }
                     )
                 }
-                if (creativeBusy && boothFlying == null && !creativeCompositing) {
+                if (manualBoothShutter != null) {
+                    TextButton(
+                        onClick = { creativeJob?.cancel() },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
+                            .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(20.dp))
+                    ) { Text("Hủy", color = Color.White) }
+                }
+                if (creativeBusy && boothFlying == null && !creativeCompositing && manualBoothShutter == null) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) (creativeTemplate?.cells?.size ?: 4) else 2}", color = Color.White)
