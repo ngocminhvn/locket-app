@@ -964,6 +964,9 @@ class LocketApiClient(
      */
     private fun callableSuccess(resp: JsonObject?): Boolean {
         if (resp == null) return false
+        // Firebase error envelope {error: {...}} has no status/success/errors,
+        // so without this guard a 401/403 would read as success.
+        if (resp.has("error") && !resp.get("error").isJsonNull) return false
         resp.get("status")?.takeIf { !it.isJsonNull }?.let {
             return try { it.asInt in 200..299 } catch (e: Exception) { false }
         }
