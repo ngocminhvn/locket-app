@@ -50,6 +50,15 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Restore original Photobooth frames
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/photobooth/frames
+          key: photobooth-original-${{ hashFiles('app/src/main/assets/photobooth/catalog.json') }}
+
+      - name: Prepare and verify original Photobooth frames
+        run: python3 scripts/prepare-photobooth-frames.py
+
       - name: Validate committed FCM configuration
         run: |
           set -euo pipefail

@@ -255,16 +255,15 @@ fun CameraScreen(
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
     val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
     val cameraPaused = cameraCovered || capturedBitmap != null
-    var creativeMode by remember { mutableStateOf(CreativeCaptureMode.NORMAL) }
-    var creativeLayout by remember { mutableStateOf(BoothLayout.GRID) }
     var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
-    val activeBoothTemplate = creativeTemplate.takeIf { creativeMode == CreativeCaptureMode.BOOTH && capturedBitmap == null }
+    val creativeMode = if (creativeTemplate == null) CreativeCaptureMode.NORMAL else CreativeCaptureMode.BOOTH
+    val activeBoothTemplate = creativeTemplate.takeIf { capturedBitmap == null }
     val boothTemplatePreview by produceState<Bitmap?>(null, activeBoothTemplate) {
         value = null
-        val template = activeBoothTemplate?.takeUnless { it.layoutOnly } ?: return@produceState
-        value = withContext(Dispatchers.IO) {
-            BitmapFactory.decodeFile(template.preview.absolutePath)
-        }
+        val template = activeBoothTemplate ?: return@produceState
+        try { value = withContext(Dispatchers.IO) { template.decode(context,8) } }
+        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(e:Exception){android.util.Log.w("LocketCamera","Cannot decode booth preview",e)}
     }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
@@ -994,9 +993,8 @@ fun CameraScreen(
         val mode = creativeMode
         val boothLook = cameraLook
         val initialTimer = creativeTimer
-        val layout = creativeLayout
-        val template = creativeTemplate.takeIf { mode == CreativeCaptureMode.BOOTH }
-        val boothCount = template?.cells?.size ?: 4
+        val template = creativeTemplate
+        val boothCount = template?.cells?.size ?: 0
         val start = SystemClock.elapsedRealtime()
         creativeBusy = true
         creativeJob = scope.launch {
@@ -1050,7 +1048,11 @@ fun CameraScreen(
                     }
                     processingFrame = boothThumbnails.lastOrNull()
                     creativeCompositing = true
-                    composite = withContext(Dispatchers.Default) { composeBooth(frames, layout, template) }
+                    composite = withContext(Dispatchers.Default) {
+                        val frame=checkNotNull(template)
+                        val overlay=frame.decode(context)
+                        try { composeBooth(frames,frame,overlay) } finally { overlay.recycle() }
+                    }
                 }
                 if (mode != CreativeCaptureMode.NORMAL) {
                     val result = checkNotNull(composite)
@@ -1592,7 +1594,7 @@ fun CameraScreen(
                 if (creativeBusy && boothFlying == null && !creativeCompositing && manualBoothShutter == null) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (creativeShot > 0) Text("${creativeShot}/${creativeTemplate?.cells?.size ?: 4}", color = Color.White)
+                        if (creativeShot > 0) Text("${creativeShot}/${creativeTemplate?.cells?.size ?: 0}", color = Color.White)
                         Text(if (creativeCountdown > 0) creativeCountdown.toString() else "Đang chụp…", color = Color.White, fontSize = 32.sp)
                         TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
                     }
@@ -1616,9 +1618,11 @@ fun CameraScreen(
                 }
                 }
                 if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
-                    BoothCaptureGuide(creativeLayout, boothThumbnails, boothFlying,
-                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize(),
-                        template = creativeTemplate, templatePreview = boothTemplatePreview)
+                    creativeTemplate?.let { frame ->
+                        BoothCaptureGuide(frame, boothThumbnails, boothFlying,
+                            progress = { boothFlight.value }, modifier = Modifier.matchParentSize(),
+                            templatePreview = boothTemplatePreview)
+                    }
                 }
             }
 
@@ -1773,12 +1777,11 @@ fun CameraScreen(
 
         // A modal belongs to the screen, not the clipped viewfinder.
         if (creativeMenu && review == null) {
-            CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, cameraLook, creativeTemplate,
+            CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,
                 onLookChange = { cameraLook = it },
                 onDismiss = { creativeMenu = false },
-                onApply = { mode, layout, timer, template ->
-                    creativeMode = mode; creativeLayout = layout; creativeTimer = timer
-                    creativeTemplate = template; creativeMenu = false
+                onApply = { timer, template ->
+                    creativeTimer = timer; creativeTemplate = template; creativeMenu = false
                 })
         }
         if (review != null) {
