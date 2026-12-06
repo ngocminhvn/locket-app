@@ -18,7 +18,7 @@ assert len(rows) == 15 and len({r["id"] for r in rows}) == 15
 frames.mkdir(parents=True, exist_ok=True)
 
 def install(row):
-    assert re.fullmatch(r"f_[a-f0-9]{23}", row["id"])
+    assert re.fullmatch(r"f_[a-f0-9]{24}", row["id"])
     assert re.fullmatch(r"https://locket\.elingo\.app/locket/frame-media/[a-f0-9]{32}\.webp", row["url"])
     dest = frames / (row["id"] + ".webp")
     def verify(data):

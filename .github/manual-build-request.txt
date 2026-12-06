@@ -1,2 +1,2 @@
-Build Dev: original Photobooth frames and live camera tools
-Source: 0cd908a72d503594ecd915b0dbbb54d0764bc7d1
+Build Dev: correct original frame ID validation
+Source: 308f574b4071d2fda001273a2bff35b1e9f5917c

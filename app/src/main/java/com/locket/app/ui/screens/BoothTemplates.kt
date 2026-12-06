@@ -44,7 +44,7 @@ private fun builtinCatalog(context:Context):List<BoothTemplate> {
     return List(data.length()) { index ->
         val row=data.getJSONObject(index)
         val id=row.getString("id")
-        require(id.matches(Regex("f_[a-f0-9]{23}")))
+        require(id.matches(Regex("f_[a-f0-9]{24}")))
         val cells=row.getJSONArray("cells")
         require(cells.length() in 2..4)
         BoothTemplate(id,row.getString("name"),List(cells.length()){ i ->
