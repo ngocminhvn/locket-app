@@ -121,8 +121,6 @@ dependencies {
     // Coil for Compose image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Bundled offline models; detectors are instantiated only in the still-photo editor.
-    implementation("com.google.mlkit:face-detection:16.1.7")
-    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
     // Network & JSON
     implementation("com.squareup.okhttp3:okhttp:5.5.1")

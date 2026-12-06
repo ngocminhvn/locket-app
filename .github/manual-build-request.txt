@@ -1,2 +1,2 @@
-Build Dev: built-in Photobooth catalog (306 native layouts)
-Source: 901cb113
+Build Dev: remove bundled ML Kit and dependent tools
+Source: f0e713e
