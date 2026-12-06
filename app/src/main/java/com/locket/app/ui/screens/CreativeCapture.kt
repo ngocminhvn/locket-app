@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.ui.graphics.Color
 import com.locket.app.ui.theme.LocketYellow
 import androidx.compose.material3.*
@@ -36,7 +36,7 @@ internal enum class PhotoEditorTool(val label: String) {
 @Composable
 internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(42.dp)) {
-        Icon(Icons.Default.Tune, contentDescription = "Công cụ",
+        Icon(Icons.Default.AutoFixHigh, contentDescription = "Công cụ",
             tint = if (!enabled) Color.White.copy(alpha = .4f) else if (active) LocketYellow else Color.White,
             modifier = Modifier.size(25.dp))
     }

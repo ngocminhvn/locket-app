@@ -10,6 +10,15 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -131,26 +140,49 @@ private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?,
         applyStillEffect(result, edit.studio.effect)
         val canvas=Canvas(result)
         drawStillAr(canvas, side, edit.studio.ar, faces.orEmpty())
-        fun drawSticker(target: Canvas) {
-            if(edit.sticker.isBlank()) return
-            val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=side*edit.scale; textAlign=Paint.Align.CENTER }
-            val cx=side*edit.x;val cy=side*edit.y
-            target.save();target.rotate(edit.angle,cx,cy);target.drawText(edit.sticker,cx,cy-(p.ascent()+p.descent())/2,p);target.restore()
-        }
+
         if(edit.studio.behindPerson && edit.sticker.isNotBlank() && mask != null) {
             val layer=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
             try {
-                drawSticker(Canvas(layer))
+                drawPhotoSticker(Canvas(layer), side.toFloat(), edit)
                 maskSticker(layer,mask)
                 canvas.drawBitmap(layer,0f,0f,null)
             } finally { layer.recycle() }
         }
         if(frame!=null) canvas.drawBitmap(frame,null,RectF(0f,0f,side.toFloat(),side.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
-        if(!edit.studio.behindPerson || mask == null) drawSticker(canvas)
+        if(!edit.studio.behindPerson || mask == null) drawPhotoSticker(canvas, side.toFloat(), edit)
         currentCoroutineContext().ensureActive()
         success=true
         return result
     } finally { if(!success) result.recycle() }
+}
+
+private fun stickerPaint(side: Float, edit: PhotoEdit) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    textSize = side * edit.scale
+    textAlign = Paint.Align.CENTER
+}
+
+private fun drawPhotoSticker(canvas: Canvas, side: Float, edit: PhotoEdit) {
+    if (edit.sticker.isBlank()) return
+    val paint = stickerPaint(side, edit)
+    val cx = side * edit.x
+    val cy = side * edit.y
+    canvas.save()
+    canvas.rotate(edit.angle, cx, cy)
+    canvas.drawText(edit.sticker, cx, cy - (paint.ascent() + paint.descent()) / 2f, paint)
+    canvas.restore()
+}
+
+private fun stickerHit(edit: PhotoEdit, side: Float, x: Float, y: Float): Boolean {
+    val paint = stickerPaint(side, edit)
+    val dx = x - edit.x * side
+    val dy = y - edit.y * side
+    val radians = -edit.angle * PI.toFloat() / 180f
+    val rx = dx * cos(radians) - dy * sin(radians)
+    val ry = dx * sin(radians) + dy * cos(radians)
+    val halfWidth = max(side * .05f, paint.measureText(edit.sticker) / 2f + side * .025f)
+    val halfHeight = max(side * .05f, (paint.descent() - paint.ascent()) / 2f + side * .025f)
+    return abs(rx) <= halfWidth && abs(ry) <= halfHeight
 }
 
 @Composable
@@ -225,16 +257,84 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
             } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message} finally {working=false}
         }
     }
-    LaunchedEffect(edit,frame,faces,mask,backgroundImage,visionReady) {
-        if (!visionReady) return@LaunchedEffect
+    // Render expensive filters independently of sticker position. Dragging only
+    // redraws a small overlay, and uses the same normalized coordinates as export.
+    val baseEdit = edit.copy(sticker="", x=.5f, y=.5f, scale=.18f, angle=0f,
+        studio=edit.studio.copy(behindPerson=false))
+    val baseReady = (!baseEdit.studio.needsFaces || !faces.isNullOrEmpty()) &&
+        (!baseEdit.studio.needsMask || mask != null) &&
+        (baseEdit.studio.background != StudioBackground.CUSTOM || backgroundImage != null)
+    LaunchedEffect(baseEdit,faces,mask,backgroundImage,baseReady) {
+        if (!baseReady) return@LaunchedEffect
         delay(100)
         try {
-            preview=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,480,faces,mask,backgroundImage)}
+            preview=withContext(Dispatchers.Default){renderPhoto(source,baseEdit,null,480,faces,mask,backgroundImage)}
         } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message}
+    }
+    // Build the preview occlusion mask once per detected person, not per drag.
+    val occlusion by produceState<Bitmap?>(null, mask, edit.studio.behindPerson) {
+        value = null
+        val person = mask ?: return@produceState
+        if (!edit.studio.behindPerson) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val n = 480
+            val pixels = IntArray(n*n)
+            for (y in 0 until n) {
+                currentCoroutineContext().ensureActive()
+                for (x in 0 until n) {
+                    pixels[y*n+x] = (person.at((x+.5f)/n, (y+.5f)/n)*255f).roundToInt() shl 24
+                }
+            }
+            Bitmap.createBitmap(pixels,n,n,Bitmap.Config.ARGB_8888)
+        }
     }
     AlertDialog(onDismissRequest={if(!working)onDismiss()},title={Text("Chỉnh sửa ảnh")},text={
         Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally) {
-            Image((preview?:source).asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1f))
+            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                val displayed = preview ?: source
+                Image(remember(displayed) { displayed.asImageBitmap() }, null, Modifier.matchParentSize(),
+                    contentScale=ContentScale.Crop)
+                val dragEnabled = !working && tab == PhotoEditorTool.STICKER.ordinal && edit.sticker.isNotBlank()
+                val gesture = if (dragEnabled) Modifier.pointerInput(edit.sticker, dragEnabled) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed=false)
+                        val side = size.width.toFloat()
+                        if (side <= 0f || !stickerHit(edit, side, down.position.x, down.position.y)) return@awaitEachGesture
+                        down.consume()
+                        do {
+                            val event = awaitPointerEvent()
+                            val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val delta = pointer.position - pointer.previousPosition
+                            if (pointer.pressed && delta != androidx.compose.ui.geometry.Offset.Zero) {
+                                edit = edit.copy(
+                                    x=(edit.x+delta.x/side).coerceIn(0f,1f),
+                                    y=(edit.y+delta.y/side).coerceIn(0f,1f))
+                                pointer.consume()
+                            }
+                            if (!pointer.pressed) break
+                        } while (true)
+                    }
+                } else Modifier
+                ComposeCanvas(Modifier.matchParentSize().then(gesture)) {
+                    drawIntoCanvas { target ->
+                        val canvas = target.nativeCanvas
+                        val side = size.width
+                        val bounds = RectF(0f,0f,side,side)
+                        val person = occlusion
+                        if (edit.studio.behindPerson && person != null && edit.sticker.isNotBlank()) {
+                            val save = canvas.saveLayer(bounds,null)
+                            drawPhotoSticker(canvas,side,edit)
+                            val cutout = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+                                xfermode=PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+                            }
+                            canvas.drawBitmap(person,null,bounds,cutout)
+                            canvas.restoreToCount(save)
+                        }
+                        frame?.let { canvas.drawBitmap(it,null,bounds,Paint(Paint.FILTER_BITMAP_FLAG)) }
+                        if (!edit.studio.behindPerson) drawPhotoSticker(canvas,side,edit)
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 PhotoEditorTool.entries.forEachIndexed { index,tool ->
@@ -267,8 +367,8 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                     TextButton(onClick={frame=null},enabled=!working&&frame!=null){Text("Bỏ khung")} }
                 PhotoEditorTool.STICKER.ordinal -> {
                     OutlinedTextField(edit.sticker,{edit=edit.copy(sticker=it.take(20))},label={Text("Emoji hoặc chữ")},singleLine=true,enabled=!working)
-                    Text("Ngang");Slider(edit.x,{edit=edit.copy(x=it)},enabled=!working)
-                    Text("Dọc");Slider(edit.y,{edit=edit.copy(y=it)},enabled=!working)
+                    if (edit.sticker.isNotBlank()) Text("Kéo sticker trực tiếp trên ảnh để di chuyển.",
+                        style=MaterialTheme.typography.bodySmall)
                     Text("Kích thước");Slider(edit.scale,{edit=edit.copy(scale=it)},valueRange=.05f.. .5f,enabled=!working)
                     Text("Xoay");Slider(edit.angle,{edit=edit.copy(angle=it)},valueRange=-180f..180f,enabled=!working)
                     Row(verticalAlignment=Alignment.CenterVertically) {
