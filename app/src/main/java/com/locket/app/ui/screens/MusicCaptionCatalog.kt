@@ -179,6 +179,33 @@ internal object MusicCaptionCatalog {
             }
     }
 
+    private suspend fun deezerSearch(query: String): List<MusicSearchHit> = withContext(Dispatchers.IO) {
+        val url = "https://api.deezer.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("limit", "15")
+            .build()
+        client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+            .execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                val rows = JSONObject(response.body?.string() ?: return@withContext emptyList())
+                    .optJSONArray("data") ?: return@withContext emptyList()
+                (0 until rows.length()).mapNotNull { i ->
+                    val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                    val title = row.optString("title").trim()
+                    val artist = row.optJSONObject("artist")?.optString("name")?.trim().orEmpty()
+                    if (title.isBlank() || artist.isBlank()) return@mapNotNull null
+                    MusicSearchHit(
+                        key = "deezer:" + row.optLong("id"),
+                        title = title,
+                        artist = artist,
+                        artwork = row.optJSONObject("album")?.optString("cover_xl")
+                            ?.takeIf { it.startsWith("https://") },
+                        previewUrl = row.optString("preview").takeIf { it.startsWith("https://") }
+                    )
+                }.distinctBy { it.title.lowercase(Locale.ROOT) to it.artist.lowercase(Locale.ROOT) }
+            }
+    }
+
     suspend fun search(raw: String, onResults: (List<MusicSearchHit>) -> Unit) {
         val query = raw.trim().take(100)
         if (query.length < 2) { onResults(emptyList()); return }
@@ -192,12 +219,16 @@ internal object MusicCaptionCatalog {
         val itunes = try { itunesSearch(query) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { emptyList() }
-        if (itunes.isNotEmpty()) {
+        val deezer = if (itunes.isEmpty()) try { deezerSearch(query) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { emptyList() } else emptyList()
+        val primary = itunes.ifEmpty { deezer }
+        if (primary.isNotEmpty()) {
             synchronized(cacheLock) {
-                queryCache[key] = now() to itunes
+                queryCache[key] = now() to primary
                 while (queryCache.size > 24) queryCache.remove(queryCache.keys.first())
             }
-            onResults(itunes)
+            onResults(primary)
             return
         }
         val phrase = escaped(query)

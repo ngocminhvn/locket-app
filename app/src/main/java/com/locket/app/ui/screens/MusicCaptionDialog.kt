@@ -42,7 +42,8 @@ internal data class CaptionMusic(
     val artist: String,
     val artwork: String?,
     val previewUrl: String? = null,
-    val appleMusicUrl: String? = null
+    val appleMusicUrl: String? = null,
+    val isrc: String? = null
 ) {
     val label get() = "$title $artist".trim()
     fun overlay() = CaptionOverlays.make("music", label, blur = "ultra_thin",
@@ -53,7 +54,7 @@ internal data class CaptionMusic(
             if (spotifyUrl.isNotBlank()) addProperty("spotify_url", spotifyUrl)
             previewUrl?.let { addProperty("preview_url", it) }
             appleMusicUrl?.let { addProperty("apple_music_url", it) }
-            // oEmbed does not supply ISRC. Never invent it.
+            isrc?.let { addProperty("isrc", it) }
         })
 }
 
@@ -113,7 +114,48 @@ internal object SpotifyCaptionSource {
                 )
             }
         }
+        // Deezer (free, no key) is the only source here that carries ISRC.
+        if (result.artwork == null || result.artist.isBlank() ||
+            result.previewUrl == null || result.isrc == null) {
+            runCatching { deezerLookup(result.title, result.artist) }.getOrNull()?.let { hit ->
+                result = result.copy(
+                    artwork = result.artwork ?: hit.artwork,
+                    artist = result.artist.ifBlank { hit.artist },
+                    previewUrl = result.previewUrl ?: hit.previewUrl,
+                    isrc = result.isrc ?: hit.isrc
+                )
+            }
+        }
         result
+    }
+
+    private fun deezerLookup(title: String, artist: String): CaptionMusic? {
+        val term = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        if (term.isBlank()) return null
+        val endpoint = "https://api.deezer.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", term)
+            .addQueryParameter("limit", "5")
+            .build()
+        client.newCall(Request.Builder().url(endpoint).build()).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val results = JSONObject(response.body?.string() ?: return null)
+                .optJSONArray("data") ?: return null
+            val wantedTitle = title.trim().lowercase()
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                if (item.optString("title").trim().lowercase() != wantedTitle) continue
+                return CaptionMusic(
+                    spotifyUrl = "",
+                    title = item.optString("title").trim(),
+                    artist = item.optJSONObject("artist")?.optString("name")?.trim().orEmpty(),
+                    artwork = item.optJSONObject("album")?.optString("cover_xl")
+                        ?.takeIf { it.startsWith("https://") },
+                    previewUrl = item.optString("preview").takeIf { it.startsWith("https://") },
+                    isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() }
+                )
+            }
+            return null
+        }
     }
 
     private fun itunesLookup(title: String, artist: String): CaptionMusic? {

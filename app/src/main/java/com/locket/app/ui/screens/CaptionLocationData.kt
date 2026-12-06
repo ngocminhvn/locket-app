@@ -116,6 +116,12 @@ internal object CaptionLocationData {
         catch (_: Exception) { null }
         if (!local.isNullOrBlank()) return local
 
+        // Photon (OpenStreetMap, free, no key) knows POI names Geocoder misses.
+        val photon = try { photonName(location) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        if (!photon.isNullOrBlank()) return photon
+
         return withContext(Dispatchers.IO) {
             val url = "https://api.bigdatacloud.net/data/reverse-geocode-client".toHttpUrl().newBuilder()
                 .addQueryParameter("latitude", location.latitude.toString())
@@ -125,6 +131,32 @@ internal object CaptionLocationData {
                 check(response.isSuccessful) { "Dịch vụ tra cứu địa danh tạm thời không khả dụng. Hãy thử lại." }
                 val json = JSONObject(response.body?.string() ?: error("Thiếu dữ liệu địa danh"))
                 readAreaName(json) ?: error("Không tìm thấy tên khu vực. Hãy thử lại ở nơi có tín hiệu vị trí tốt hơn.")
+            }
+        }
+    }
+
+    private suspend fun photonName(location: Location): String? = withContext(Dispatchers.IO) {
+        val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
+            .addQueryParameter("lat", location.latitude.toString())
+            .addQueryParameter("lon", location.longitude.toString())
+            .addQueryParameter("lang", "vi").build()
+        client.newCall(Request.Builder().url(url)
+            .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
+            .build()).execute().use { response ->
+            if (!response.isSuccessful) return@withContext null
+            val props = JSONObject(response.body?.string() ?: return@withContext null)
+                .optJSONArray("features")?.optJSONObject(0)?.optJSONObject("properties")
+                ?: return@withContext null
+            val name = props.optString("name").trim()
+            if (name.isNotBlank() && name.any { it.isLetter() }) return@withContext name
+            val street = listOf(props.optString("housenumber"), props.optString("street"))
+                .map { it.trim() }.filter { it.isNotBlank() }.joinToString(" ")
+            val city = listOf(props.optString("district"), props.optString("city"))
+                .map { it.trim() }.firstOrNull { it.isNotBlank() }
+            when {
+                street.isNotBlank() && city != null -> "$street, $city"
+                street.isNotBlank() -> street
+                else -> city
             }
         }
     }
