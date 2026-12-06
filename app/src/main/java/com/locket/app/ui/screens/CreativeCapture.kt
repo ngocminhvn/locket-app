@@ -78,9 +78,7 @@ internal fun CreativeCaptureDialog(timer: Int,
     var adjustment by remember { mutableIntStateOf(0) }
     val dismiss = { onLookChange(initialLook); onDismiss() }
     val context=LocalContext.current
-    val hasBoothFrames=remember(context) {
-        runCatching { context.assets.list("photobooth/frames")?.any { it.endsWith(".webp") } == true }.getOrDefault(false)
-    }
+    val hasBoothFrames=remember(context) { hasBoothCatalog(context) }
     var selectedTemplate by remember { mutableStateOf(template.takeIf { hasBoothFrames }) }
     ModalBottomSheet(onDismissRequest = dismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
