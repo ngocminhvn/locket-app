@@ -47,6 +47,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -253,6 +255,11 @@ fun CameraScreen(
     var creativeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var creativeCountdown by remember { mutableIntStateOf(0) }
     var creativeShot by remember { mutableIntStateOf(0) }
+    // These small, immutable thumbnails are only retained during a booth run.
+    // Full-size captures stay in the capture coroutine and are recycled there.
+    var boothThumbnails by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
+    var boothFlying by remember { mutableStateOf<Bitmap?>(null) }
+    val boothFlight = remember { Animatable(0f) }
     LaunchedEffect(cameraCovered) { if (cameraCovered) creativeJob?.cancel() }
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -912,12 +919,23 @@ fun CameraScreen(
                     countdown(initialTimer)
                     takePhoto()
                 } else if (mode == CreativeCaptureMode.BOOTH) {
+                    boothThumbnails = emptyList()
+                    boothFlying = null
                     repeat(4) { index ->
                         creativeShot = index + 1
                         countdown(if (index == 0) initialTimer.takeIf { it > 0 } ?: 3 else 3)
-                        frames.add(captureFrame())
+                        val shot = captureFrame()
+                        frames.add(shot)
+                        val thumb = withContext(Dispatchers.Default) { creativeSquare(shot, 480, false) }
+                        boothFlight.snapTo(0f)
+                        boothFlying = thumb
+                        boothFlight.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
+                        // Fill the exact captured slot only after the flight ends.
+                        boothThumbnails = boothThumbnails + thumb
+                        boothFlying = null
                     }
                     composite = withContext(Dispatchers.Default) { composeBooth(frames, layout) }
+                    delay(100)
                 } else {
                     creativeShot = 1
                     countdown(initialTimer)
@@ -953,6 +971,8 @@ fun CameraScreen(
             catch (e: Exception) {
                 if (screenActive) com.locket.app.ui.components.reportFailure(e.message ?: "Không thể chụp ảnh")
             } finally {
+                boothFlying = null
+                boothThumbnails = emptyList()
                 frames.forEach { it.recycle() }
                 composite?.recycle()
                 if (mode == CreativeCaptureMode.DUAL_PIP || mode == CreativeCaptureMode.DUAL_SPLIT) frontCamera = initialFront
@@ -1427,7 +1447,7 @@ fun CameraScreen(
                         .size(42.dp)
                         .clip(CircleShape)
                         .clickable(enabled = (hasFlash || (frontCamera && cameraPreferences.selfieFlash && !extensionActive && activity != null)) &&
-                            !holdingShutter && recording == null && !capturingPhoto) {
+                            !creativeBusy && !holdingShutter && recording == null && !capturingPhoto) {
                             flashMode = if (frontCamera && cameraPreferences.selfieFlash) {
                                 if (flashMode == ImageCapture.FLASH_MODE_OFF) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                             } else when (flashMode) {
@@ -1465,7 +1485,11 @@ fun CameraScreen(
                         onClick = { creativeMenu = true }
                     )
                 }
-                if (creativeBusy) {
+                if (hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
+                    BoothCaptureGuide(creativeLayout, boothThumbnails, boothFlying,
+                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize())
+                }
+                if (creativeBusy && boothFlying == null) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) 4 else 2}", color = Color.White)

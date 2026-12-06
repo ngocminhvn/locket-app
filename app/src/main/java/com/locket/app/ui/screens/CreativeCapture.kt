@@ -8,6 +8,11 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -122,25 +127,83 @@ private fun drawCrop(canvas: Canvas, bitmap: Bitmap, target: RectF, radius: Floa
     canvas.restore()
 }
 
+// One normalized geometry for the empty guide, flight destination and final export.
+private data class BoothCell(val shot: Int, val x: Float, val y: Float, val w: Float, val h: Float) {
+    fun rect(left: Float, top: Float, side: Float) =
+        RectF(left+x*side, top+y*side, left+(x+w)*side, top+(y+h)*side)
+}
+
+private fun boothCells(layout: BoothLayout): List<BoothCell> = when (layout) {
+    BoothLayout.GRID -> List(4) { i ->
+        BoothCell(i, .04f+(i%2)*.47f, .04f+(i/2)*.4525f, .45f, .4325f)
+    }
+    BoothLayout.STRIPS -> List(8) { index ->
+        val col=index/4; val shot=index%4
+        BoothCell(shot,.035f+col*.5f,.035f+shot*.22725f,.43f,.21325f)
+    }
+    BoothLayout.HERO -> listOf(BoothCell(0,.04f,.04f,.92f,.571667f)) +
+        List(3) { i -> BoothCell(i+1,.04f+i*.313333f,.631667f,.293333f,.293333f) }
+}
+
 internal fun composeBooth(frames: List<Bitmap>, layout: BoothLayout): Bitmap {
     require(frames.size == 4)
     val side = 1920f
     val out = Bitmap.createBitmap(1920, 1920, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     canvas.drawColor(AColor.WHITE)
-    fun cell(index: Int, x: Float, y: Float, w: Float, h: Float) =
-        drawCrop(canvas, frames[index], RectF(x*side, y*side, (x+w)*side, (y+h)*side), 22f)
-    when (layout) {
-        BoothLayout.GRID -> repeat(4) { i -> cell(i, .04f + (i%2)*.47f, .04f+(i/2)*.4525f, .45f, .4325f) }
-        BoothLayout.STRIPS -> repeat(2) { col -> repeat(4) { i -> cell(i, .035f+col*.5f, .035f+i*.22725f, .43f, .21325f) } }
-        BoothLayout.HERO -> {
-            cell(0, .04f, .04f, .92f, .571667f)
-            repeat(3) { i -> cell(i+1, .04f+i*.313333f, .631667f, .293333f, .293333f) }
-        }
+    boothCells(layout).forEach { cell ->
+        drawCrop(canvas, frames[cell.shot], cell.rect(0f,0f,side), 22f)
     }
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.DKGRAY; textSize = 48f; textAlign = Paint.Align.CENTER }
     canvas.drawText(java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault()).format(java.util.Date()), side/2, side*.977f, paint)
     return out
+}
+
+/** Passive overlay: no touch interception, no new camera stream or per-frame encoding. */
+@Composable
+internal fun BoothCaptureGuide(
+    layout: BoothLayout,
+    frames: List<Bitmap>,
+    flying: Bitmap?,
+    progress: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    val cells = remember(layout) { boothCells(layout) }
+    val cardPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE } }
+    val emptyPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() } }
+    ComposeCanvas(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/4 ảnh" }) {
+        val side = minOf(112.dp.toPx(), size.width*.30f, (size.height-76.dp.toPx()).coerceAtLeast(1f))
+        if (side <= 1f) return@ComposeCanvas
+        val left = 20.dp.toPx()
+        val top = 70.dp.toPx()
+        val radius = side*.012f
+        drawIntoCanvas { target ->
+            val canvas = target.nativeCanvas
+            canvas.drawRoundRect(RectF(left,top,left+side,top+side), side*.06f,side*.06f,cardPaint)
+            cells.forEach { cell ->
+                val rect = cell.rect(left,top,side)
+                val image = frames.getOrNull(cell.shot)
+                if (image != null) drawCrop(canvas,image,rect,radius)
+                else canvas.drawRoundRect(rect,radius,radius,emptyPaint)
+            }
+            // The double-strip layout has two copies of each shot. Both fill
+            // after the single flight reaches its primary slot.
+            if (flying != null) {
+                val t=progress().coerceIn(0f,1f)
+                val destination=cells.firstOrNull { it.shot==frames.size }?.rect(left,top,side)
+                if (destination != null) {
+                    val startSide=minOf(size.width,size.height)*.78f
+                    val from=RectF((size.width-startSide)/2f,(size.height-startSide)/2f,
+                        (size.width+startSide)/2f,(size.height+startSide)/2f)
+                    fun lerp(a:Float,b:Float)=a+(b-a)*t
+                    val moving=RectF(lerp(from.left,destination.left),lerp(from.top,destination.top),
+                        lerp(from.right,destination.right),lerp(from.bottom,destination.bottom))
+                    val r=lerp(24.dp.toPx(),radius)
+                    drawCrop(canvas,flying,moving,r)
+                }
+            }
+        }
+    }
 }
 
 internal fun composeDual(frames: List<Bitmap>, split: Boolean): Bitmap {
