@@ -226,7 +226,7 @@ internal fun BoothCaptureGuide(
     val cells = template.cells
     Spacer(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
         .drawWithCache {
-            val side = minOf(95.dp.toPx(), size.width*.255f, size.height*.34f)
+            val side = minOf(64.dp.toPx(), size.width*.16f, size.height*.22f)
             val left = 20.dp.toPx()
             val top = size.height - side - 20.dp.toPx()
             val card = RectF(left, top, left+side, top+side)
