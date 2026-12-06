@@ -69,6 +69,21 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun BoothFramePickerDialog(template: BoothTemplate?, onSelect: (BoothTemplate?) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoothTemplatePicker(template) { frame ->
+                onSelect(frame)
+                onDismiss()
+            }
+        }
+        Spacer(Modifier.height(12.dp).navigationBarsPadding())
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun CreativeCaptureDialog(timer: Int,
     look: CameraLook, template: BoothTemplate?,
     onLookChange: (CameraLook) -> Unit,
@@ -232,7 +247,7 @@ internal fun composeBooth(frames: List<Bitmap>, template: BoothTemplate, overlay
     } catch(e:Throwable){out.recycle();throw e}
 }
 
-/** Passive overlay: no touch interception, no new camera stream or per-frame encoding. */
+/** Small interactive guide; only its card accepts taps, never the surrounding viewfinder. */
 @Composable
 internal fun BoothCaptureGuide(
     template: BoothTemplate,
@@ -240,22 +255,27 @@ internal fun BoothCaptureGuide(
     filling: Bitmap?,
     progress: () -> Float,
     modifier: Modifier = Modifier,
-    templatePreview: Bitmap? = null
+    templatePreview: Bitmap? = null,
+    onChooseFrame: (() -> Unit)? = null
 ) {
     val cells = template.cells
-    Spacer(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
-        .drawWithCache {
-            val side = minOf(64.dp.toPx(), size.width*.16f, size.height*.22f)
-            val left = 20.dp.toPx()
-            val top = size.height - side - 20.dp.toPx()
+    BoxWithConstraints(modifier) {
+        val sideDp = minOf(64.dp, maxWidth * .16f, maxHeight * .22f)
+        Spacer(Modifier.align(Alignment.BottomStart)
+            .padding(start = 20.dp, bottom = 20.dp)
+            .size(sideDp)
+            .clip(RoundedCornerShape(10.dp))
+            .then(if (onChooseFrame != null) Modifier.clickable(onClickLabel = "Chọn khung Photobooth", onClick = onChooseFrame) else Modifier)
+            .semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
+            .drawWithCache {
+            val side = size.minDimension
+            val left = 0f
+            val top = 0f
             val card = RectF(left, top, left+side, top+side)
             val corner = 10.dp.toPx().coerceAtMost(side / 2f)
             val clip = Path().apply { addRoundRect(card, corner, corner, Path.Direction.CW) }
-            val shadowOffset = 3.dp.toPx()
-            val shadow = RectF(left-shadowOffset, top+shadowOffset, left+side+shadowOffset, top+side+shadowOffset*2)
             val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE }
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() }
-            val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
             val overlayPaint = Paint(Paint.FILTER_BITMAP_FLAG)
             val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
             // Cache slot and crop geometry. During fill, only the new photo's opacity changes.
@@ -278,7 +298,6 @@ internal fun BoothCaptureGuide(
                     val canvas = target.nativeCanvas
                     val t = if (filling != null) progress().coerceIn(0f, 1f) else 1f
                     val fillAlpha = ((1f - (1f-t)*(1f-t))*255).roundToInt()
-                    canvas.drawRoundRect(shadow, side*.07f, side*.07f, shadowPaint)
                     canvas.save()
                     canvas.clipPath(clip)
                     canvas.drawRoundRect(card, corner, corner, cardPaint)
@@ -296,4 +315,5 @@ internal fun BoothCaptureGuide(
                 }
             }
         })
+    }
 }

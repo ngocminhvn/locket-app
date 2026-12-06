@@ -276,6 +276,7 @@ fun CameraScreen(
     }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
+    var boothFrameMenu by remember { mutableStateOf(false) }
     var cameraLook by remember { mutableStateOf(CameraLook()) }
     val previewLook = if (holdingShutter || recording != null || videoSession || capturedBitmap != null)
         CameraLook() else cameraLook
@@ -1430,8 +1431,7 @@ fun CameraScreen(
                     } else Modifier)
                     .zIndex(if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) 1f else 0f)
             ) {
-                // Keep only the camera/review content clipped. The booth guide
-                // is drawn separately so it can overlap the preview edge.
+                // Keep the camera/review content clipped; the booth guide has its own bounds.
                 Box(Modifier.matchParentSize()
                     .clip(RoundedCornerShape(48.dp))
                     .background(Color(0xFF1E1E1E))) {
@@ -1686,7 +1686,11 @@ fun CameraScreen(
                     creativeTemplate?.let { frame ->
                         BoothCaptureGuide(frame, boothThumbnails, boothFilling,
                             progress = { boothFill.value }, modifier = Modifier.matchParentSize(),
-                            templatePreview = boothTemplatePreview)
+                            templatePreview = boothTemplatePreview,
+                            onChooseFrame = if (!creativeBusy && !capturingPhoto && !processingVideo &&
+                                !holdingShutter && recording == null && !videoSession && !cameraCovered) {
+                                { boothFrameMenu = true }
+                            } else null)
                     }
                     if (manualBoothShutter != null ||
                         (creativeBusy && !creativeCompositing && creativeCountdown > 0)) {
@@ -1862,6 +1866,10 @@ fun CameraScreen(
         }
 
         // A modal belongs to the screen, not the clipped viewfinder.
+        if (boothFrameMenu && review == null) {
+            BoothFramePickerDialog(creativeTemplate,
+                onSelect = { creativeTemplate = it }, onDismiss = { boothFrameMenu = false })
+        }
         if (creativeMenu && review == null) {
             CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,
                 onLookChange = { cameraLook = it },

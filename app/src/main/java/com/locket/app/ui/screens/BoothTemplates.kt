@@ -237,6 +237,10 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
     val downloading = remember { mutableStateMapOf<String, Boolean>() }
     val previewSources = remember { mutableStateMapOf<String, Any>() }
     val rowState = rememberLazyListState()
+    // Stable partition: preserve catalog order within each availability group.
+    val orderedTemplates by remember {
+        derivedStateOf { templates.orEmpty().sortedByDescending { ready[it.id] == true } }
+    }
     LaunchedEffect(Unit) {
         try {
             val rows = withContext(Dispatchers.IO) {
@@ -297,7 +301,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
         }
 
         snapshotFlow {
-            templates.orEmpty() to rowState.layoutInfo.visibleItemsInfo.map { it.index - 1 }
+            orderedTemplates to rowState.layoutInfo.visibleItemsInfo.map { it.index - 1 }
         }.collect { (frames, visible) ->
             window = if (visible.isEmpty()) emptyList() else {
                 val first = visible.first()
@@ -330,7 +334,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                 }
             }
         }
-        items(templates.orEmpty(), key = { it.id }) { frame ->
+        items(orderedTemplates, key = { it.id }) { frame ->
             val isReady = ready[frame.id] == true
             val isDownloading = downloading[frame.id] == true
             BoothFrameItem(frame, previewSources[frame.id], isReady, isDownloading, selected?.id == frame.id,
