@@ -104,7 +104,9 @@ object CaptionOverlays {
             boundedText(payload, "comment"), boundedText(payload, "spotify_url"),
             if (kind == "link") LinkCaption.validUrl(boundedText(payload, "url")).orEmpty() else "",
             if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
-            kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition")))
+            kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition"))),
+            boundedText(data, "material_blur"),
+            boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty()
         )
     }
 
@@ -148,7 +150,9 @@ internal data class CaptionOverlay(
     val spotifyUrl: String,
     val linkUrl: String = "",
     val cloudCover: Float? = null,
-    val snow: Boolean = false
+    val snow: Boolean = false,
+    val blur: String = "",
+    val backgroundImage: String = ""
 )
 
 /** Semantic location takes precedence over platform-specific icon names. */

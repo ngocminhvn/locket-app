@@ -196,7 +196,7 @@ internal object FeedWireDecoder {
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
         val decoded = if (bool()) captionOverlay() else null
         // Keep the existing LKT1 wire version: link payload is already in raw JSON.
-        val overlay = if (decoded?.kind == "link" || decoded?.kind == "weather") CaptionOverlays.fromRaw(raw) ?: decoded else decoded
+        val overlay = CaptionOverlays.fromRaw(raw) ?: decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }

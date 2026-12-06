@@ -82,7 +82,7 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
 @Composable
 internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier: Modifier = Modifier) {
     val type = data?.kind
-    val label = data?.text.orEmpty().ifBlank { fallback }
+    val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
     val foreground = data?.let { Color(it.foreground) } ?: Color.White
     val shape = CircleShape
@@ -92,7 +92,12 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val surface = modifier.clip(shape).then(
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
-        else Modifier.background(colors.firstOrNull() ?: Color.Black.copy(alpha = 0.40f))
+        else Modifier.background(colors.firstOrNull() ?: when (data?.blur) {
+            // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
+            "regular" -> Color(0xCC333333)
+            "ultra_thin" -> Color(0x66333333)
+            else -> Color.Black.copy(alpha = 0.40f)
+        })
     )
     if (review && rating > 0f) {
         Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -109,7 +114,22 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         }
         return
     }
-    Row(surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+    val backgroundImage = data?.backgroundImage.orEmpty()
+    if (backgroundImage.isNotBlank()) {
+        Box(modifier.clip(shape)) {
+            SkeletonAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            PillContent(data, type, label, foreground, Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+        }
+        return
+    }
+    PillContent(data, type, label, foreground,
+        surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+}
+
+@Composable
+private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val name = data?.iconData.orEmpty()
         val iconColor = data?.let { Color(it.iconColor) } ?: foreground

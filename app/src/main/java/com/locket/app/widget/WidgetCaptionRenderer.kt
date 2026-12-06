@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 7
+    const val RENDER_VERSION = 8
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -105,6 +105,9 @@ internal object WidgetCaptionRenderer {
             color = when {
                 review -> 0xB3000000.toInt()
                 multiline -> 0x59000000.toInt()
+                // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
+                data?.blur == "regular" -> 0xCC333333.toInt()
+                data?.blur == "ultra_thin" -> 0x66333333.toInt()
                 else -> 0x40000000.toInt()
             }
             if (colors.size >= 2) {
