@@ -111,9 +111,9 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
             when (page) {
                 "icon" -> {
                     AppearanceTitle("Choose app icon", "Chọn một biểu tượng ứng dụng tùy chỉnh cho Màn hình chính của bạn")
-                    LazyVerticalGrid(columns = GridCells.Fixed(4), modifier = Modifier.weight(1f),
+                    LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(AppearancePrefs.displayOrder.size) { pos ->
                             val i = AppearancePrefs.displayOrder[pos]
                             Column(Modifier.clickable {
