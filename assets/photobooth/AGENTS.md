@@ -48,7 +48,7 @@ Catalog là một mảng JSON. Mỗi phần tử có 6 trường. Ví dụ thự
 - Ô ảnh phải khớp chính xác vùng mở alpha. Kiểm tra ảnh ghép thử cho từng ô; tránh khe hở, che mất trang trí hoặc lộ ảnh ngoài vùng mở.
 - `bytes`: kích thước file WebP chính thực tế, tính theo byte.
 - `sha256`: SHA-256 của đúng bytes khung chính, 64 ký tự hex thường. Tính lại sau lần encode cuối; không dùng hash preview.
-- `remote`: bắt buộc true đối với mẫu mới. Không thêm bản full vào assets/photobooth/frames.
+- `remote`: bắt buộc true đối với mẫu mới. Không thêm bản full vào `app/src/main/assets/photobooth/frames/` (assets Android); chỉ đặt ở `assets/photobooth/frames/` tại gốc repo.
 - Không sao chép ID, số byte hay hash của ví dụ vào mẫu mới.
 
 ## 4. Thêm khung bằng ZIP (khuyến nghị)
