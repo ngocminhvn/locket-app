@@ -28,14 +28,14 @@ internal fun DevelopingMediaOverlay(
     active: Boolean,
     bitmap: Bitmap?,
     modifier: Modifier = Modifier,
-    label: String = "Đang xử lý ảnh…",
+    label: String? = null,
     blurFrame: Boolean = true
 ) {
     // Short operations need no loading badge. Never delay the completed result.
     var showBadge by remember { mutableStateOf(false) }
-    LaunchedEffect(active) {
+    LaunchedEffect(active, label) {
         showBadge = false
-        if (active) {
+        if (active && label != null) {
             delay(120)
             showBadge = true
         }
@@ -49,7 +49,7 @@ internal fun DevelopingMediaOverlay(
                     Modifier.matchParentSize().blur(16.dp), contentScale = ContentScale.Crop)
             }
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = if (blurFrame) .22f else .16f)))
-            if (showBadge) {
+            if (showBadge && label != null) {
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
                     .background(Color.Black.copy(alpha = .52f), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 7.dp),

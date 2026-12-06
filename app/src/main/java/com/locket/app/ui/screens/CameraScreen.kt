@@ -1521,7 +1521,7 @@ fun CameraScreen(
                     active = creativeCompositing || processingVideo,
                     bitmap = processingFrame,
                     modifier = Modifier.matchParentSize(),
-                    label = if (processingVideo) "Đang xử lý…" else "Đang ghép ảnh…"
+                    label = if (processingVideo) "Đang xử lý…" else null
                 )
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
                 // The recorder owns the duration and size limits; this is visual feedback only.
