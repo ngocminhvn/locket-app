@@ -111,16 +111,17 @@ internal object CaptionLocationData {
 
     /** Resolve only the current device location, on the device, after an explicit Location action. */
     suspend fun placeName(context: Context, location: Location): String {
-        val local = try { platformArea(context, location) }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { null }
-        if (!local.isNullOrBlank()) return local
-
-        // Photon (OpenStreetMap, free, no key) knows POI names Geocoder misses.
+        // Photon (OpenStreetMap, free, no key) has the best POI names, so it
+        // goes first; on-device Geocoder is the offline fallback.
         val photon = try { photonName(location) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { null }
         if (!photon.isNullOrBlank()) return photon
+
+        val local = try { platformArea(context, location) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { null }
+        if (!local.isNullOrBlank()) return local
 
         return withContext(Dispatchers.IO) {
             val url = "https://api.bigdatacloud.net/data/reverse-geocode-client".toHttpUrl().newBuilder()
