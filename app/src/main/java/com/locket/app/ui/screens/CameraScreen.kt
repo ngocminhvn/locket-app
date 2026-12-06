@@ -1750,9 +1750,13 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .clickable(enabled = chromeReady &&
-                            (!creativeBusy || (creativeMode == CreativeCaptureMode.BOOTH &&
-                                (manualBoothShutter != null || creativeCountdown > 0) && videoStreamReady)) &&
+                            (!creativeBusy || creativeMode == CreativeCaptureMode.BOOTH) &&
                             !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                            // Booth capture reads and snapshots the bitmap and lens on the main
+                            // thread before background processing. Switching during processing
+                            // or flight is safe; the next shot waits for the new preview.
+                            // Ignore repeated flips only while CameraX is rebinding.
+                            if (creativeMode == CreativeCaptureMode.BOOTH && !videoStreamReady) return@clickable
                             returnFrame = null
                             resumeZoom = null
                             videoStreamReady = false
