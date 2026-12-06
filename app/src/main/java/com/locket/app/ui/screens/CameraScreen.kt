@@ -65,6 +65,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -1280,9 +1281,13 @@ fun CameraScreen(
                             -overlap.coerceAtMost(frameTop.coerceAtLeast(0)).toFloat()
                         }
                     } else Modifier)
-                    .clip(RoundedCornerShape(48.dp))
-                    .background(Color(0xFF1E1E1E))
+                    .zIndex(if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) 1f else 0f)
             ) {
+                // Keep only the camera/review content clipped. The booth guide
+                // is drawn separately so it can overlap the preview edge.
+                Box(Modifier.matchParentSize()
+                    .clip(RoundedCornerShape(48.dp))
+                    .background(Color(0xFF1E1E1E))) {
                 if (hasCameraPermission) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -1485,10 +1490,6 @@ fun CameraScreen(
                         onClick = { creativeMenu = true }
                     )
                 }
-                if (hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
-                    BoothCaptureGuide(creativeLayout, boothThumbnails, boothFlying,
-                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize())
-                }
                 if (creativeBusy && boothFlying == null) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1515,6 +1516,11 @@ fun CameraScreen(
                         }
                     ))
                 }
+                }
+                }
+                if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
+                    BoothCaptureGuide(creativeLayout, boothThumbnails, boothFlying,
+                        progress = { boothFlight.value }, modifier = Modifier.matchParentSize())
                 }
             }
 

@@ -171,14 +171,20 @@ internal fun BoothCaptureGuide(
     val cells = remember(layout) { boothCells(layout) }
     val cardPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE } }
     val emptyPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() } }
+    val shadowPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 } }
     ComposeCanvas(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/4 ảnh" }) {
-        val side = minOf(112.dp.toPx(), size.width*.30f, (size.height-76.dp.toPx()).coerceAtLeast(1f))
+        val side = minOf(112.dp.toPx(), size.width*.30f, size.height*.40f)
         if (side <= 1f) return@ComposeCanvas
-        val left = 20.dp.toPx()
-        val top = 70.dp.toPx()
+        val left = size.width - side - 12.dp.toPx()
+        // The guide is a sibling of the clipped viewfinder. Its lower edge
+        // deliberately overlaps the space below the camera by 16 dp.
+        val top = size.height - side + 16.dp.toPx()
         val radius = side*.012f
         drawIntoCanvas { target ->
             val canvas = target.nativeCanvas
+            val shadowOffset = 3.dp.toPx()
+            canvas.drawRoundRect(RectF(left-shadowOffset,top+shadowOffset,left+side+shadowOffset,top+side+shadowOffset*2),
+                side*.07f,side*.07f,shadowPaint)
             canvas.drawRoundRect(RectF(left,top,left+side,top+side), side*.06f,side*.06f,cardPaint)
             cells.forEach { cell ->
                 val rect = cell.rect(left,top,side)
