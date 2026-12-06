@@ -77,7 +77,6 @@ import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.model.Friend
-import com.locket.app.model.LinkCaption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -142,7 +141,6 @@ internal fun rememberMomentReviewSlots(
     var selfOnly by remember(bitmap, selfUid, streakRecovery) { mutableStateOf(streakRecovery) }
     var selectedGroupId by remember(bitmap, selfUid) { mutableStateOf<String?>(null) }
     var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
-    var text by remember(bitmap) { mutableStateOf("") }
     var location by remember(bitmap) { mutableStateOf("") }
     var weather by remember(bitmap) { mutableStateOf(CaptionLocationData.recentWeather()?.label.orEmpty()) }
     var fetchingCaption by remember(bitmap) { mutableStateOf<CaptionKind?>(null) }
@@ -153,36 +151,17 @@ internal fun rememberMomentReviewSlots(
     var zodiacOpen by remember(bitmap) { mutableStateOf(false) }
     var music by remember(bitmap) { mutableStateOf<CaptionMusic?>(null) }
     var musicPicker by remember(bitmap) { mutableStateOf(false) }
-    var link by remember(bitmap) { mutableStateOf<LinkCaption?>(null) }
-    var linkPicker by remember(bitmap) { mutableStateOf(false) }
     var locationPicker by remember(bitmap) { mutableStateOf(false) }
     var locationPickerFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var locationFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var weatherData by remember(bitmap) { mutableStateOf<CaptionWeather?>(CaptionLocationData.recentWeather()) }
     var sheet by remember { mutableStateOf(false) }
     var libraryOpen by remember { mutableStateOf(false) }
-    var customOpen by remember { mutableStateOf(false) }
     var pickedPreset by remember(bitmap, selfUid) { mutableStateOf<DecorativePreset?>(null) }
-    var pickedCustom by remember(bitmap, selfUid) { mutableStateOf<CustomCaption?>(null) }
-    var editingText by remember(bitmap) { mutableStateOf(false) }
-    var keyboardWasVisible by remember(bitmap) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    fun finishTextEditing() {
-        editingText = false
-        keyboardWasVisible = false
-        focusManager.clearFocus()
-        keyboard?.hide()
-    }
-
-    LaunchedEffect(editingText, imeVisible) {
-        if (editingText) {
-            if (imeVisible) keyboardWasVisible = true
-            else if (keyboardWasVisible) finishTextEditing()
-        }
-    }
     var saving by remember { mutableStateOf(false) }
     var infoOpen by remember(bitmap) { mutableStateOf(false) }
     var zoom by remember(bitmap) { mutableFloatStateOf(1f) }
@@ -223,10 +202,10 @@ internal fun rememberMomentReviewSlots(
     val captureDate = remember(bitmap) { Date() }
     val time = remember(captureDate) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(captureDate) }
     val hour = remember(captureDate) { java.util.Calendar.getInstance().apply { this.time = captureDate }.let { it.get(java.util.Calendar.HOUR_OF_DAY) + it.get(java.util.Calendar.MINUTE) / 60f } }
-    val hasSelection = pickedPreset != null || pickedCustom != null
+    val hasSelection = pickedPreset != null
     val general = remember(streak, hour) {
         buildList {
-            addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC, CaptionKind.LINK))
+            addAll(listOf(CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
             if (streak > 0) add(CaptionKind.STREAK)
             add(CaptionKind.PARTY)
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
@@ -241,21 +220,19 @@ internal fun rememberMomentReviewSlots(
     val kind = pages[pager.currentPage.coerceIn(pages.indices)]
 
     fun value(k: CaptionKind): String = when (k) {
-        CaptionKind.TEXT -> text.trim()
         CaptionKind.REVIEW -> if (rating == 0f) "" else "★${formatReviewRating(rating)}" +
             reviewComment.trim().takeIf { it.isNotEmpty() }?.let { " - $it" }.orEmpty()
         CaptionKind.LOCATION -> location.trim().let { if (it.isBlank()) "" else "📍 $it" }
         CaptionKind.WEATHER -> weather.trim()
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
-        CaptionKind.LINK -> link?.title.orEmpty()
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
         CaptionKind.PARTY -> "🪩 Party Time!"
         CaptionKind.OOTD -> "🕶 OOTD"
         CaptionKind.MISS -> "🥰 Miss you"
         CaptionKind.MORNING -> "☀️ Good morning"
         CaptionKind.NIGHT -> "🌙 Goodnight"
-        CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label ?: pickedCustom?.text.orEmpty()
+        CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label.orEmpty()
     }
 
     fun overlay(k: CaptionKind): com.google.gson.JsonObject? {
@@ -266,7 +243,6 @@ internal fun rememberMomentReviewSlots(
                 textColor = color, blur = null, icon = com.locket.app.model.CaptionOverlays.icon("emoji", emoji))
         val o = com.locket.app.model.CaptionOverlays
         return when (k) {
-            CaptionKind.TEXT -> o.make("standard", text.trim(), blur = "ultra_thin", maxLines = 4)
             CaptionKind.REVIEW -> o.make("review", label,
                 maxLines = if (reviewComment.isBlank()) 1 else 2,
                 payload = com.google.gson.JsonObject().apply {
@@ -281,7 +257,6 @@ internal fun rememberMomentReviewSlots(
             }
             CaptionKind.WEATHER -> weatherData?.overlay()
             CaptionKind.MUSIC -> music?.overlay()
-            CaptionKind.LINK -> link?.overlay()
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
             CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFE38B", "#FFB900"),
@@ -291,12 +266,11 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
             CaptionKind.MORNING -> preset("caption:good_morning", "Good morning", "☀️", listOf("#EF7402", "#EABF0F"), "#FFFFFFE5")
             CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
-            CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay() ?: pickedCustom?.overlay()
+            CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay()
         }
     }
 
     fun showSelectedCaption() {
-        finishTextEditing()
         scope.launch {
             val selectionPage = general.size
             snapshotFlow { pager.pageCount }.first { it > selectionPage }
@@ -373,19 +347,10 @@ internal fun rememberMomentReviewSlots(
 
     fun choose(k: CaptionKind) {
         sheet = false
-        if (k == CaptionKind.TEXT) {
-            scope.launch {
-                pager.scrollToPage(general.indexOf(k))
-                editingText = true
-            }
-            return
-        }
         if (k in general) scope.launch { pager.scrollToPage(general.indexOf(k)) }
         when (k) {
-            CaptionKind.TEXT -> Unit
             CaptionKind.LOCATION, CaptionKind.WEATHER -> requestCaption(k)
             CaptionKind.MUSIC -> musicPicker = true
-            CaptionKind.LINK -> linkPicker = true
             else -> Unit
         }
     }
@@ -424,9 +389,7 @@ internal fun rememberMomentReviewSlots(
             zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
             musicPicker -> musicPicker = false
-            linkPicker -> linkPicker = false
             infoOpen -> infoOpen = false
-            editingText -> finishTextEditing()
             sheet -> sheet = false
             !isPosting && !saving -> onCancel()
         }
@@ -434,7 +397,7 @@ internal fun rememberMomentReviewSlots(
 
     // Review owns content and interactions; CameraScreen owns geometry.
     val slots = MomentReviewSlots(
-        editingCaption = editingText,
+        editingCaption = false,
         header = {
             Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
                 Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
@@ -450,7 +413,7 @@ internal fun rememberMomentReviewSlots(
         }
         },
         frame = {
-            val gestureModifier = if (videoFile != null || editingText) Modifier else Modifier.pointerInput(bitmap) {
+            val gestureModifier = if (videoFile != null) Modifier else Modifier.pointerInput(bitmap) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     var drag = Offset.Zero
@@ -507,21 +470,16 @@ internal fun rememberMomentReviewSlots(
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = !editingText && !isPosting && !transforming && zoom <= 1f
+                    userScrollEnabled = !isPosting && !transforming && zoom <= 1f
                 ) { page ->
                     val item = pages[page]
-                    Box(Modifier.fillMaxSize().then(
-                        if (editingText && item == CaptionKind.TEXT) Modifier.clickable(
-                            interactionSource = null, indication = null, onClick = { finishTextEditing() }
-                        ) else Modifier
-                    ), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
                         val label = if (fetchingCaption == item) "Đang cập nhật…" else value(item).ifBlank {
                             when (item) {
                                 CaptionKind.LOCATION -> "Lấy vị trí"
                                 CaptionKind.WEATHER -> "Lấy thời tiết"
                                 CaptionKind.REVIEW -> "Chọn đánh giá"
                                 CaptionKind.MUSIC -> "Chọn bài hát"
-                                CaptionKind.LINK -> "Thêm liên kết"
                                 else -> "Thêm một tin nhắn"
                             }
                         }
@@ -539,18 +497,12 @@ internal fun rememberMomentReviewSlots(
                                     }
                                 }
                             }
-                        } else if (item == CaptionKind.TEXT && editingText) {
-                            InlineCaptionEditor(
-                                text = text,
-                                onTextChange = { text = it.take(200) },
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                            )
                         } else {
                             val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
                             val tap = {
                                 when (item) {
-                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC, CaptionKind.LINK -> choose(item)
-                                    CaptionKind.LIBRARY_SELECTION -> if (pickedCustom != null) customOpen = true else libraryOpen = true
+                                    CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
+                                    CaptionKind.LIBRARY_SELECTION -> libraryOpen = true
                                     else -> sheet = true
                                 }
                             }
@@ -559,7 +511,7 @@ internal fun rememberMomentReviewSlots(
                         }
                     }
                 }
-                if (onEditPhoto != null && !editingText) {
+                if (onEditPhoto != null) {
                     CreativeToolsButton(active = false, enabled = !isPosting && !saving,
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
                         onClick = onEditPhoto)
@@ -576,13 +528,13 @@ internal fun rememberMomentReviewSlots(
                         TextButton(onClick = onRetryPreview, enabled = !isPosting) { Text("Thử lại") }
                     }
                 }
-                if (!editingText && videoFile == null && zoom > 1f) {
+                if (videoFile == null && zoom > 1f) {
                     Text(String.format(Locale.US, "%.1f×", zoom), color = Color.White, fontSize = 12.sp,
                         modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clip(CircleShape)
                             .background(Color(0x99000000)).clickable { zoom = 1f; offset = Offset.Zero }
                             .padding(horizontal = 10.dp, vertical = 6.dp))
                 }
-                if (!editingText && videoFile == null && showPhotoInfo) {
+                if (videoFile == null && showPhotoInfo) {
                     IconButton(onClick = { infoOpen = true }, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)) {
                         Icon(Icons.Default.ErrorOutline, "Thông tin ảnh", tint = Color.White,
                             modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0x99000000)))
@@ -622,7 +574,7 @@ internal fun rememberMomentReviewSlots(
                             sendAll -> emptyList()
                             else -> selected.toList()
                         }
-                        onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
+                        onSend("", recipients,
                             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
                     },
                     contentAlignment = Alignment.Center) {
@@ -711,7 +663,6 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Aa Văn bản") { choose(CaptionKind.TEXT) }
                         CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
                         CaptionChip("Location", icon = Icons.Default.LocationOn) { choose(CaptionKind.LOCATION) }
                         CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
@@ -726,8 +677,6 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
-                        CaptionChip("Link", icon = Icons.Default.Link) { choose(CaptionKind.LINK) }
-                        CaptionChip("Tùy chỉnh") { sheet = false; customOpen = true }
                         CaptionChip("Kho mẫu") { sheet = false; libraryOpen = true }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -814,7 +763,6 @@ internal fun rememberMomentReviewSlots(
                         CaptionChip("$emoji $name") {
                             pickedPreset = DecorativePreset("caption:zodiac_$id", name, emoji,
                                 listOf(start, end), foreground)
-                            pickedCustom = null
                             zodiacOpen = false
                             showSelectedCaption()
                         }
@@ -827,85 +775,13 @@ internal fun rememberMomentReviewSlots(
 
     if (libraryOpen) CaptionLibrary(selfUid, onDismiss = { libraryOpen = false }) {
         pickedPreset = it
-        pickedCustom = null
         libraryOpen = false
-        showSelectedCaption()
-    }
-    if (customOpen) CustomCaptionSheet(selfUid, pickedCustom, onDismiss = { customOpen = false }) {
-        pickedCustom = it
-        pickedPreset = null
-        customOpen = false
         showSelectedCaption()
     }
 
     if (musicPicker) MusicCaptionDialog(initial = music, onDismiss = { musicPicker = false }, onSelect = { music = it; musicPicker = false })
 
-    if (linkPicker) {
-        var title by remember { mutableStateOf(link?.title.orEmpty()) }
-        var url by remember { mutableStateOf(link?.url.orEmpty()) }
-        val valid = LinkCaption.create(title, url)
-        val invalidUrl = url.isNotBlank() && LinkCaption.validUrl(url.trim()) == null
-        CaptionPickerSheet(onDismiss = { linkPicker = false }, compact = true) {
-            Column(
-                Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Thêm liên kết", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally))
-                val fieldColors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF363636),
-                    unfocusedContainerColor = Color(0xFF363636),
-                    errorContainerColor = Color(0xFF363636),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    errorTextColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.50f),
-                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.50f),
-                    cursorColor = LocketYellow,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = Color.Transparent
-                )
-                TextField(
-                    value = title, onValueChange = { title = it.take(200) },
-                    placeholder = { Text("Tên liên kết") },
-                    leadingIcon = { Icon(Icons.Default.Edit, null, tint = Color.White.copy(alpha = 0.65f)) },
-                    shape = RoundedCornerShape(28.dp), colors = fieldColors,
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                TextField(
-                    value = url, onValueChange = { url = it.take(4096) },
-                    placeholder = { Text("https://…") },
-                    leadingIcon = { Icon(Icons.Default.Link, null, tint = Color.White.copy(alpha = 0.65f)) },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                        autoCorrectEnabled = false
-                    ),
-                    shape = RoundedCornerShape(28.dp), colors = fieldColors,
-                    isError = invalidUrl, singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                if (invalidUrl) Text("Liên kết không hợp lệ", color = Color(0xFFFF8080),
-                    fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(onClick = { linkPicker = false }, modifier = Modifier.weight(1f)) {
-                        Text("Hủy", color = Color.White)
-                    }
-                    Button(
-                        onClick = { link = valid; linkPicker = false },
-                        enabled = valid != null, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LocketYellow, contentColor = Color(0xFF191919),
-                            disabledContainerColor = Color.White.copy(alpha = 0.10f),
-                            disabledContentColor = Color.White.copy(alpha = 0.35f)
-                        ),
-                        shape = CircleShape
-                    ) { Text("Xong", fontWeight = FontWeight.Bold) }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-    }
+
 
     if (locationPicker) {
         locationPickerFix?.let { fix ->
@@ -922,36 +798,6 @@ internal fun rememberMomentReviewSlots(
     }
 
     return slots
-}
-
-@Composable
-private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    val requester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    val style = profileTextStyle(18.sp, 22.sp, FontWeight.Bold).copy(color = Color.White, textAlign = TextAlign.Center)
-    BasicTextField(
-        value = text,
-        onValueChange = onTextChange,
-        modifier = modifier.clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.40f))
-            .heightIn(min = CaptionPillHeight)
-            .padding(horizontal = 12.dp, vertical = 5.dp)
-            .focusRequester(requester),
-        textStyle = style,
-        cursorBrush = SolidColor(Color.White),
-        maxLines = 4,
-        decorationBox = { inner ->
-            Box(Modifier.heightIn(min = CaptionPillHeight - 10.dp), contentAlignment = Alignment.Center) {
-                if (text.isEmpty()) Text("Thêm một tin nhắn",
-                    style = style.copy(color = Color.White.copy(alpha = 0.55f)))
-                inner()
-            }
-        }
-    )
-    LaunchedEffect(Unit) {
-        requester.requestFocus()
-        keyboard?.show()
-    }
 }
 
 private fun formatReviewRating(rating: Float): String =
