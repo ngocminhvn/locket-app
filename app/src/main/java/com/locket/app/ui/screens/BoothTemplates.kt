@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -260,34 +260,58 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { /* Keep last valid catalog, including offline fallback. */ }
     }
-    // Prefetch visible frames first, then two ahead and one behind. Only this
-    // picker owns the requests; leaving it cancels work. Keep at most two in flight.
+    // Only the open picker owns preview requests. Reprioritize queued work on
+    // scroll instead of restarting active requests; cap concurrent work at three.
     LaunchedEffect(rowState) {
-        val attempted = mutableSetOf<String>()
-        snapshotFlow {
-            val frames = templates.orEmpty()
-            val visible = rowState.layoutInfo.visibleItemsInfo.map { it.index - 1 }
-            if (visible.isEmpty()) emptyList()
-            else {
-                val first = visible.first()
-                val last = visible.last()
-                (visible + listOf(last + 1, last + 2, first - 1))
-                    .distinct().mapNotNull { frames.getOrNull(it) }
-            }
-        }.collectLatest { window ->
-            val pending = window.filter { it.id !in attempted }
-            for (batch in pending.chunked(2)) {
-                coroutineScope {
-                    batch.forEach { frame ->
-                        launch {
-                            val source = previewSource(context, frame)
-                            ensureActive()
-                            if (source != null) previewSources[frame.id] = source
-                            attempted.add(frame.id)
+        val inFlight = mutableSetOf<String>()
+        val failed = mutableSetOf<String>()
+        var window = emptyList<BoothTemplate>()
+        var lastFirst: Int? = null
+        var forward = true
+
+        fun pump() {
+            while (isActive && inFlight.size < 3) {
+                val frame = window.firstOrNull {
+                    it.id !in inFlight && it.id !in failed && previewSources[it.id] == null
+                } ?: break
+                inFlight.add(frame.id)
+                launch {
+                    try {
+                        val source = previewSource(context, frame)
+                        ensureActive()
+                        if (source != null) {
+                            previewSources[frame.id] = source
+                        } else if (window.any { it.id == frame.id }) {
+                            failed.add(frame.id)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (window.any { it.id == frame.id }) failed.add(frame.id)
+                    } finally {
+                        inFlight.remove(frame.id)
+                        if (isActive) pump()
                     }
                 }
             }
+        }
+
+        snapshotFlow {
+            templates.orEmpty() to rowState.layoutInfo.visibleItemsInfo.map { it.index - 1 }
+        }.collect { (frames, visible) ->
+            window = if (visible.isEmpty()) emptyList() else {
+                val first = visible.first()
+                val last = visible.last()
+                lastFirst?.let { previous -> if (first != previous) forward = first > previous }
+                lastFirst = first
+                val ahead = if (forward) (1..6).map { last + it } else (1..6).map { first - it }
+                val behind = if (forward) (1..2).map { first - it } else (1..2).map { last + it }
+                (visible + ahead + behind).distinct().mapNotNull { frames.getOrNull(it) }
+            }
+            // Drop stale queued work. A failed preview can retry when revisited,
+            // but never loop while it remains in the current prefetch window.
+            failed.retainAll(window.map { it.id }.toSet())
+            pump()
         }
     }
     Text("Photobooth", style = MaterialTheme.typography.titleMedium,
