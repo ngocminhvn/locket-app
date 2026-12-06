@@ -53,6 +53,10 @@ import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.R
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.widget.LocketWidgetUpdater
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal object AppearancePrefs {
     val icons = intArrayOf(R.mipmap.ic_launcher, R.drawable.custom_icon_1, R.drawable.custom_icon_2, R.drawable.custom_icon_3, R.drawable.custom_icon_4, R.drawable.custom_icon_5, R.drawable.custom_icon_6, R.drawable.custom_icon_7, R.drawable.custom_icon_8, R.drawable.custom_icon_9, R.drawable.custom_icon_10, R.drawable.custom_icon_11, R.drawable.custom_icon_12, R.drawable.custom_icon_13, R.drawable.custom_icon_14, R.drawable.custom_icon_15, R.drawable.custom_icon_16, R.drawable.custom_icon_17, R.drawable.custom_icon_18, R.drawable.custom_icon_19, R.drawable.custom_icon_20, R.drawable.custom_icon_21, R.drawable.custom_icon_22, R.drawable.custom_icon_23, R.drawable.custom_icon_24, R.drawable.custom_icon_25, R.drawable.custom_icon_26, R.drawable.custom_icon_27, R.drawable.custom_icon_28, R.drawable.custom_icon_29, R.drawable.custom_icon_30, R.drawable.custom_icon_31, R.drawable.custom_icon_32, R.drawable.custom_icon_33, R.drawable.custom_icon_34, R.drawable.custom_icon_35, R.drawable.custom_icon_36, R.drawable.custom_icon_37, R.drawable.custom_icon_38, R.drawable.custom_icon_39, R.drawable.custom_icon_40, R.drawable.custom_icon_41, R.drawable.custom_icon_42, R.drawable.custom_icon_43, R.drawable.custom_icon_44, R.drawable.custom_icon_45, R.drawable.custom_icon_46, R.drawable.custom_icon_47, R.drawable.custom_icon_48, R.drawable.custom_icon_49, R.drawable.custom_icon_50, R.drawable.custom_icon_51, R.drawable.custom_icon_52, R.drawable.custom_icon_53, R.drawable.custom_icon_54, R.drawable.custom_icon_55, R.drawable.custom_icon_56, R.drawable.custom_icon_57, R.drawable.custom_icon_58, R.drawable.custom_icon_59, R.drawable.custom_icon_60, R.drawable.custom_icon_61, R.drawable.custom_icon_62, R.drawable.custom_icon_63, R.drawable.custom_icon_64, R.drawable.custom_icon_65, R.drawable.custom_icon_66, R.drawable.custom_icon_67, R.drawable.custom_icon_68, R.drawable.custom_icon_69, R.drawable.custom_icon_70, R.drawable.custom_icon_71, R.drawable.custom_icon_72, R.drawable.custom_icon_73, R.drawable.custom_icon_74, R.drawable.custom_icon_75, R.drawable.custom_icon_76, R.drawable.custom_icon_77)
@@ -94,20 +98,25 @@ internal object AppearancePrefs {
             else name.removePrefix(launcherPrefix).toIntOrNull()?.takeIf { it in icons.indices }
         }.toSet()
 
-    // Reconcile the cached choice when opening the icon picker, not on every notification.
+    // Called only from foreground entry points, off the UI thread.
+    // Recover a missing launcher target or clean up duplicate enabled aliases.
+    @Synchronized
     fun launcherIcon(c: Context): Int {
         val saved = icon(c)
         val enabled = enabledLauncherIcons(c)
         val actual = if (saved in enabled) saved else enabled.minOrNull() ?: saved
-        if (actual != saved) prefs(c).edit().putInt("icon", actual).apply()
+        applyIcon(c, actual, enabled)
         return actual
     }
 
     @Synchronized
     fun setIcon(c: Context, index: Int) {
         require(index in icons.indices)
+        applyIcon(c, index, enabledLauncherIcons(c))
+    }
+
+    private fun applyIcon(c: Context, index: Int, enabled: Set<Int>) {
         val pm = c.packageManager
-        val enabled = enabledLauncherIcons(c)
         val enableTarget = index !in enabled
         val disableOthers = enabled.filter { it != index }
         val flags = PackageManager.DONT_KILL_APP
@@ -149,11 +158,24 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
         FreeFeaturesScreen(onDismiss)
         return
     }
-    val moments by viewModel.moments.collectAsState()
-    val photo = moments.firstOrNull()
-    var icon by remember(context, page) {
-        mutableIntStateOf(if (page == "icon") runCatching { AppearancePrefs.launcherIcon(context) }
-            .getOrElse { AppearancePrefs.icon(context) } else AppearancePrefs.icon(context))
+    val appContext = context.applicationContext
+    val iconScope = rememberCoroutineScope()
+    var icon by remember(context, page) { mutableIntStateOf(AppearancePrefs.icon(context)) }
+    var iconBusy by remember(context, page) { mutableStateOf(page == "icon") }
+    var iconVerified by remember(context, page) { mutableStateOf(false) }
+    LaunchedEffect(appContext, page) {
+        if (page != "icon") return@LaunchedEffect
+        try {
+            icon = withContext(Dispatchers.IO) { AppearancePrefs.launcherIcon(appContext) }
+            iconVerified = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Keep the saved selection and allow a manual retry.
+            iconVerified = false
+        } finally {
+            iconBusy = false
+        }
     }
     var frame by remember { mutableIntStateOf(AppearancePrefs.frame(context)) }
     var theme by remember { mutableIntStateOf(AppearancePrefs.cameraTheme(context)) }
@@ -168,12 +190,26 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(AppearancePrefs.displayOrder.size) { pos ->
+                        items(AppearancePrefs.displayOrder.size, key = { AppearancePrefs.displayOrder[it] }) { pos ->
                             val i = AppearancePrefs.displayOrder[pos]
-                            Column(Modifier.clickable {
-                                runCatching { AppearancePrefs.setIcon(context, i) }
-                                    .onSuccess { icon = i }
-                                    .onFailure { com.locket.app.ui.components.reportFailure("Không đổi được icon") }
+                            Column(Modifier.clickable(enabled = !iconBusy) {
+                                if (!iconBusy && (!iconVerified || icon != i)) {
+                                    iconBusy = true
+                                    iconScope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { AppearancePrefs.setIcon(appContext, i) }
+                                            icon = i
+                                            iconVerified = true
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            iconVerified = false
+                                            com.locket.app.ui.components.reportFailure("Không đổi được icon")
+                                        } finally {
+                                            iconBusy = false
+                                        }
+                                    }
+                                }
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(15.dp))
                                 if (i == 0) {
@@ -187,6 +223,8 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     }
                 }
                 "widget" -> {
+                    val moments by viewModel.moments.collectAsState()
+                    val photo = moments.firstOrNull()
                     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                     val systemSettings = remember(context, configuration) { WidgetFrameRenderer.settings(context) }
                     var start by remember { mutableIntStateOf(systemSettings.start) }

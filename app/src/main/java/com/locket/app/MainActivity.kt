@@ -184,6 +184,20 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // A normal launcher start proves at least one alias is enabled. Only
+        // check on a fresh Activity opened through another entry (widget/push/share).
+        if (savedInstanceState == null && (intent.action != android.content.Intent.ACTION_MAIN ||
+                !intent.hasCategory(android.content.Intent.CATEGORY_LAUNCHER))) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                try {
+                    AppearancePrefs.launcherIcon(applicationContext)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("MainActivity", "Unable to reconcile launcher icon", e)
+                }
+            }
+        }
         lifecycleScope.launch {
             val unreadable = withContext(Dispatchers.IO) {
                 sessionManager.warmSessionTokens()
