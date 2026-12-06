@@ -174,30 +174,36 @@ private fun CameraCircleOption(label:String,symbol:String,selected:Boolean,onCli
     }
 }
 
-internal fun creativeSquare(source: Bitmap, limit: Int, flip: Boolean): Bitmap {
+internal fun creativeSquare(source: Bitmap, limit: Int, flip: Boolean, look: CameraLook = CameraLook()): Bitmap {
     val side = minOf(source.width, source.height)
     val size = minOf(side, limit)
     val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    if (flip) { canvas.translate(size.toFloat(), 0f); canvas.scale(-1f, 1f) }
-    drawCrop(canvas, source, RectF(0f, 0f, size.toFloat(), size.toFloat()))
-    return out
+    try {
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        if (look.active) paint.colorFilter = look.colorFilter()
+        canvas.save()
+        if (flip) { canvas.translate(size.toFloat(), 0f); canvas.scale(-1f, 1f) }
+        drawCrop(canvas, source, RectF(0f, 0f, size.toFloat(), size.toFloat()), Rect(), paint)
+        canvas.restore()
+        // Preserve the original output-space effect after crop/mirror.
+        drawCameraEffectOverlay(canvas, size.toFloat(), size.toFloat(), look.effect)
+        return out
+    } catch (e: Throwable) { out.recycle(); throw e }
 }
 
-private fun drawCrop(canvas: Canvas, bitmap: Bitmap, target: RectF, radius: Float = 0f) {
+private fun drawCrop(canvas: Canvas, bitmap: Bitmap, target: RectF, source: Rect, paint: Paint) {
     val ratio = target.width() / target.height()
     val srcRatio = bitmap.width.toFloat() / bitmap.height
     val w = if (srcRatio > ratio) (bitmap.height * ratio).roundToInt() else bitmap.width
     val h = if (srcRatio < ratio) (bitmap.width / ratio).roundToInt() else bitmap.height
     val left = (bitmap.width - w) / 2
     val top = (bitmap.height - h) / 2
-    canvas.save()
-    if (radius > 0f) canvas.clipPath(Path().apply { addRoundRect(target, radius, radius, Path.Direction.CW) })
-    canvas.drawBitmap(bitmap, Rect(left, top, left+w, top+h), target, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    canvas.restore()
+    source.set(left, top, left+w, top+h)
+    canvas.drawBitmap(bitmap, source, target, paint)
 }
 
-// One normalized geometry for the empty guide, flight destination and final export.
+// One normalized geometry for the empty guide and final export.
 internal data class BoothCell(val shot: Int, val x: Float, val y: Float, val w: Float, val h: Float) {
     fun rect(left: Float, top: Float, side: Float) =
         RectF(left+x*side, top+y*side, left+(x+w)*side, top+(y+h)*side)
@@ -210,14 +216,18 @@ internal fun composeBooth(frames: List<Bitmap>, template: BoothTemplate, overlay
     try {
         val canvas=Canvas(out)
         canvas.drawColor(AColor.WHITE)
+        val source = Rect()
+        val rect = RectF()
+        val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         template.cells.forEach { cell ->
-            val rect=cell.rect(0f,0f,side)
+            rect.set(cell.x*side, cell.y*side, (cell.x+cell.w)*side, (cell.y+cell.h)*side)
             canvas.save()
             canvas.clipRect(rect)
-            drawCrop(canvas,frames[cell.shot],rect)
+            drawCrop(canvas,frames[cell.shot],rect,source,photoPaint)
             canvas.restore()
         }
-        canvas.drawBitmap(overlay,null,RectF(0f,0f,side,side),Paint(Paint.FILTER_BITMAP_FLAG))
+        rect.set(0f,0f,side,side)
+        canvas.drawBitmap(overlay,null,rect,Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     } catch(e:Throwable){out.recycle();throw e}
 }

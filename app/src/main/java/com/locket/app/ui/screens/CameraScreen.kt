@@ -39,6 +39,8 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -263,9 +265,14 @@ fun CameraScreen(
     val boothTemplatePreview by produceState<Bitmap?>(null, activeBoothTemplate) {
         value = null
         val template = activeBoothTemplate ?: return@produceState
-        try { value = withContext(Dispatchers.IO) { template.decode(context,8) } }
-        catch(e:kotlinx.coroutines.CancellationException){throw e}
+        var unpublished: Bitmap? = null
+        try {
+            withContext(Dispatchers.IO) { unpublished = template.decode(context,8) }
+            value = unpublished
+            unpublished = null // Published bitmaps may still belong to a Compose draw/display list.
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
         catch(e:Exception){android.util.Log.w("LocketCamera","Cannot decode booth preview",e)}
+        finally { unpublished?.recycle() }
     }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
@@ -1005,6 +1012,20 @@ fun CameraScreen(
         creativeJob = scope.launch {
             val frames = mutableListOf<Bitmap>()
             var composite: Bitmap? = null
+            var overlay: Bitmap? = null
+            var overlayJob: kotlinx.coroutines.Job? = null
+            // Only the current capture owns one full-size overlay; never preload the catalog.
+            fun preloadOverlay() {
+                if (overlayJob != null) return
+                val frame = template ?: return
+                overlayJob = launch(Dispatchers.IO) {
+                    try { overlay = frame.decode(context) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        android.util.Log.w("LocketCamera", "Booth overlay preload failed; retry on export", e)
+                    }
+                }
+            }
             suspend fun countdown(seconds: Int) {
                 for (remaining in seconds downTo 1) {
                     creativeCountdown = remaining
@@ -1027,11 +1048,12 @@ fun CameraScreen(
                 try {
                     check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
                     val flip = frontCamera && !cameraPreferences.mirror
-                    return withContext(Dispatchers.Default) {
-                        val square=creativeSquare(raw,1920,flip)
-                        if(!boothLook.active) square else try { bakeCameraLook(square,boothLook) }
-                        finally { square.recycle() }
-                    }
+                    // Own the result before crossing a cancellable dispatcher boundary.
+                    var shot: Bitmap? = null
+                    try {
+                        withContext(Dispatchers.Default) { shot = creativeSquare(raw,1920,flip,boothLook) }
+                        return checkNotNull(shot).also { shot = null }
+                    } finally { shot?.recycle() }
                 } finally { raw.recycle() }
             }
             try {
@@ -1041,6 +1063,7 @@ fun CameraScreen(
                 } else if (mode == CreativeCaptureMode.BOOTH) {
                     boothThumbnails = emptyList()
                     boothFilling = null
+                    if (initialTimer > 0) preloadOverlay()
                     repeat(boothCount) { index ->
                         creativeShot = index + 1
                         if (initialTimer > 0) {
@@ -1052,9 +1075,19 @@ fun CameraScreen(
                         }
                         val shot = captureFrame()
                         frames.add(shot)
-                        val thumb = withContext(Dispatchers.Default) { creativeSquare(shot, 480, false) }
-                        boothFill.snapTo(0f)
-                        boothFilling = thumb
+                        // With manual shutter, start preload after the first frame is secured.
+                        if (index == 0) preloadOverlay()
+                        var unpublishedThumb: Bitmap? = null
+                        val thumb = try {
+                            // Keep the last thumbnail at the original size for DevelopingMediaOverlay.
+                            val limit = if (index == boothCount - 1) 480 else 240
+                            withContext(Dispatchers.Default) { unpublishedThumb = creativeSquare(shot, limit, false) }
+                            boothFill.snapTo(0f)
+                            checkNotNull(unpublishedThumb).also {
+                                boothFilling = it
+                                unpublishedThumb = null
+                            }
+                        } finally { unpublishedThumb?.recycle() }
                         boothFill.animateTo(1f, tween(durationMillis = 170, easing = LinearEasing))
                         // Commit the thumbnail after its in-place fade completes.
                         boothThumbnails = boothThumbnails + thumb
@@ -1062,10 +1095,11 @@ fun CameraScreen(
                     }
                     processingFrame = boothThumbnails.lastOrNull()
                     creativeCompositing = true
-                    composite = withContext(Dispatchers.Default) {
-                        val frame=checkNotNull(template)
-                        val overlay=frame.decode(context)
-                        try { composeBooth(frames,frame,overlay) } finally { overlay.recycle() }
+                    overlayJob?.join()
+                    val frame = checkNotNull(template)
+                    if (overlay == null) withContext(Dispatchers.IO) { overlay = frame.decode(context) }
+                    withContext(Dispatchers.Default) {
+                        composite = composeBooth(frames,frame,checkNotNull(overlay))
                     }
                 }
                 if (mode != CreativeCaptureMode.NORMAL) {
@@ -1089,6 +1123,14 @@ fun CameraScreen(
                 processingFrame = null
                 frames.forEach { it.recycle() }
                 composite?.recycle()
+                // Join before recycling: decode may still be finishing on IO after cancellation.
+                withContext(NonCancellable) {
+                    overlayJob?.cancelAndJoin()
+                    overlay?.recycle()
+                    overlay = null
+                }
+                // Published thumbnails/preview/review frames are intentionally not recycled
+                // here: Compose/RenderThread may still reference the last drawn bitmap.
                 manualBoothShutter = null
                 creativeCountdown = 0
                 creativeShot = 0
