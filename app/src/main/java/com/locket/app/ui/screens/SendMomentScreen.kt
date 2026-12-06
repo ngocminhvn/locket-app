@@ -77,7 +77,6 @@ import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.model.Friend
-import com.locket.app.model.LinkCaption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -153,14 +152,11 @@ internal fun rememberMomentReviewSlots(
     var zodiacOpen by remember(bitmap) { mutableStateOf(false) }
     var music by remember(bitmap) { mutableStateOf<CaptionMusic?>(null) }
     var musicPicker by remember(bitmap) { mutableStateOf(false) }
-    var link by remember(bitmap) { mutableStateOf<LinkCaption?>(null) }
-    var linkPicker by remember(bitmap) { mutableStateOf(false) }
     var locationPicker by remember(bitmap) { mutableStateOf(false) }
     var locationPickerFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var locationFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var weatherData by remember(bitmap) { mutableStateOf<CaptionWeather?>(CaptionLocationData.recentWeather()) }
     var sheet by remember { mutableStateOf(false) }
-    var libraryOpen by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
     var pickedPreset by remember(bitmap, selfUid) { mutableStateOf<DecorativePreset?>(null) }
     var pickedCustom by remember(bitmap, selfUid) { mutableStateOf<CustomCaption?>(null) }
@@ -226,12 +222,8 @@ internal fun rememberMomentReviewSlots(
     val hasSelection = pickedPreset != null || pickedCustom != null
     val general = remember(streak, hour) {
         buildList {
-            addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC, CaptionKind.LINK))
+            addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
             if (streak > 0) add(CaptionKind.STREAK)
-            add(CaptionKind.PARTY)
-            if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
-            if (hour >= 19.5f) add(CaptionKind.NIGHT)
-            addAll(listOf(CaptionKind.OOTD, CaptionKind.MISS))
         }
     }
     val pages = remember(general, hasSelection) {
@@ -248,13 +240,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.WEATHER -> weather.trim()
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
-        CaptionKind.LINK -> link?.title.orEmpty()
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
-        CaptionKind.PARTY -> "🪩 Party Time!"
-        CaptionKind.OOTD -> "🕶 OOTD"
-        CaptionKind.MISS -> "🥰 Miss you"
-        CaptionKind.MORNING -> "☀️ Good morning"
-        CaptionKind.NIGHT -> "🌙 Goodnight"
         CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label ?: pickedCustom?.text.orEmpty()
     }
 
@@ -281,16 +267,10 @@ internal fun rememberMomentReviewSlots(
             }
             CaptionKind.WEATHER -> weatherData?.overlay()
             CaptionKind.MUSIC -> music?.overlay()
-            CaptionKind.LINK -> link?.overlay()
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
             CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFD25F", "#EAA900"),
                 textColor = "#1C1B1FFF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#1C1B1FFF"))
-            CaptionKind.PARTY -> preset("caption:party_time", "Party Time!", "🪩", listOf("#5EFFF5", "#FCFF57"), "#000000E6")
-            CaptionKind.OOTD -> preset("caption:ootd", "OOTD", "🕶", listOf("#FFFFFF", "#DBDBDB"), "#101010E6")
-            CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
-            CaptionKind.MORNING -> preset("caption:good_morning", "Good morning", "☀️", listOf("#EF7402", "#EABF0F"), "#FFFFFFE5")
-            CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
             CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay() ?: pickedCustom?.overlay()
         }
     }
@@ -385,7 +365,6 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.TEXT -> Unit
             CaptionKind.LOCATION, CaptionKind.WEATHER -> requestCaption(k)
             CaptionKind.MUSIC -> musicPicker = true
-            CaptionKind.LINK -> linkPicker = true
             else -> Unit
         }
     }
@@ -424,7 +403,6 @@ internal fun rememberMomentReviewSlots(
             zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
             musicPicker -> musicPicker = false
-            linkPicker -> linkPicker = false
             infoOpen -> infoOpen = false
             editingText -> finishTextEditing()
             sheet -> sheet = false
@@ -521,7 +499,6 @@ internal fun rememberMomentReviewSlots(
                                 CaptionKind.WEATHER -> "Lấy thời tiết"
                                 CaptionKind.REVIEW -> "Chọn đánh giá"
                                 CaptionKind.MUSIC -> "Chọn bài hát"
-                                CaptionKind.LINK -> "Thêm liên kết"
                                 else -> "Thêm một tin nhắn"
                             }
                         }
@@ -549,8 +526,8 @@ internal fun rememberMomentReviewSlots(
                             val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
                             val tap = {
                                 when (item) {
-                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC, CaptionKind.LINK -> choose(item)
-                                    CaptionKind.LIBRARY_SELECTION -> if (pickedCustom != null) customOpen = true else libraryOpen = true
+                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
+                                    CaptionKind.LIBRARY_SELECTION -> customOpen = true
                                     else -> sheet = true
                                 }
                             }
@@ -726,9 +703,7 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
-                        CaptionChip("Link", icon = Icons.Default.Link) { choose(CaptionKind.LINK) }
                         CaptionChip("Tùy chỉnh") { sheet = false; customOpen = true }
-                        CaptionChip("Kho mẫu") { sheet = false; libraryOpen = true }
                     }
                     Spacer(Modifier.height(14.dp))
                     Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -736,18 +711,6 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Cung hoàng đạo") { sheet = false; zodiacOpen = true }
-                        CaptionChip("🪩 Party Time!", foreground = Color.Black,
-                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
-                        if (CaptionKind.NIGHT in general) {
-                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
-                        }
-                        if (CaptionKind.MORNING in general) {
-                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
-                        }
-                        CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
-                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
-                        CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
-                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text("Thời tiết: Open-Meteo · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
@@ -825,12 +788,7 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
-    if (libraryOpen) CaptionLibrary(selfUid, onDismiss = { libraryOpen = false }) {
-        pickedPreset = it
-        pickedCustom = null
-        libraryOpen = false
-        showSelectedCaption()
-    }
+
     if (customOpen) CustomCaptionSheet(selfUid, pickedCustom, onDismiss = { customOpen = false }) {
         pickedCustom = it
         pickedPreset = null
@@ -840,72 +798,7 @@ internal fun rememberMomentReviewSlots(
 
     if (musicPicker) MusicCaptionDialog(initial = music, onDismiss = { musicPicker = false }, onSelect = { music = it; musicPicker = false })
 
-    if (linkPicker) {
-        var title by remember { mutableStateOf(link?.title.orEmpty()) }
-        var url by remember { mutableStateOf(link?.url.orEmpty()) }
-        val valid = LinkCaption.create(title, url)
-        val invalidUrl = url.isNotBlank() && LinkCaption.validUrl(url.trim()) == null
-        CaptionPickerSheet(onDismiss = { linkPicker = false }, compact = true) {
-            Column(
-                Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Thêm liên kết", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally))
-                val fieldColors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color(0xFF363636),
-                    unfocusedContainerColor = Color(0xFF363636),
-                    errorContainerColor = Color(0xFF363636),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    errorTextColor = Color.White,
-                    focusedPlaceholderColor = Color.White.copy(alpha = 0.50f),
-                    unfocusedPlaceholderColor = Color.White.copy(alpha = 0.50f),
-                    cursorColor = LocketYellow,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    errorIndicatorColor = Color.Transparent
-                )
-                TextField(
-                    value = title, onValueChange = { title = it.take(200) },
-                    placeholder = { Text("Tên liên kết") },
-                    leadingIcon = { Icon(Icons.Default.Edit, null, tint = Color.White.copy(alpha = 0.65f)) },
-                    shape = RoundedCornerShape(28.dp), colors = fieldColors,
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                TextField(
-                    value = url, onValueChange = { url = it.take(4096) },
-                    placeholder = { Text("https://…") },
-                    leadingIcon = { Icon(Icons.Default.Link, null, tint = Color.White.copy(alpha = 0.65f)) },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri,
-                        autoCorrectEnabled = false
-                    ),
-                    shape = RoundedCornerShape(28.dp), colors = fieldColors,
-                    isError = invalidUrl, singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                if (invalidUrl) Text("Liên kết không hợp lệ", color = Color(0xFFFF8080),
-                    fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TextButton(onClick = { linkPicker = false }, modifier = Modifier.weight(1f)) {
-                        Text("Hủy", color = Color.White)
-                    }
-                    Button(
-                        onClick = { link = valid; linkPicker = false },
-                        enabled = valid != null, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LocketYellow, contentColor = Color(0xFF191919),
-                            disabledContainerColor = Color.White.copy(alpha = 0.10f),
-                            disabledContentColor = Color.White.copy(alpha = 0.35f)
-                        ),
-                        shape = CircleShape
-                    ) { Text("Xong", fontWeight = FontWeight.Bold) }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-    }
+
 
     if (locationPicker) {
         locationPickerFix?.let { fix ->
