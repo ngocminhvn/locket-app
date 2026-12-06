@@ -1549,11 +1549,14 @@ class LocketViewModel(
                 if (!apiClient.ensureFreshToken() || !activeAccount(account)) return@launch
                 apiClient.seedUserNames(_friends.value)
                 supervisorScope {
-                    // Start the feed immediately. History starts only once feed
-                    // has been delivered, not after unrelated profile/chat requests.
+                    // Keep the normal feed's chronological order for media loading.
+                    // Own history is only a metadata fallback for streak/count here.
                     launch {
                         refreshFeedNow(account)
                         if (activeAccount(account) && historyCursor == null && _historyHasMore.value && _historyError.value == null) loadOlderMoments()
+                        if (activeAccount(account) && ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && serverOwnHasMore) {
+                            loadOwnHistory(verifyRecent = true, prefetch = false, countOnly = true)
+                        }
                     }
                     launch {
                         apiClient.fetchUserProfile(account).onSuccess { user ->
@@ -1564,7 +1567,6 @@ class LocketViewModel(
                             }
                         }
                     }
-                    launch { if (ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && serverOwnHasMore) loadOwnHistory(verifyRecent = true) }
                     launch { refreshFriendsNow(account) }
                     launch { refreshConversations(force = false) }
                 }
