@@ -67,11 +67,11 @@ internal data class CameraLook(
 // display colors, while bitmap readback supplies the underlying camera.
 internal fun setLiveCameraLook(view: PreviewView, look: CameraLook) {
     if(!look.active) {
-        view.setLayerType(View.LAYER_TYPE_NONE,null)
+        if (view.layerType != View.LAYER_TYPE_NONE) view.setLayerType(View.LAYER_TYPE_NONE,null)
     } else {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter=look.colorFilter() }
-        view.setLayerType(View.LAYER_TYPE_HARDWARE,paint)
-        view.setLayerPaint(paint)
+        if (view.layerType != View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_HARDWARE,paint)
+        else view.setLayerPaint(paint)
     }
 }
 

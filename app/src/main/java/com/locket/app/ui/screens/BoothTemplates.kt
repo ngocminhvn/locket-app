@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -137,6 +140,7 @@ private suspend fun refreshCatalog(context: Context): List<BoothTemplate> = with
     val previousById = previous.associateBy { it.id }
     // IDs are immutable: reject accidental replacement of previously published frames.
     require(fresh.all { previousById[it.id]?.let { old -> old == it } ?: true })
+    if (fresh == previous) return@withContext fresh
     val cache = catalogCache(context)
     cache.baseFile.parentFile?.mkdirs()
     val out = cache.startWrite()
@@ -231,6 +235,8 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
     var error by remember { mutableStateOf(false) }
     val ready = remember { mutableStateMapOf<String, Boolean>() }
     val downloading = remember { mutableStateMapOf<String, Boolean>() }
+    val previewSources = remember { mutableStateMapOf<String, Any>() }
+    val rowState = rememberLazyListState()
     LaunchedEffect(Unit) {
         try {
             val rows = withContext(Dispatchers.IO) {
@@ -245,16 +251,49 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
             val rows = withContext(Dispatchers.IO) {
                 refreshCatalog(context).map { it to it.available(context) }
             }
-            rows.forEach { (frame, exists) -> ready[frame.id] = exists }
-            templates = rows.map { it.first }
+            rows.forEach { (frame, exists) ->
+                if (ready[frame.id] != true) ready[frame.id] = exists
+            }
+            val fresh = rows.map { it.first }
+            if (templates != fresh) templates = fresh
             error = false
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { /* Keep last valid catalog, including offline fallback. */ }
     }
+    // Prefetch visible frames first, then two ahead and one behind. Only this
+    // picker owns the requests; leaving it cancels work. Keep at most two in flight.
+    LaunchedEffect(rowState) {
+        val attempted = mutableSetOf<String>()
+        snapshotFlow {
+            val frames = templates.orEmpty()
+            val visible = rowState.layoutInfo.visibleItemsInfo.map { it.index - 1 }
+            if (visible.isEmpty()) emptyList()
+            else {
+                val first = visible.first()
+                val last = visible.last()
+                (visible + listOf(last + 1, last + 2, first - 1))
+                    .distinct().mapNotNull { frames.getOrNull(it) }
+            }
+        }.collectLatest { window ->
+            val pending = window.filter { it.id !in attempted }
+            for (batch in pending.chunked(2)) {
+                coroutineScope {
+                    batch.forEach { frame ->
+                        launch {
+                            val source = previewSource(context, frame)
+                            ensureActive()
+                            if (source != null) previewSources[frame.id] = source
+                            attempted.add(frame.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
     Text("Photobooth", style = MaterialTheme.typography.titleMedium,
         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     val shape = RoundedCornerShape(10.dp)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "normal") {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(80.dp).clickable { onSelect(null) }) {
@@ -270,7 +309,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
         items(templates.orEmpty(), key = { it.id }) { frame ->
             val isReady = ready[frame.id] == true
             val isDownloading = downloading[frame.id] == true
-            BoothFrameItem(frame, isReady, isDownloading, selected?.id == frame.id,
+            BoothFrameItem(frame, previewSources[frame.id], isReady, isDownloading, selected?.id == frame.id,
                 onSelect = { onSelect(frame) },
                 onDownload = {
                     if (downloading[frame.id] != true && ready[frame.id] != true) {
@@ -279,6 +318,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                             try {
                                 downloadFrame(context, frame)
                                 ready[frame.id] = true
+                                if (previewSources[frame.id] == null) previewSources[frame.id] = frame.localFile(context)
                             } catch (e: CancellationException) { throw e }
                             catch (e: Exception) {
                                 com.locket.app.ui.components.reportFailure(e.message ?: "Không tải được khung")
@@ -295,14 +335,10 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
 
 @Composable
 private fun BoothFrameItem(
-    frame: BoothTemplate, ready: Boolean, downloading: Boolean, selected: Boolean,
+    frame: BoothTemplate, source: Any?, ready: Boolean, downloading: Boolean, selected: Boolean,
     onSelect: () -> Unit, onDownload: () -> Unit
 ) {
     val context = LocalContext.current
-    var source by remember(frame.id, frame.sha256) { mutableStateOf<Any?>(null) }
-    LaunchedEffect(frame.id, frame.sha256, ready) {
-        if (source == null) source = previewSource(context, frame)
-    }
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.size(80.dp).clip(shape)
         .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -310,9 +346,11 @@ private fun BoothFrameItem(
         .border(if (selected && ready) 2.dp else 1.dp,
             if (selected && ready) com.locket.app.ui.theme.LocketYellow else MaterialTheme.colorScheme.outlineVariant, shape),
         contentAlignment = Alignment.Center) {
-        AsyncImage(model = remember(source) {
-            ImageRequest.Builder(context).data(source).size(192).build()
-        }, contentDescription = frame.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (source != null) {
+            AsyncImage(model = remember(context, source) {
+                ImageRequest.Builder(context).data(source).size(192).crossfade(false).build()
+            }, contentDescription = frame.name, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
         if (!ready) {
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .40f)),
                 contentAlignment = Alignment.Center) {

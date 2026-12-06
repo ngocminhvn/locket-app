@@ -13,8 +13,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +35,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -77,9 +77,10 @@ internal fun CreativeCaptureDialog(timer: Int,
     var adjustment by remember { mutableIntStateOf(0) }
     val context=LocalContext.current
     val hasBoothFrames=remember(context) { hasBoothCatalog(context) }
+    val maxToolsHeight = minOf(400.dp, (LocalConfiguration.current.screenHeightDp * .65f).dp)
     ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 340.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = maxToolsHeight)
             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
                 horizontalArrangement=Arrangement.SpaceBetween) {
@@ -91,9 +92,9 @@ internal fun CreativeCaptureDialog(timer: Int,
                 HorizontalDivider()
             }
             Text("Bộ lọc",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            val filterSymbols=listOf("◯","💎","☀️","❄️","🌤️","🌸","📷","🎞️","◐","◼")
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(CameraColorPreset.entries.toList()) { preset ->
+            val filterSymbols=remember { listOf("◯","💎","☀️","❄️","🌤️","🌸","📷","🎞️","◐","◼") }
+            CameraOptionsRow {
+                CameraColorPreset.entries.forEach { preset ->
                     CameraCircleOption(preset.label,filterSymbols[preset.ordinal],look.preset==preset) {
                         onLookChange(look.copy(preset=preset))
                     }
@@ -101,11 +102,11 @@ internal fun CreativeCaptureDialog(timer: Int,
             }
             HorizontalDivider()
             Text("Chỉnh sửa",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            val names=listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái")
-            val symbols=listOf("☀️","◐","🎨","🌡️","💧")
+            val names=remember { listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái") }
+            val symbols=remember { listOf("☀️","◐","🎨","🌡️","💧") }
             val values=listOf(look.exposure,look.contrast,look.saturation,look.warmth,look.tint)
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(names.indices.toList()) { index ->
+            CameraOptionsRow {
+                names.indices.forEach { index ->
                     CameraCircleOption(names[index],symbols[index],adjustment==index) { adjustment=index }
                 }
             }
@@ -129,8 +130,8 @@ internal fun CreativeCaptureDialog(timer: Int,
             }
             HorizontalDivider()
             Text("Hiệu ứng",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(LiveCameraEffect.entries.toList()) { effect ->
+            CameraOptionsRow {
+                LiveCameraEffect.entries.forEach { effect ->
                     CameraCircleOption(effect.label,effect.symbol,look.effect==effect) {
                         onLookChange(look.copy(effect=effect))
                     }
@@ -138,8 +139,9 @@ internal fun CreativeCaptureDialog(timer: Int,
             }
             HorizontalDivider()
             Text("Hẹn giờ chụp",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
-            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                items(listOf(0,3,5,10)) { value ->
+            val timerOptions = remember { listOf(0,3,5,10) }
+            CameraOptionsRow {
+                timerOptions.forEach { value ->
                     CameraCircleOption(if(value==0)"Tắt" else "${value} giây",
                         if(value==0)"🚫" else "${value}s",timer==value) { onTimerChange(value) }
                 }
@@ -147,6 +149,13 @@ internal fun CreativeCaptureDialog(timer: Int,
         }
         Spacer(Modifier.height(12.dp).navigationBarsPadding())
     }
+}
+
+// These groups are small and fixed; avoid nested lazy subcomposition on scroll.
+@Composable
+private fun CameraOptionsRow(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 @Composable

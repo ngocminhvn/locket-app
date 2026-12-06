@@ -84,7 +84,7 @@ Importer kiểm tra ID, tọa độ, số ô, header WebP, bytes, SHA-256 và gi
 - Chỉ tải file chính theo thao tác người dùng. Không preload full pack, không polling, WorkManager, service nền hoặc lịch tải định kỳ.
 - Lưu trong `filesDir/photobooth/frames/<id>-<sha256>.webp`. Tải file tạm, kiểm tra bytes, SHA-256, định dạng/kích thước rồi rename. Sử dụng offline qua lần mở app hoặc cập nhật APK nếu vẫn giữ nguyên ID/hash và dữ liệu ứng dụng.
 - Giữ nguyên camera stable, timer mặc định tắt, hiệu ứng/filter đang áp dụng, cơ chế chụp đủ số ô và Canvas ghép cuối. Preview chỉ dùng tài nguyên thu nhỏ; không decode mọi khung full vào RAM.
-- Engine đọc catalog cache/fallback ngay và kiểm tra catalog GitHub khi mở picker. Preview remote chỉ tải khi item được hiển thị và chưa có bản cache/fallback. Catalog lỗi hoặc mất mạng giữ nguyên dữ liệu hợp lệ trước đó. **Sau khi cài bản APK hỗ trợ catalog remote, thêm mẫu mới chỉ cần push GitHub, không cần build APK.** Không xóa khung đã phát hành khỏi catalog; giữ ID, metadata và file bất biến để khung đã tải tiếp tục dùng offline.
+- Engine đọc catalog cache/fallback ngay và kiểm tra catalog GitHub khi mở picker. Preview remote dùng LazyRow, ưu tiên item đang hiển thị rồi tải trước 2 item phía sau và 1 item phía trước nếu chưa có cache/fallback; tối đa 2 tác vụ preview đồng thời. Không tải cả catalog ảnh. Catalog lỗi hoặc mất mạng giữ nguyên dữ liệu hợp lệ trước đó. **Sau khi cài bản APK hỗ trợ catalog remote, thêm mẫu mới chỉ cần push GitHub, không cần build APK.** Không xóa khung đã phát hành khỏi catalog; giữ ID, metadata và file bất biến để khung đã tải tiếp tục dùng offline.
 
 ## 6. Checklist trước khi push
 
