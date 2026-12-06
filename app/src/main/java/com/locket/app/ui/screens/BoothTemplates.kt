@@ -92,7 +92,8 @@ private suspend fun downloadFrame(context: Context, frame: BoothTemplate) = with
     require(frame.remote)
     val dest = frame.localFile(context)
     val dir = checkNotNull(dest.parentFile)
-    check(dir.isDirectory || dir.mkdirs()) { "Không tạo được thư mục khung" }
+    dir.mkdirs()
+    check(dir.isDirectory) { "Không tạo được thư mục khung" }
     val tmp = File.createTempFile(frame.id, ".part", dir)
     val connection = URL("$FRAME_ROOT/frames/${frame.id}.webp").openConnection() as HttpURLConnection
     try {
@@ -200,7 +201,7 @@ private fun BoothFrameItem(
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.size(80.dp).clip(shape)
         .background(MaterialTheme.colorScheme.surfaceVariant)
-        .clickable(enabled = ready, onClick = onSelect)
+        .then(if (ready) Modifier.clickable(onClick = onSelect) else Modifier)
         .border(if (selected && ready) 2.dp else 1.dp,
             if (selected && ready) com.locket.app.ui.theme.LocketYellow else MaterialTheme.colorScheme.outlineVariant, shape),
         contentAlignment = Alignment.Center) {
