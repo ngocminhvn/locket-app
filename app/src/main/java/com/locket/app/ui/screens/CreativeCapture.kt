@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 internal enum class CreativeCaptureMode(val label: String) {
-    NORMAL("Thường"), BOOTH("Photobooth"), DUAL_PIP("Dual Camera"), DUAL_SPLIT("Dual chia đôi")
+    NORMAL("Thường"), BOOTH("Photobooth")
 }
 internal enum class BoothLayout(val label: String) {
     GRID("Lưới 2×2"), STRIPS("Dải đôi"), HERO("Nổi bật")
@@ -68,16 +68,19 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayout, timer: Int,
-    nextTool: PhotoEditorTool?, template: BoothTemplate?,
-    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int, PhotoEditorTool?, BoothTemplate?) -> Unit) {
+    look: CameraLook, template: BoothTemplate?, onLookChange: (CameraLook) -> Unit,
+    onDismiss: () -> Unit, onApply: (CreativeCaptureMode, BoothLayout, Int, BoothTemplate?) -> Unit) {
     var selected by remember { mutableStateOf(mode) }
     var selectedLayout by remember { mutableStateOf(layout) }
     var seconds by remember { mutableIntStateOf(timer) }
-    var tool by remember { mutableStateOf(nextTool) }
+    val initialLook = remember { look }
+    var colorTab by remember { mutableIntStateOf(0) }
+    var adjustment by remember { mutableIntStateOf(0) }
+    val dismiss = { onLookChange(initialLook); onDismiss() }
     var selectedTemplate by remember { mutableStateOf(template) }
-    ModalBottomSheet(onDismissRequest = onDismiss,
+    ModalBottomSheet(onDismissRequest = dismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 510.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 340.dp)
             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Công cụ", style = MaterialTheme.typography.titleLarge)
             Text("Chế độ chụp", style = MaterialTheme.typography.titleSmall)
@@ -109,22 +112,39 @@ internal fun CreativeCaptureDialog(mode: CreativeCaptureMode, layout: BoothLayou
                 }
             }
             HorizontalDivider()
-            Text("Chỉnh sửa sau khi chụp", style = MaterialTheme.typography.titleSmall)
-            PhotoEditorTool.entries.chunked(2).forEach { options ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    options.forEach { option ->
-                        FilterChip(tool == option, { tool = if (tool == option) null else option }, { Text(option.label) },
-                            modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(colorTab == 0, { colorTab = 0 }, { Text("Bộ lọc") }, modifier = Modifier.weight(1f))
+                FilterChip(colorTab == 1, { colorTab = 1 }, { Text("Điều chỉnh") }, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onLookChange(CameraLook()) }) { Text("Đặt lại") }
+            }
+            if (colorTab == 0) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(CameraColorPreset.entries.toList()) { preset ->
+                        FilterChip(look.preset == preset, { onLookChange(look.copy(preset=preset)) }, { Text(preset.label) })
                     }
                 }
+            } else {
+                val names=listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái")
+                val values=listOf(look.exposure,look.contrast,look.saturation,look.warmth,look.tint)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(names.indices.toList()) { index ->
+                        FilterChip(adjustment==index,{adjustment=index},{Text(names[index])})
+                    }
+                }
+                Slider(values[adjustment], { value ->
+                    onLookChange(when(adjustment){
+                        0->look.copy(exposure=value)
+                        1->look.copy(contrast=value)
+                        2->look.copy(saturation=value)
+                        3->look.copy(warmth=value)
+                        else->look.copy(tint=value)
+                    })
+                },valueRange=-1f..1f)
             }
-            if (tool != null) Text("Công cụ đã chọn sẽ mở sau khi chụp ảnh.", style = MaterialTheme.typography.bodySmall)
-            if (selected != CreativeCaptureMode.NORMAL) Text("Dùng khung xem trước, không dùng flash hoặc chế độ chụp tĩnh.",
-                style = MaterialTheme.typography.bodySmall)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text("Hủy") }
-            TextButton(onClick = { onApply(selected, selectedLayout, seconds, tool, selectedTemplate) }) { Text("Xong") }
+            TextButton(onClick = dismiss) { Text("Hủy") }
+            TextButton(onClick = { onApply(selected, selectedLayout, seconds, selectedTemplate) }) { Text("Xong") }
         }
         Spacer(Modifier.navigationBarsPadding())
     }
@@ -258,21 +278,4 @@ internal fun BoothCaptureGuide(
             }
         }
     }
-}
-
-internal fun composeDual(frames: List<Bitmap>, split: Boolean): Bitmap {
-    require(frames.size == 2)
-    val side = 1920f
-    val out = Bitmap.createBitmap(1920, 1920, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    if (split) {
-        drawCrop(canvas, frames[0], RectF(0f,0f,side,side/2))
-        drawCrop(canvas, frames[1], RectF(0f,side/2,side,side))
-    } else {
-        drawCrop(canvas, frames[0], RectF(0f,0f,side,side))
-        val bounds = RectF(1240f, 70f, 1850f, 680f)
-        canvas.drawCircle(bounds.centerX(), bounds.centerY(), 315f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.WHITE })
-        drawCrop(canvas, frames[1], bounds, bounds.width()/2)
-    }
-    return out
 }

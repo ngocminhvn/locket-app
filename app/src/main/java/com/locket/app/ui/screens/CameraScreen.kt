@@ -268,7 +268,10 @@ fun CameraScreen(
     }
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
-    var nextPhotoTool by remember { mutableStateOf<PhotoEditorTool?>(null) }
+    var cameraLook by remember { mutableStateOf(CameraLook()) }
+    val previewLook = if (holdingShutter || recording != null || videoSession || capturedBitmap != null)
+        CameraLook() else cameraLook
+    LaunchedEffect(previewView,previewLook) { setLiveCameraLook(previewView,previewLook) }
     var creativeBusy by remember { mutableStateOf(false) }
     var creativeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var creativeCountdown by remember { mutableIntStateOf(0) }
@@ -689,6 +692,7 @@ fun CameraScreen(
         val capture = imageCapture
         if (capture == null || holdingShutter || videoSession || recording != null || processingVideo || capturingPhoto || capturedBitmap != null) return
         capturingPhoto = true
+        val lookAtCapture = cameraLook
         val captureStarted = SystemClock.elapsedRealtime()
         val lens = if (frontCamera) "Camera trước" else "Camera sau"
         val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
@@ -739,7 +743,8 @@ fun CameraScreen(
                 android.util.Log.d("LocketCamera", "preview capture ${SystemClock.elapsedRealtime() - started}ms, ${result.width}x${result.height}")
             }
 
-            if (!frontCamera || cameraPreferences.mirror) {
+            val flip = frontCamera && !cameraPreferences.mirror
+            if (!flip && !lookAtCapture.active) {
                 showFrame(frame)
                 capturingPhoto = false
             } else {
@@ -749,8 +754,7 @@ fun CameraScreen(
                     var mirrored: Bitmap? = null
                     try {
                         withContext(Dispatchers.Default) {
-                            mirrored = Bitmap.createBitmap(frame, 0, 0, frame.width, frame.height,
-                                Matrix().apply { setScale(-1f, 1f) }, true)
+                            mirrored = bakeCameraLook(frame,lookAtCapture,flip)
                         }
                         showFrame(checkNotNull(mirrored))
                         mirrored = null
@@ -783,11 +787,15 @@ fun CameraScreen(
                     val buffer = image.planes[0].buffer.duplicate()
                     val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
                     val crop = stillCropForPreview(image, previewSensorRegion)
-                    photo = imageProxyToBitmap(image, mirrorPhoto, bytes, crop)
-                    originalJpeg = bytes
+                    val rawPhoto = imageProxyToBitmap(image, mirrorPhoto, bytes, crop)
+                    photo = rawPhoto
+                    if (lookAtCapture.active) {
+                        photo = bakeCameraLook(rawPhoto,lookAtCapture)
+                        rawPhoto.recycle()
+                    } else originalJpeg = bytes
                     // A raw still may differ from the actual preview crop or mirror.
                     // Only pass through when it represents the very same square frame.
-                    if (!mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
+                    if (!lookAtCapture.active && !mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
                         image.width == image.height && crop.left == 0 && crop.top == 0 &&
                         crop.width() == image.width && crop.height() == image.height &&
                         bytes.size < com.locket.app.ui.MOMENT_IMAGE_LIMIT) uploadOriginal = bytes
@@ -984,7 +992,7 @@ fun CameraScreen(
             capturingPhoto || capturedBitmap != null || cameraCovered) return
         if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) { takePhoto(); return }
         val mode = creativeMode
-        val initialFront = frontCamera
+        val boothLook = cameraLook
         val initialTimer = creativeTimer
         val layout = creativeLayout
         val template = creativeTemplate.takeIf { mode == CreativeCaptureMode.BOOTH }
@@ -1007,7 +1015,11 @@ fun CameraScreen(
                 try {
                     check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
                     val flip = frontCamera && !cameraPreferences.mirror
-                    return withContext(Dispatchers.Default) { creativeSquare(raw, 1920, flip) }
+                    return withContext(Dispatchers.Default) {
+                        val square=creativeSquare(raw,1920,flip)
+                        if(!boothLook.active) square else try { bakeCameraLook(square,boothLook) }
+                        finally { square.recycle() }
+                    }
                 } finally { raw.recycle() }
             }
             try {
@@ -1039,27 +1051,6 @@ fun CameraScreen(
                     processingFrame = boothThumbnails.lastOrNull()
                     creativeCompositing = true
                     composite = withContext(Dispatchers.Default) { composeBooth(frames, layout, template) }
-                } else {
-                    creativeShot = 1
-                    countdown(initialTimer)
-                    frames.add(captureFrame())
-                    val oldCamera = boundCamera
-                    returnFrame = null
-                    resumeZoom = null
-                    flashMode = ImageCapture.FLASH_MODE_OFF
-                    frontCamera = !initialFront
-                    creativeShot = 2
-                    val ready = withTimeoutOrNull(6000) {
-                        while (boundCamera == null || boundCamera === oldCamera ||
-                            previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) delay(50)
-                        true
-                    } == true
-                    check(ready) { "Không mở được camera còn lại" }
-                    countdown(initialTimer)
-                    frames.add(captureFrame())
-                    processingFrame = withContext(Dispatchers.Default) { creativeSquare(frames.last(), 480, false) }
-                    creativeCompositing = true
-                    composite = withContext(Dispatchers.Default) { composeDual(frames, mode == CreativeCaptureMode.DUAL_SPLIT) }
                 }
                 if (mode != CreativeCaptureMode.NORMAL) {
                     val result = checkNotNull(composite)
@@ -1067,7 +1058,7 @@ fun CameraScreen(
                         capturedOriginalJpeg = null
                         capturedUploadOriginal = null
                         photoCaptureStarted = start
-                        captureDetails = if (mode == CreativeCaptureMode.BOOTH) "Photobooth · ${boothCount} ảnh" else "Dual Camera · 2 ảnh"
+                        captureDetails = "Photobooth · ${boothCount} ảnh"
                         capturedBitmap = result
                         composite = null
                     }
@@ -1082,7 +1073,6 @@ fun CameraScreen(
                 processingFrame = null
                 frames.forEach { it.recycle() }
                 composite?.recycle()
-                if (mode == CreativeCaptureMode.DUAL_PIP || mode == CreativeCaptureMode.DUAL_SPLIT) frontCamera = initialFront
                 manualBoothShutter = null
                 creativeCountdown = 0
                 creativeShot = 0
@@ -1194,18 +1184,8 @@ fun CameraScreen(
 
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
-        var editedBitmap by remember(bitmap) { mutableStateOf<Bitmap?>(null) }
-        var editTool by remember(bitmap) { mutableStateOf(nextPhotoTool ?: PhotoEditorTool.FILTER) }
-        var editOpen by remember(bitmap) { mutableStateOf(isPhoto && nextPhotoTool != null) }
-        LaunchedEffect(bitmap) { nextPhotoTool = null }
-        val photoSource = editedBitmap ?: bitmap
-        val original = capturedUploadOriginal.takeIf { editedBitmap == null }
-        if (editOpen && isPhoto) {
-            CreativePhotoEditor(photoSource, initialTool = editTool, onDismiss = { editOpen = false }, onApply = {
-                editedBitmap = it
-                editOpen = false
-            })
-        }
+        val photoSource = bitmap
+        val original = capturedUploadOriginal
         var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
         val encodingStats = remember(photoSource, isPhoto, original, prepareAttempt) {
             java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>(null)
@@ -1274,9 +1254,8 @@ fun CameraScreen(
                 previewFailed = false
                 if (preparedBytesReady) decodeAttempt++ else prepareAttempt++
             },
-            originalJpeg = capturedOriginalJpeg.takeIf { editedBitmap == null },
+            originalJpeg = capturedOriginalJpeg,
             exportBitmap = photoSource,
-            onEditPhoto = if (isPhoto) ({ editTool = PhotoEditorTool.FILTER; editOpen = true }) else null,
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
             preparedThumbnail = prepared,
@@ -1597,7 +1576,7 @@ fun CameraScreen(
 
                 if (hasCameraPermission && recording == null && !holdingShutter) {
                     CreativeToolsButton(
-                        active = creativeMode != CreativeCaptureMode.NORMAL || creativeTimer != 0 || nextPhotoTool != null,
+                        active = creativeMode != CreativeCaptureMode.NORMAL || creativeTimer != 0 || cameraLook.active,
                         enabled = !creativeBusy && !capturingPhoto && !processingVideo,
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
                         onClick = { creativeMenu = true }
@@ -1613,18 +1592,10 @@ fun CameraScreen(
                 if (creativeBusy && boothFlying == null && !creativeCompositing && manualBoothShutter == null) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (creativeShot > 0) Text("${creativeShot}/${if (creativeMode == CreativeCaptureMode.BOOTH) (creativeTemplate?.cells?.size ?: 4) else 2}", color = Color.White)
+                        if (creativeShot > 0) Text("${creativeShot}/${creativeTemplate?.cells?.size ?: 4}", color = Color.White)
                         Text(if (creativeCountdown > 0) creativeCountdown.toString() else "Đang chụp…", color = Color.White, fontSize = 32.sp)
                         TextButton(onClick = { creativeJob?.cancel() }) { Text("Hủy", color = LocketYellow) }
                     }
-                }
-                if (creativeMenu) {
-                    CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, nextPhotoTool, creativeTemplate,
-                        onDismiss = { creativeMenu = false },
-                        onApply = { mode, layout, timer, tool, template ->
-                            creativeMode = mode; creativeLayout = layout; creativeTimer = timer
-                            creativeTemplate = template; nextPhotoTool = tool; creativeMenu = false
-                        })
                 }
                 DevelopingMediaOverlay(
                     active = creativeCompositing || processingVideo,
@@ -1800,6 +1771,16 @@ fun CameraScreen(
             )
         }
 
+        // A modal belongs to the screen, not the clipped viewfinder.
+        if (creativeMenu && review == null) {
+            CreativeCaptureDialog(creativeMode, creativeLayout, creativeTimer, cameraLook, creativeTemplate,
+                onLookChange = { cameraLook = it },
+                onDismiss = { creativeMenu = false },
+                onApply = { mode, layout, timer, template ->
+                    creativeMode = mode; creativeLayout = layout; creativeTimer = timer
+                    creativeTemplate = template; creativeMenu = false
+                })
+        }
         if (review != null) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
                 ReviewChromeFade(visible = !editingCaption) {
