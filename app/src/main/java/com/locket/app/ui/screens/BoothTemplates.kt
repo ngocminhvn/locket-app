@@ -16,6 +16,9 @@ import kotlin.math.min
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas as ComposeCanvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -81,9 +84,48 @@ private fun readTemplate(dir: File): BoothTemplate? = runCatching {
     BoothTemplate(id,meta.getString("name"),parseCells(meta.getJSONArray("cells")),frame,preview,layoutOnly)
 }.getOrNull()
 
-private fun catalog(context: Context): List<BoothTemplate> =
-    root(context).listFiles()?.filter { it.isDirectory && validId.matches(it.name) }
-        ?.mapNotNull(::readTemplate)?.sortedBy { it.name.lowercase() }.orEmpty()
+private fun builtinCatalog(context: Context): List<BoothTemplate> {
+    // 306 source layouts in source order. Each record is count followed by
+    // x1,y1,x2,y2 on a 240-unit grid. Maximum edge error is four output pixels.
+    val encoded=context.assets.open("photobooth/layouts.b64").bufferedReader().use{it.readText().trim()}
+    val compressed=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT)
+    return java.util.zip.InflaterInputStream(compressed.inputStream()).use { input ->
+        val result=ArrayList<BoothTemplate>(306)
+        val folder=File(context.filesDir,"booth-builtin")
+        fun coordinate(): Int = input.read().also { require(it in 0..240) }
+        while(true) {
+            val count=input.read()
+            if(count<0)break
+            require(count in 2..4 && result.size<306)
+            val cells=List(count){i->
+                val x=coordinate();val y=coordinate();val right=coordinate();val bottom=coordinate()
+                require(right>x && bottom>y)
+                BoothCell(i,x/240f,y/240f,(right-x)/240f,(bottom-y)/240f)
+            }
+            val number=(result.size+1).toString().padStart(3,'0')
+            val id="builtin_$number"
+            val path=File(folder,id)
+            result.add(BoothTemplate(id,"Bố cục $number",cells,File(path,"frame.webp"),File(path,"preview.webp"),true))
+        }
+        check(result.size==306)
+        result
+    }
+}
+
+private fun layoutKey(template:BoothTemplate): List<Int> = template.cells.flatMap {
+    listOf(it.x,it.y,it.x+it.w,it.y+it.h).map{v->kotlin.math.round(v*240f).toInt()}
+}
+
+private fun catalog(context: Context): List<BoothTemplate> {
+    val local=root(context).listFiles()?.filter{it.isDirectory && validId.matches(it.name)}
+        ?.mapNotNull(::readTemplate)?.sortedBy{it.name.lowercase()}.orEmpty()
+    // An imported full frame can replace its matching built-in geometry.
+    val originals=local.filterNot{it.layoutOnly}.associateBy(::layoutKey)
+    val builtins=builtinCatalog(context).map{originals[layoutKey(it)]?:it}.distinctBy{it.id}
+    val used=builtins.map{it.id}.toSet()
+    val geometries=builtins.map(::layoutKey).toSet()
+    return builtins+local.filter{it.id !in used && (!it.layoutOnly || layoutKey(it) !in geometries)}
+}
 
 private data class ImportReport(val imported: Int, val generated: Int, val rejected: Int)
 
@@ -333,7 +375,11 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
     var templates by remember { mutableStateOf<List<BoothTemplate>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { templates=withContext(Dispatchers.IO){catalog(context)} }
+    LaunchedEffect(Unit) {
+        try { templates=withContext(Dispatchers.IO){catalog(context)} }
+        catch(e:CancellationException){throw e}
+        catch(e:Exception){message=e.message ?: "Không đọc được danh mục Photobooth"}
+    }
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null && !busy)scope.launch {
             busy=true;message=null
@@ -364,7 +410,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
             } finally {busy=false}
         }
     }
-    Text("Mẫu Photobooth",style=MaterialTheme.typography.titleSmall)
+    Text(if(templates.isEmpty()) "Mẫu Photobooth" else "Mẫu Photobooth · ${templates.size}",style=MaterialTheme.typography.titleSmall)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         OutlinedButton(enabled=!busy,onClick={launcher.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},
             modifier=Modifier.weight(1f)){Text("Nhập ZIP")}
@@ -381,8 +427,19 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                 if(selected?.id==template.id)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,shape)
                 .clickable(enabled=!busy){onSelect(template)}.padding(4.dp),
                 horizontalAlignment=Alignment.CenterHorizontally) {
-                AsyncImage(model=remember(template.preview){ImageRequest.Builder(context).data(template.preview).size(320).build()},
-                    contentDescription=template.name,modifier=Modifier.fillMaxWidth().aspectRatio(1f))
+                if(template.layoutOnly) {
+                    ComposeCanvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                        drawRect(androidx.compose.ui.graphics.Color(template.paperColor))
+                        template.cells.forEach{cell->
+                            drawRect(androidx.compose.ui.graphics.Color(0xffa4a4a4),
+                                topLeft=Offset(cell.x*size.width,cell.y*size.height),
+                                size=Size(cell.w*size.width,cell.h*size.height))
+                        }
+                    }
+                } else {
+                    AsyncImage(model=remember(template.preview){ImageRequest.Builder(context).data(template.preview).size(320).build()},
+                        contentDescription=template.name,modifier=Modifier.fillMaxWidth().aspectRatio(1f))
+                }
                 Text(template.name,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,style=MaterialTheme.typography.bodySmall)
                 Text(if(template.layoutOnly)"${template.cells.size} ảnh · Tự dựng" else "${template.cells.size} ảnh",
                     style=MaterialTheme.typography.labelSmall, maxLines=1,

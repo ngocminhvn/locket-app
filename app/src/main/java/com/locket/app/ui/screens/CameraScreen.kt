@@ -260,7 +260,7 @@ fun CameraScreen(
     val activeBoothTemplate = creativeTemplate.takeIf { creativeMode == CreativeCaptureMode.BOOTH && capturedBitmap == null }
     val boothTemplatePreview by produceState<Bitmap?>(null, activeBoothTemplate) {
         value = null
-        val template = activeBoothTemplate ?: return@produceState
+        val template = activeBoothTemplate?.takeUnless { it.layoutOnly } ?: return@produceState
         value = withContext(Dispatchers.IO) {
             BitmapFactory.decodeFile(template.preview.absolutePath)
         }
