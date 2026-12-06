@@ -198,17 +198,25 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
 
     fun pick(music: CaptionMusic) {
         if (selectedUrl != null) return
-        if (music.artwork != null) { finish(music); return }
+        if (music.artwork != null && music.artist.isNotBlank()) { finish(music); return }
         selectedUrl = music.spotifyUrl
         scope.launch {
             try {
                 // MusicBrainz/Broadcast supplies the actual title, artist and track relation.
-                // Spotify oEmbed only enriches the artwork; do not replace those credits.
+                // Spotify oEmbed only enriches missing artwork/artist; do not replace credits.
                 val enriched = try {
                     SpotifyCaptionSource.resolve(music.spotifyUrl)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { null }
-                finish(music.copy(artwork = enriched?.artwork))
+                val completed = music.copy(
+                    artwork = music.artwork ?: enriched?.artwork,
+                    artist = music.artist.ifBlank { enriched?.artist.orEmpty() }
+                )
+                // The original client drops music pills without artwork or artist,
+                // so refuse here instead of sending an invisible caption.
+                if (completed.artwork == null || completed.artist.isBlank()) {
+                    searchError = "Bài này thiếu ảnh bìa hoặc nghệ sĩ, Locket gốc sẽ không hiện chú thích nhạc. Hãy chọn bài khác."
+                } else finish(completed)
             } finally { selectedUrl = null }
         }
     }
@@ -233,7 +241,10 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
     }
 
     if (linkFallback) {
-        SpotifyLinkDialog(initial, onDismiss = { linkFallback = false }, onSelect = { finish(it) })
+        SpotifyLinkDialog(initial, onDismiss = { linkFallback = false }, onSelect = { music ->
+            linkFallback = false
+            if (music == null) finish(null) else pick(music)
+        })
         return
     }
 
@@ -245,6 +256,9 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
                 placeholder = { Text("Tìm bài hát, nghệ sĩ…", maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) { { IconButton(onClick = { query = "" }, enabled = !isBusy) { Icon(Icons.Default.Close, "Xóa tìm kiếm") } } } else null,
                 shape = RoundedCornerShape(24.dp), singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (normalized.length < 2) searchError?.let { message ->
+                com.locket.app.ui.components.FailureDetails(message, color = Color.White.copy(alpha = 0.75f), modifier = Modifier.padding(8.dp))
+            }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (normalized.length < 2) {
                     item { Text("Spotify", color = green, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp)) }
