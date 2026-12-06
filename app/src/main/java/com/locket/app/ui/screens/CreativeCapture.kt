@@ -29,7 +29,8 @@ internal enum class BoothLayout(val label: String) {
 }
 
 internal enum class PhotoEditorTool(val label: String) {
-    FILTER("Bộ lọc"), ADJUST("Điều chỉnh"), FRAME("Khung ảnh"), STICKER("Sticker")
+    FILTER("Bộ lọc"), ADJUST("Điều chỉnh"), FRAME("Khung ảnh"), STICKER("Sticker"),
+    BEAUTY("Làm đẹp"), EFFECT("Hiệu ứng"), BACKGROUND("Phông nền"), AR("AR ảnh tĩnh")
 }
 
 @Composable

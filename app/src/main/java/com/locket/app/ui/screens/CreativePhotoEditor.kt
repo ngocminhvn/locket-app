@@ -10,6 +10,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,7 +42,7 @@ private val presets = listOf(
 private val adjustmentNames = listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái","Vùng sáng","Vùng tối","Phai màu","Làm nét","Viền tối","Hạt phim")
 private data class PhotoEdit(val preset: Int = 0, val adjust: List<Float> = List(11) { 0f },
     val sticker: String = "", val x: Float = .5f, val y: Float = .5f, val scale: Float = .18f,
-    val angle: Float = 0f)
+    val angle: Float = 0f, val studio: StillStudioSettings = StillStudioSettings())
 
 private fun smooth(lo: Float, hi: Float, v: Float): Float {
     val t = ((v-lo)/(hi-lo)).coerceIn(0f,1f)
@@ -56,11 +57,13 @@ private fun blend(base: Float, tint: Float, screen: Boolean): Float {
 private fun channel(c: Int, shift: Int) = ((c shr shift) and 255)/255f
 
 /** Original implementation; deterministic still-image rendering, no camera analyser. */
-private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?, limit: Int): Bitmap {
+private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?, limit: Int,
+    faces: List<StudioFace>?, mask: StudioMask?, backgroundImage: Bitmap?): Bitmap {
     val result = creativeSquare(source, limit, false)
     var success = false
     try {
         val side = result.width
+        applyStudioBase(result, edit.studio, faces.orEmpty(), mask, backgroundImage)
         val preset = presets[edit.preset]
         val a = edit.adjust
         if (edit.preset != 0 || a.any { it != 0f }) {
@@ -125,13 +128,25 @@ private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?,
             }
             result.setPixels(data,0,side,0,0,side,side)
         }
+        applyStillEffect(result, edit.studio.effect)
         val canvas=Canvas(result)
-        if(frame!=null) canvas.drawBitmap(frame,null,RectF(0f,0f,side.toFloat(),side.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
-        if(edit.sticker.isNotBlank()) {
+        drawStillAr(canvas, side, edit.studio.ar, faces.orEmpty())
+        fun drawSticker(target: Canvas) {
+            if(edit.sticker.isBlank()) return
             val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=side*edit.scale; textAlign=Paint.Align.CENTER }
             val cx=side*edit.x;val cy=side*edit.y
-            canvas.save();canvas.rotate(edit.angle,cx,cy);canvas.drawText(edit.sticker,cx,cy-(p.ascent()+p.descent())/2,p);canvas.restore()
+            target.save();target.rotate(edit.angle,cx,cy);target.drawText(edit.sticker,cx,cy-(p.ascent()+p.descent())/2,p);target.restore()
         }
+        if(edit.studio.behindPerson && edit.sticker.isNotBlank() && mask != null) {
+            val layer=Bitmap.createBitmap(side,side,Bitmap.Config.ARGB_8888)
+            try {
+                drawSticker(Canvas(layer))
+                maskSticker(layer,mask)
+                canvas.drawBitmap(layer,0f,0f,null)
+            } finally { layer.recycle() }
+        }
+        if(frame!=null) canvas.drawBitmap(frame,null,RectF(0f,0f,side.toFloat(),side.toFloat()),Paint(Paint.FILTER_BITMAP_FLAG))
+        if(!edit.studio.behindPerson || mask == null) drawSticker(canvas)
         currentCoroutineContext().ensureActive()
         success=true
         return result
@@ -150,6 +165,48 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var faces by remember(source) { mutableStateOf<List<StudioFace>?>(null) }
+    var mask by remember(source) { mutableStateOf<StudioMask?>(null) }
+    var backgroundImage by remember { mutableStateOf<Bitmap?>(null) }
+    var faceFailure by remember { mutableStateOf<String?>(null) }
+    var maskFailure by remember { mutableStateOf<String?>(null) }
+    var visionRetry by remember { mutableIntStateOf(0) }
+    val needFaces = tab == PhotoEditorTool.BEAUTY.ordinal || tab == PhotoEditorTool.AR.ordinal || edit.studio.needsFaces
+    val needMask = tab == PhotoEditorTool.BACKGROUND.ordinal || edit.studio.needsMask
+    LaunchedEffect(source, needFaces, visionRetry) {
+        if (needFaces && faces == null) {
+            faceFailure = null
+            try { faces = detectStudioFaces(source) }
+            catch(e:CancellationException){throw e} catch(e:Exception){faceFailure="Không nhận diện được khuôn mặt: ${e.message.orEmpty()}"}
+        }
+    }
+    LaunchedEffect(source, needMask, visionRetry) {
+        if (needMask && mask == null) {
+            maskFailure = null
+            try { mask = detectStudioMask(source) }
+            catch(e:CancellationException){throw e} catch(e:Exception){maskFailure="Không tách được nền: ${e.message.orEmpty()}"}
+        }
+    }
+    val visionReady = (!edit.studio.needsFaces || !faces.isNullOrEmpty()) &&
+        (!edit.studio.needsMask || mask != null) &&
+        (edit.studio.background != StudioBackground.CUSTOM || backgroundImage != null)
+    val backgroundPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri:Uri? ->
+        if(uri!=null && !working) scope.launch {
+            working=true
+            try {
+                backgroundImage=withContext(Dispatchers.IO) {
+                    val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+                    require(bounds.outWidth>0 && bounds.outHeight>0) { "Ảnh nền không hợp lệ" }
+                    var sample=1
+                    while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2048)sample*=2
+                    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize=sample }) }
+                        ?: error("Không đọc được ảnh nền")
+                }
+                edit=edit.copy(studio=edit.studio.copy(background=StudioBackground.CUSTOM))
+            } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message} finally {working=false}
+        }
+    }
     val framePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri:Uri? ->
         if(uri!=null && !working) scope.launch {
             working=true
@@ -168,18 +225,20 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
             } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message} finally {working=false}
         }
     }
-    LaunchedEffect(edit,frame) {
+    LaunchedEffect(edit,frame,faces,mask,backgroundImage,visionReady) {
+        if (!visionReady) return@LaunchedEffect
         delay(100)
         try {
-            preview=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,480)}
+            preview=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,480,faces,mask,backgroundImage)}
         } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message}
     }
     AlertDialog(onDismissRequest={if(!working)onDismiss()},title={Text("Chỉnh sửa ảnh")},text={
         Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally) {
             Image((preview?:source).asImageBitmap(),null,Modifier.fillMaxWidth().aspectRatio(1f))
-            Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                listOf("Lọc","Chỉnh","Khung","Sticker").forEachIndexed { index,name ->
-                    FilterChip(tab==index,{tab=index},{Text(name)},enabled=!working)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                PhotoEditorTool.entries.forEachIndexed { index,tool ->
+                    FilterChip(tab==index,{tab=index},{Text(tool.label)},enabled=!working)
                 }
             }
             when(tab) {
@@ -206,28 +265,58 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                 }
                 2 -> { TextButton(onClick={framePicker.launch(arrayOf("image/png","image/webp"))},enabled=!working){Text("Chọn khung từ máy")}
                     TextButton(onClick={frame=null},enabled=!working&&frame!=null){Text("Bỏ khung")} }
-                else -> {
+                PhotoEditorTool.STICKER.ordinal -> {
                     OutlinedTextField(edit.sticker,{edit=edit.copy(sticker=it.take(20))},label={Text("Emoji hoặc chữ")},singleLine=true,enabled=!working)
                     Text("Ngang");Slider(edit.x,{edit=edit.copy(x=it)},enabled=!working)
                     Text("Dọc");Slider(edit.y,{edit=edit.copy(y=it)},enabled=!working)
                     Text("Kích thước");Slider(edit.scale,{edit=edit.copy(scale=it)},valueRange=.05f.. .5f,enabled=!working)
                     Text("Xoay");Slider(edit.angle,{edit=edit.copy(angle=it)},valueRange=-180f..180f,enabled=!working)
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(edit.studio.behindPerson,{edit=edit.copy(studio=edit.studio.copy(behindPerson=it))},enabled=!working)
+                        Text("Đặt sau người")
+                    }
                 }
+                PhotoEditorTool.BEAUTY.ordinal -> {
+                    if (faces?.isEmpty() == true) Text("Không tìm thấy khuôn mặt trong ảnh.")
+                    StudioBeautyControls(edit.studio, !working && !faces.isNullOrEmpty()) { edit=edit.copy(studio=it) }
+                }
+                PhotoEditorTool.EFFECT.ordinal -> StudioChoiceList(StudioEffect.entries, edit.studio.effect,
+                    { it.label }, !working) { edit=edit.copy(studio=edit.studio.copy(effect=it)) }
+                PhotoEditorTool.BACKGROUND.ordinal -> {
+                    StudioChoiceList(StudioBackground.entries.filter { it != StudioBackground.CUSTOM }, edit.studio.background,
+                        { it.label }, !working) { edit=edit.copy(studio=edit.studio.copy(background=it)) }
+                    TextButton(enabled=!working,onClick={backgroundPicker.launch(arrayOf("image/*"))}){Text("Chọn ảnh nền")}
+                    if(edit.studio.background==StudioBackground.CUSTOM) Text("Đang dùng ảnh nền của bạn")
+                }
+                PhotoEditorTool.AR.ordinal -> {
+                    if(faces?.isEmpty()==true) Text("Không tìm thấy khuôn mặt trong ảnh.")
+                    StudioChoiceList(StudioAr.entries, edit.studio.ar, { it.label }, !working && !faces.isNullOrEmpty()) {
+                        edit=edit.copy(studio=edit.studio.copy(ar=it))
+                    }
+                }
+            }
+            if ((needFaces && faces==null && faceFailure==null) || (needMask && mask==null && maskFailure==null)) {
+                Text("Đang phân tích ảnh trên thiết bị…")
+            }
+            if ((needFaces && faceFailure!=null) || (needMask && maskFailure!=null)) {
+                if(needFaces) faceFailure?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                if(needMask) maskFailure?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+                TextButton(onClick={visionRetry++}){Text("Thử lại")}
             }
             error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
             if(working) CircularProgressIndicator(Modifier.size(24.dp))
         }
-    },confirmButton={TextButton(enabled=!working,onClick={
+    },confirmButton={TextButton(enabled=!working && visionReady,onClick={
         if(edit==PhotoEdit() && frame==null){onDismiss();return@TextButton}
         working=true
         scope.launch {
             try {
-                val output=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,1920)}
+                val output=withContext(Dispatchers.Default){renderPhoto(source,edit,frame,1920,faces,mask,backgroundImage)}
                 onApply(output)
             }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{working=false}
         }
     }){Text("Áp dụng")}},dismissButton={
-        Row {TextButton(enabled=!working,onClick={edit=PhotoEdit();frame=null;error=null}){Text("Đặt lại")}
+        Row {TextButton(enabled=!working,onClick={edit=PhotoEdit();frame=null;backgroundImage=null;error=null}){Text("Đặt lại")}
             TextButton(enabled=!working,onClick=onDismiss){Text("Hủy")} }
     })
 }
