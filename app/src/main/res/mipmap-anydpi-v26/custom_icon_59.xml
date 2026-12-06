@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background>
-        <inset android:drawable="@drawable/custom_icon_59" android:inset="-16.7%" />
-    </background>
-    <foreground android:drawable="@drawable/ic_icon_foreground_transparent" />
-</adaptive-icon>
