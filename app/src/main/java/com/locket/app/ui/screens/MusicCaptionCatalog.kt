@@ -21,11 +21,15 @@ internal data class MusicSearchHit(
     val artist: String,
     val spotifyUrl: String? = null,
     val artwork: String? = null,
-    val coverHint: String? = null
+    val coverHint: String? = null,
+    val previewUrl: String? = null,
+    val appleMusicUrl: String? = null
 ) {
     constructor(music: CaptionMusic) : this(music.spotifyUrl, music.title, music.artist, music.spotifyUrl, music.artwork)
 
-    fun linkedMusic(): CaptionMusic? = spotifyUrl?.let { CaptionMusic(it, title, artist, artwork) }
+    fun linkedMusic(): CaptionMusic? =
+        if (spotifyUrl == null && appleMusicUrl == null) null
+        else CaptionMusic(spotifyUrl.orEmpty(), title, artist, artwork, previewUrl, appleMusicUrl)
 }
 
 internal object MusicCaptionCatalog {
@@ -146,12 +150,54 @@ internal object MusicCaptionCatalog {
         }
     }
 
+    private suspend fun itunesSearch(query: String): List<MusicSearchHit> = withContext(Dispatchers.IO) {
+        val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
+            .addQueryParameter("term", query)
+            .addQueryParameter("entity", "song")
+            .addQueryParameter("limit", "15")
+            .build()
+        client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+            .execute().use { response ->
+                if (!response.isSuccessful) return@withContext emptyList()
+                val rows = JSONObject(response.body?.string() ?: return@withContext emptyList())
+                    .optJSONArray("results") ?: return@withContext emptyList()
+                (0 until rows.length()).mapNotNull { i ->
+                    val row = rows.optJSONObject(i) ?: return@mapNotNull null
+                    val title = row.optString("trackName").trim()
+                    val artist = row.optString("artistName").trim()
+                    if (title.isBlank() || artist.isBlank()) return@mapNotNull null
+                    MusicSearchHit(
+                        key = "itunes:" + row.optLong("trackId"),
+                        title = title,
+                        artist = artist,
+                        artwork = row.optString("artworkUrl100").replace("100x100bb", "600x600bb")
+                            .takeIf { it.startsWith("https://") },
+                        previewUrl = row.optString("previewUrl").takeIf { it.startsWith("https://") },
+                        appleMusicUrl = row.optString("trackViewUrl").takeIf { it.startsWith("https://") }
+                    )
+                }.distinctBy { it.title.lowercase(Locale.ROOT) to it.artist.lowercase(Locale.ROOT) }
+            }
+    }
+
     suspend fun search(raw: String, onResults: (List<MusicSearchHit>) -> Unit) {
         val query = raw.trim().take(100)
         if (query.length < 2) { onResults(emptyList()); return }
         val key = query.lowercase(Locale.ROOT)
         synchronized(cacheLock) { queryCache[key]?.takeIf { now() - it.first < TTL } }?.let {
             onResults(it.second)
+            return
+        }
+        // iTunes Search first: fast, no key, carries artwork/preview/Apple link.
+        // MusicBrainz (1 req/s, frequent 503) is only the fallback.
+        val itunes = try { itunesSearch(query) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { emptyList() }
+        if (itunes.isNotEmpty()) {
+            synchronized(cacheLock) {
+                queryCache[key] = now() to itunes
+                while (queryCache.size > 24) queryCache.remove(queryCache.keys.first())
+            }
+            onResults(itunes)
             return
         }
         val phrase = escaped(query)

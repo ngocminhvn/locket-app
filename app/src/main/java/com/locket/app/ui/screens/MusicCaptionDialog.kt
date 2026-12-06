@@ -50,7 +50,7 @@ internal data class CaptionMusic(
         payload = JsonObject().apply {
             addProperty("song_title", title)
             addProperty("artist", artist)
-            addProperty("spotify_url", spotifyUrl)
+            if (spotifyUrl.isNotBlank()) addProperty("spotify_url", spotifyUrl)
             previewUrl?.let { addProperty("preview_url", it) }
             appleMusicUrl?.let { addProperty("apple_music_url", it) }
             // oEmbed does not supply ISRC. Never invent it.
@@ -95,7 +95,7 @@ internal object SpotifyCaptionSource {
      *  Spotify oEmbed first, then iTunes Search matched on title + artist. */
     suspend fun enrich(music: CaptionMusic): CaptionMusic = withContext(Dispatchers.IO) {
         var result = music
-        if (result.artwork == null || result.artist.isBlank()) {
+        if ((result.artwork == null || result.artist.isBlank()) && result.spotifyUrl.isNotBlank()) {
             runCatching { resolve(result.spotifyUrl) }.getOrNull()?.let { oembed ->
                 result = result.copy(
                     artwork = result.artwork ?: oembed.artwork,

@@ -73,11 +73,15 @@ internal object RecentCaptionMusic {
             buildList {
                 for (i in 0 until minOf(array.length(), 20)) {
                     val row = array.optJSONObject(i) ?: continue
-                    val link = SpotifyCaptionSource.canonicalTrack(row.optString("url")) ?: continue
+                    val link = SpotifyCaptionSource.canonicalTrack(row.optString("url")).orEmpty()
+                    val apple = row.optString("apple").takeIf { it.startsWith("https://") }
+                    if (link.isBlank() && apple == null) continue
                     val title = row.optString("title").trim()
                     val artist = row.optString("artist").trim()
                     if (title.isNotBlank() && artist.isNotBlank())
-                        add(CaptionMusic(link, title, artist, row.optString("artwork").takeIf { it.startsWith("https://") }))
+                        add(CaptionMusic(link, title, artist,
+                            row.optString("artwork").takeIf { it.startsWith("https://") },
+                            row.optString("preview").takeIf { it.startsWith("https://") }, apple))
                 }
             }
         }.getOrDefault(emptyList())
@@ -85,11 +89,14 @@ internal object RecentCaptionMusic {
 
     fun remember(context: Context, music: CaptionMusic) {
         val key = key() ?: return
-        val items = (listOf(music) + read(context)).distinctBy { it.spotifyUrl }.take(20)
+        val items = (listOf(music) + read(context))
+            .distinctBy { it.spotifyUrl.ifBlank { it.appleMusicUrl.orEmpty() } }.take(20)
         val array = JSONArray().apply {
             items.forEach { item -> put(JSONObject().apply {
                 put("url", item.spotifyUrl); put("title", item.title); put("artist", item.artist)
                 item.artwork?.let { put("artwork", it) }
+                item.previewUrl?.let { put("preview", it) }
+                item.appleMusicUrl?.let { put("apple", it) }
             }) }
         }
         context.getSharedPreferences("caption_music", Context.MODE_PRIVATE).edit().putString(key, array.toString()).apply()
