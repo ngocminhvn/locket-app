@@ -77,16 +77,67 @@ internal object AppearancePrefs {
         else -> listOf(LocketBlack, LocketBlack)
     }
     fun cameraBrush(index: Int): Brush = Brush.verticalGradient(cameraColors(index))
+    // Manifest component names use the namespace, not an overridden applicationId.
+    private const val launcherPrefix = "com.locket.app.LauncherIcon"
+
+    private fun component(c: Context, index: Int) =
+        ComponentName(c.packageName, launcherPrefix + index)
+
+    @Suppress("DEPRECATION")
+    private fun enabledLauncherIcons(c: Context): Set<Int> =
+        c.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(c.packageName),
+            0
+        ).mapNotNull { resolved ->
+            val name = resolved.activityInfo.name
+            if (!name.startsWith(launcherPrefix)) null
+            else name.removePrefix(launcherPrefix).toIntOrNull()?.takeIf { it in icons.indices }
+        }.toSet()
+
+    // Reconcile the cached choice when opening the icon picker, not on every notification.
+    fun launcherIcon(c: Context): Int {
+        val saved = icon(c)
+        val enabled = enabledLauncherIcons(c)
+        val actual = if (saved in enabled) saved else enabled.minOrNull() ?: saved
+        if (actual != saved) prefs(c).edit().putInt("icon", actual).apply()
+        return actual
+    }
+
+    @Synchronized
     fun setIcon(c: Context, index: Int) {
         require(index in icons.indices)
         val pm = c.packageManager
-        fun component(i: Int) = ComponentName(c.packageName, c.packageName + ".LauncherIcon" + i)
-        // Enable first so a launcher target always exists. The real activity stays enabled.
-        pm.setComponentEnabledSetting(component(index), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-        icons.indices.filter { it != index }.forEach {
-            pm.setComponentEnabledSetting(component(it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        val enabled = enabledLauncherIcons(c)
+        val enableTarget = index !in enabled
+        val disableOthers = enabled.filter { it != index }
+        val flags = PackageManager.DONT_KILL_APP
+
+        if (enableTarget || disableOthers.isNotEmpty()) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                val changes = buildList {
+                    if (enableTarget) add(PackageManager.ComponentEnabledSetting(
+                        component(c, index), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags
+                    ))
+                    disableOthers.forEach { other ->
+                        add(PackageManager.ComponentEnabledSetting(
+                            component(c, other), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags
+                        ))
+                    }
+                }
+                pm.setComponentEnabledSettings(changes)
+            } else {
+                // Older Android: enable first, so a launcher target always exists.
+                if (enableTarget) pm.setComponentEnabledSetting(
+                    component(c, index), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, flags
+                )
+                disableOthers.forEach { other ->
+                    pm.setComponentEnabledSetting(
+                        component(c, other), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, flags
+                    )
+                }
+            }
         }
-        prefs(c).edit().putInt("icon", index).apply()
+        if (icon(c) != index) prefs(c).edit().putInt("icon", index).apply()
     }
 }
 
@@ -100,7 +151,10 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
     }
     val moments by viewModel.moments.collectAsState()
     val photo = moments.firstOrNull()
-    var icon by remember { mutableIntStateOf(AppearancePrefs.icon(context)) }
+    var icon by remember(context, page) {
+        mutableIntStateOf(if (page == "icon") runCatching { AppearancePrefs.launcherIcon(context) }
+            .getOrElse { AppearancePrefs.icon(context) } else AppearancePrefs.icon(context))
+    }
     var frame by remember { mutableIntStateOf(AppearancePrefs.frame(context)) }
     var theme by remember { mutableIntStateOf(AppearancePrefs.cameraTheme(context)) }
     val pager = rememberPagerState(initialPage = theme) { AppearancePrefs.themes.size }
