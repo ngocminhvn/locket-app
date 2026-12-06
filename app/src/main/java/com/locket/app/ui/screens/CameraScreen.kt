@@ -140,20 +140,21 @@ fun CameraScreen(
     val friends by viewModel.friends.collectAsState()
     // Use the same cached group snapshot as Conversations, including on tab re-entry.
     val cachedGroupRows by viewModel.groupRows.collectAsState()
-    val groups = remember(currentUser.uid, friends, cachedGroupRows) {
+    val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, cachedGroupRows.orEmpty())
+    val groups = remember(currentUser.uid, groupProfiles, cachedGroupRows) {
         val owner = currentUser.uid
         fun com.google.gson.JsonObject.string(key: String): String? = get(key)
             ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
-        val friendsByUid = friends.associateBy { it.uid }
         cachedGroupRows?.mapNotNull { row ->
             val id = row.string("id") ?: return@mapNotNull null
             val members = row.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
                 ?.mapNotNull { it.takeIf { u -> u.isJsonObject }?.asJsonObject?.string("user_id") }.orEmpty()
             if (owner !in members) return@mapNotNull null
-            val title = row.string("name") ?: members.filter { it != owner }.mapNotNull { uid ->
-                friendsByUid[uid]?.let { it.displayName.ifBlank { it.username } }?.takeIf { it.isNotBlank() }
-            }.joinToString(", ").ifBlank { "Nhóm" }
-            MomentRecipientGroup(id, title, row.string("image_url"), members)
+            val title = row.string("name") ?: members.filter { it != owner }.joinToString(", ") { uid ->
+                groupMemberName(uid, groupProfiles)
+            }.ifBlank { "Nhóm" }
+            MomentRecipientGroup(id, title, row.string("image_url"), members,
+                groupProfiles.filterKeys { it in members })
         }?.distinctBy { it.id }
     }
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }

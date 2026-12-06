@@ -131,7 +131,6 @@ internal fun GroupsBrowseDialog(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val yellow = LocketYellow
-    val names = remember(friends) { friends.associateBy { it.uid } }
     val currentUser by viewModel.currentUser.collectAsState()
 
     val sharedGroups by viewModel.groupRows.collectAsState()
@@ -176,10 +175,16 @@ internal fun GroupsBrowseDialog(
     }
     val group = groups.firstOrNull { it.string("id") == id }
     val members = group?.rows("users").orEmpty().mapNotNull { it.string("user_id") }
+    val historicalUids = remember(records) {
+        records.flatMap { row ->
+            listOfNotNull(row.string("user_id"), row.obj("content")?.string("user_id"))
+        }.toSet()
+    }
+    val names = rememberGroupMemberProfiles(viewModel, owner, friends, groups, historicalUids)
 
     fun name(uid: String?): String = when {
         uid == owner -> currentUser.displayName.ifBlank { "Bạn" }
-        else -> names[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid.orEmpty() }
+        else -> groupMemberName(uid, names)
     }
 
     fun title(row: JsonObject): String =

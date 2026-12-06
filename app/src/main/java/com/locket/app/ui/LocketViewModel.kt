@@ -825,6 +825,37 @@ class LocketViewModel(
         }
     )
     internal val groupRows = _groupRows.asStateFlow()
+    private val _groupMemberProfiles = MutableStateFlow<Map<String, Friend>>(emptyMap())
+    internal val groupMemberProfiles = _groupMemberProfiles.asStateFlow()
+    private val groupProfileLock = Mutex()
+    private val groupProfileAttempts = mutableMapOf<String, Long>()
+
+    // Only called by a composed group surface, never by a worker or polling loop.
+    // Cached profiles remain usable even when their owner is no longer a friend.
+    internal suspend fun resolveGroupMemberProfiles(account: String, uids: Set<String>) = groupProfileLock.withLock {
+        if (!activeAccount(account) || account.isBlank()) return@withLock
+        val ids = uids.filter { it.isNotBlank() && it != account }
+        if (ids.isEmpty()) return@withLock
+        val known = _friends.value.filter { it.uid in uids }
+        apiClient.rememberGroupMemberNames(known)
+        val cached = apiClient.cachedGroupMemberNames(ids)
+        fun publish(rows: Map<String, Pair<String, String>>) {
+            if (!activeAccount(account)) return
+            val profiles = rows.filter { (uid, pair) -> pair.first.isNotBlank() && pair.first != uid }
+                .mapValues { (uid, pair) -> Friend(uid, "", pair.first, pair.second) }
+            if (profiles.isNotEmpty()) _groupMemberProfiles.value = _groupMemberProfiles.value + profiles
+        }
+        publish(cached)
+        val timestamp = now()
+        val missing = ids.filter { uid ->
+            uid !in cached && uid !in _groupMemberProfiles.value &&
+                (groupProfileAttempts[uid]?.let { timestamp - it >= 60_000L } ?: true)
+        }
+        if (missing.isEmpty()) return@withLock
+        missing.forEach { groupProfileAttempts[it] = timestamp }
+        val resolved = apiClient.resolveUserNames(missing)
+        if (activeAccount(account)) publish(resolved)
+    }
     private val _groupEventVersion = MutableStateFlow(0L)
     internal val groupEventVersion = _groupEventVersion.asStateFlow()
     private val groupSyncLock = Mutex()
@@ -2428,6 +2459,8 @@ class LocketViewModel(
                 onError(result.exceptionOrNull()?.message ?: "Lỗi xóa bạn")
                 return@launch
             }
+            // Preserve the last known identity for group and historical messages.
+            apiClient.rememberGroupMemberNames(_friends.value.filter { it.uid == targetUid })
             val updated = _friends.value.filter { it.uid != targetUid }
             _friends.value = updated
             cache.saveFriends(updated)
@@ -3155,6 +3188,8 @@ class LocketViewModel(
         inboxListenJob?.cancel(); inboxListenJob = null
         groupListenJob?.cancel(); groupListenJob = null
         _groupRows.value = null
+        _groupMemberProfiles.value = emptyMap()
+        groupProfileAttempts.clear()
         _groupEventVersion.value = 0L
         friendsLive = false; conversationsLive = false
         _feedRealtime.value = false

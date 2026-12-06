@@ -56,6 +56,7 @@ fun ConversationsScreen(
     var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     val cachedGroupRows by viewModel.groupRows.collectAsState()
     val groupRows = cachedGroupRows.orEmpty()
+    val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows)
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
@@ -112,8 +113,7 @@ fun ConversationsScreen(
 
             // Conversation List
             val conversationListState = rememberLazyListState()
-            val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
-            val unifiedEntries = remember(conversations, groupRows, friendsByUid, currentUser.uid) {
+            val unifiedEntries = remember(conversations, groupRows, groupProfiles, currentUser.uid) {
                 val directEntries = conversations.map { conv ->
                     ConversationListEntry.Direct(
                         conv = conv,
@@ -127,7 +127,7 @@ fun ConversationsScreen(
                         .orEmpty()
                     val groupName = row.get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
                         ?: memberUids.filter { it != currentUser.uid }.joinToString(", ") { uid ->
-                            friendsByUid[uid]?.let { it.displayName.ifBlank { it.username } }.orEmpty().ifBlank { uid }
+                            groupMemberName(uid, groupProfiles)
                         }.ifBlank { "Nhóm" }
                     val imageUrl = row.get("image_url")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
                     val latest = row.get("latest_message")?.takeIf { it.isJsonObject }?.asJsonObject
@@ -187,7 +187,7 @@ fun ConversationsScreen(
                                 GroupAvatar(
                                     imageUrl = entry.imageUrl,
                                     memberUids = entry.memberUids,
-                                    friendsByUid = friendsByUid,
+                                    friendsByUid = groupProfiles,
                                     ownerUid = currentUser.uid,
                                     modifier = Modifier.size(59.dp),
                                     showRing = true

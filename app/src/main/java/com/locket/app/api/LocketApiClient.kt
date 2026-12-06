@@ -148,6 +148,28 @@ class LocketApiClient(
             else nameCache.putIfAbsent(key, storedName(friend.uid) ?: CachedName(friend.displayName to friend.avatarUrl, 0L))
         }
     }
+    // Group identities outlive friendships; reuse the account-scoped profile cache.
+    internal fun rememberGroupMemberNames(friends: List<Friend>) {
+        val account = getUid() ?: return
+        for (friend in friends) {
+            val name = friend.displayName.takeIf { it.isNotBlank() && it != friend.uid }
+                ?: friend.username.takeIf { it.isNotBlank() && it != friend.uid } ?: continue
+            val pair = name to friend.avatarUrl
+            if (storedName(friend.uid)?.value != pair) {
+                cacheName(friend.uid, pair, account, friend.username)
+            }
+        }
+    }
+
+    internal fun cachedGroupMemberNames(uids: List<String>): Map<String, Pair<String, String>> {
+        val account = avatarProfiles.account()?.takeIf { it.uid == getUid() }
+        return cachedUserNames(uids).filter { (uid, pair) ->
+            pair.first.isNotBlank() && pair.first != uid
+        }.mapValues { (uid, pair) ->
+            pair.first to (account?.let { avatarProfiles.source(it, uid, pair.second).url } ?: pair.second)
+        }
+    }
+
     fun clearUserNameCache() = nameCache.clear()
     private fun cachedUserNames(uids: List<String>): Map<String, Pair<String, String>> =
         uids.distinct().mapNotNull { uid -> cachedName(uid)?.value?.let { uid to it } }.toMap()

@@ -89,7 +89,10 @@ import kotlinx.coroutines.flow.first
 import java.util.Date
 import java.util.Locale
 
-internal data class MomentRecipientGroup(val id: String, val name: String, val imageUrl: String?, val memberUids: List<String>)
+internal data class MomentRecipientGroup(
+    val id: String, val name: String, val imageUrl: String?, val memberUids: List<String>,
+    val memberProfiles: Map<String, Friend> = emptyMap()
+)
 
 internal class MomentReviewSlots(
     val editingCaption: Boolean,
@@ -136,7 +139,6 @@ internal fun rememberMomentReviewSlots(
     var sendAll by remember(bitmap, selfUid, streakRecovery) { mutableStateOf(!streakRecovery && replyToFriend == null) }
     var selfOnly by remember(bitmap, selfUid, streakRecovery) { mutableStateOf(streakRecovery) }
     var selectedGroupId by remember(bitmap, selfUid) { mutableStateOf<String?>(null) }
-    val friendsByUid = remember(friends) { friends.associateBy { it.uid } }
     var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
     var text by remember(bitmap) { mutableStateOf("") }
     var location by remember(bitmap) { mutableStateOf("") }
@@ -665,7 +667,7 @@ internal fun rememberMomentReviewSlots(
                 items(if (streakRecovery) emptyList() else groups, key = { "group:${it.id}" }) { group ->
                     RecipientAvatar(group.name, "", selectedGroupId == group.id, false, !isPosting, itemWidth,
                         groupContent = {
-                            GroupAvatar(group.imageUrl, group.memberUids, friendsByUid, selfUid, Modifier.fillMaxSize())
+                            GroupAvatar(group.imageUrl, group.memberUids, group.memberProfiles, selfUid, Modifier.fillMaxSize())
                         }) {
                         val next = if (selectedGroupId == group.id) null else group.id
                         sendAll = false
