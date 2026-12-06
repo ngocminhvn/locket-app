@@ -60,7 +60,8 @@
             android:layout_margin="4dp"
             android:padding="9dp"
             android:src="@drawable/widget_refresh_icon"
-            android:contentDescription="Làm mới widget" />
+            android:contentDescription="Làm mới widget"
+            android:visibility="gone" />
         <ProgressBar
             android:id="@+id/widget_refresh_loading"
             android:layout_width="40dp"
