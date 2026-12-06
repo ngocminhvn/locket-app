@@ -50,8 +50,13 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Verify bundled Photobooth frames
-        run: python3 scripts/prepare-photobooth-frames.py
+      - name: Verify bundled Photobooth frames (when supplied)
+        run: |
+          if compgen -G 'app/src/main/assets/photobooth/frames/*.webp' > /dev/null; then
+            python3 scripts/prepare-photobooth-frames.py
+          else
+            echo "No bundled frames; Photobooth picker disabled."
+          fi
 
       - name: Validate committed FCM configuration
         run: |

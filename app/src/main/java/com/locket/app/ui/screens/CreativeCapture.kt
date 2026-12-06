@@ -79,7 +79,11 @@ internal fun CreativeCaptureDialog(timer: Int,
     var selectedVideoQuality by remember { mutableStateOf(videoQuality) }
     var adjustment by remember { mutableIntStateOf(0) }
     val dismiss = { onLookChange(initialLook); onDismiss() }
-    var selectedTemplate by remember { mutableStateOf(template) }
+    val context=LocalContext.current
+    val hasBoothFrames=remember(context) {
+        runCatching { context.assets.list("photobooth/frames")?.any { it.endsWith(".webp") } == true }.getOrDefault(false)
+    }
+    var selectedTemplate by remember { mutableStateOf(template.takeIf { hasBoothFrames }) }
     ModalBottomSheet(onDismissRequest = dismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 340.dp)
@@ -89,8 +93,10 @@ internal fun CreativeCaptureDialog(timer: Int,
                 Text("Công cụ",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                 TextButton(onClick={onLookChange(CameraLook())}) { Text("Đặt lại",color=LocketYellow) }
             }
-            BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
-            HorizontalDivider()
+            if(hasBoothFrames) {
+                BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
+                HorizontalDivider()
+            }
             Text("Bộ lọc",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
             val filterSymbols=listOf("◯","💎","☀️","❄️","🌤️","🌸","📷","🎞️","◐","◼")
             LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {

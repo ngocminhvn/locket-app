@@ -1,2 +1,2 @@
-Build Dev: correct original frame ID validation
-Source: 308f574b4071d2fda001273a2bff35b1e9f5917c
+Build Dev: temporarily omit unavailable Photobooth frames
+Source: 1d9021ae9d27625454c67e701b6d7fde596c3a38
