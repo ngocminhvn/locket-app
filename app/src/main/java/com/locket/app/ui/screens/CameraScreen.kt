@@ -1408,9 +1408,12 @@ fun CameraScreen(
                         }
                     }
 
-                    CameraZoomControls(zoomLimits, pinchingCamera, boundCamera != null && (!videoSession || boundVideoSession),
-                        zoomRatio = { cameraZoomRatio },
-                        requestZoom = { ratio -> boundCamera?.let { requestZoom(it, ratio) } })
+                    // Keep pinch zoom; do not occupy the viewfinder with a zoom pill.
+                    if (pinchingCamera) {
+                        Text(formatCameraZoom(cameraZoomRatio), color = Color.White, fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
+                    }
                     cameraError?.let { error ->
                         com.locket.app.ui.components.FailureDetails(error, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     }
@@ -1698,55 +1701,6 @@ private class CameraControlUpdates {
     var exposure: Int? = null
     var zoomRequest: ListenableFuture<Void>? = null
     var exposureRequest: ListenableFuture<Int>? = null
-}
-
-@Composable
-private fun BoxScope.CameraZoomControls(
-    limits: ZoomState?,
-    pinching: Boolean,
-    enabled: Boolean,
-    zoomRatio: () -> Float,
-    requestZoom: (Float) -> Unit
-) {
-    if (limits != null && limits.maxZoomRatio - limits.minZoomRatio > 0.01f) {
-        val presets = remember(limits.minZoomRatio, limits.maxZoomRatio) {
-            cameraQuickZoomRatios(limits.minZoomRatio, limits.maxZoomRatio)
-        }
-        val currentRatio = zoomRatio()
-        if (pinching) {
-            Text(formatCameraZoom(currentRatio), color = Color.White, fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp))
-        } else {
-            Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                presets.forEach { ratio ->
-                    val selected = abs(currentRatio - ratio) < 0.04f
-                    Box(Modifier.size(40.dp, 34.dp).clip(CircleShape)
-                        .background(if (selected) Color(0xFFFFD77C) else Color.Transparent)
-                        .clickable(enabled = enabled) {
-                            requestZoom(ratio)
-                        }
-                        .semantics { this.selected = selected },
-                        contentAlignment = Alignment.Center) {
-                        Text(formatCameraZoom(ratio), color = if (selected) Color.Black else Color.White,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (presets.none { abs(currentRatio - it) < 0.04f }) {
-                    Text(formatCameraZoom(currentRatio), color = LocketYellow,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 5.dp))
-                }
-            }
-        }
-    }
 }
 
 /** Cached rounded-square perimeter; progress reads state in the draw phase only. */
