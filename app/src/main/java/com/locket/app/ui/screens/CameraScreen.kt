@@ -81,6 +81,8 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -268,6 +270,8 @@ fun CameraScreen(
     var creativeTimer by remember { mutableIntStateOf(0) }
     var creativeMenu by remember { mutableStateOf(false) }
     var cameraLook by remember { mutableStateOf(CameraLook()) }
+    var toolPhotoQuality by remember { mutableStateOf(CameraToolQuality.AUTO) }
+    var toolVideoQuality by remember { mutableStateOf(CameraToolQuality.AUTO) }
     val previewLook = if (holdingShutter || recording != null || videoSession || capturedBitmap != null)
         CameraLook() else cameraLook
     LaunchedEffect(previewView,previewLook) { setLiveCameraLook(previewView,previewLook) }
@@ -323,12 +327,19 @@ fun CameraScreen(
 
     // Video keeps its own standard session when a photo extension is selected.
     val requestedExtension = if (videoSession) ExtensionMode.NONE else cameraPreferences.extension
-    val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE && cameraPreferences.highQualityPhoto
+    val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE &&
+        (toolPhotoQuality == CameraToolQuality.HIGH ||
+            (toolPhotoQuality == CameraToolQuality.AUTO && cameraPreferences.highQualityPhoto))
+    val preferredVideoQuality = when(toolVideoQuality){
+        CameraToolQuality.HIGH -> Quality.FHD
+        CameraToolQuality.LOW -> Quality.SD
+        else -> Quality.HD
+    }
     val requestedVideoHdr = videoSession && cameraPreferences.videoHdr && frontCamera !in hdrFailedLenses
     val capabilities = remember(context.applicationContext) { mutableMapOf<CameraSelector, CameraCapabilities>() }
     val extensionSelectors = remember(context.applicationContext) { mutableMapOf<Pair<CameraSelector, Int>, CameraSelector>() }
     DisposableEffect(hasCameraPermission, cameraSelector, lifecycleOwner, previewView, requestedExtension,
-        videoSession, requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
+        videoSession, requestedVideoHdr, requestedHighQuality, preferredVideoQuality, cameraPreferences.stabilization,
         cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused) {
         var active = true
         var provider: ProcessCameraProvider? = null
@@ -437,11 +448,11 @@ fun CameraScreen(
                         val range = if (hdr && standard.hlgVideo) DynamicRange.HLG_10_BIT else DynamicRange.SDR
                         val selector = if (range == DynamicRange.HLG_10_BIT) {
                             val supported = standard.videoCapabilities.getSupportedQualities(range)
-                            val quality = listOf(Quality.HD, Quality.FHD, Quality.SD, Quality.UHD)
+                            val quality = listOf(preferredVideoQuality, Quality.HD, Quality.FHD, Quality.SD, Quality.UHD).distinct()
                                 .firstOrNull { it in supported } ?: supported.firstOrNull()
                                 ?: error("Không có chất lượng video HDR phù hợp")
                             QualitySelector.from(quality)
-                        } else QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
+                        } else QualitySelector.from(preferredVideoQuality, FallbackStrategy.lowerQualityOrHigherThan(preferredVideoQuality))
                         val recorder = Recorder.Builder().setQualitySelector(selector).build()
                         VideoCapture.Builder(recorder).apply {
                             setMirrorMode(if (cameraPreferences.mirror) MirrorMode.MIRROR_MODE_ON_FRONT_ONLY else MirrorMode.MIRROR_MODE_OFF)
@@ -692,6 +703,7 @@ fun CameraScreen(
         if (capture == null || holdingShutter || videoSession || recording != null || processingVideo || capturingPhoto || capturedBitmap != null) return
         capturingPhoto = true
         val lookAtCapture = cameraLook
+        val photoLimit = toolPhotoQuality.photoLimit
         val captureStarted = SystemClock.elapsedRealtime()
         val lens = if (frontCamera) "Camera trước" else "Camera sau"
         val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
@@ -743,7 +755,7 @@ fun CameraScreen(
             }
 
             val flip = frontCamera && !cameraPreferences.mirror
-            if (!flip && !lookAtCapture.active) {
+            if (!flip && !lookAtCapture.active && maxOf(frame.width,frame.height)<=photoLimit) {
                 showFrame(frame)
                 capturingPhoto = false
             } else {
@@ -753,7 +765,7 @@ fun CameraScreen(
                     var mirrored: Bitmap? = null
                     try {
                         withContext(Dispatchers.Default) {
-                            mirrored = bakeCameraLook(frame,lookAtCapture,flip)
+                            mirrored = bakeCameraLook(frame,lookAtCapture,flip,photoLimit)
                         }
                         showFrame(checkNotNull(mirrored))
                         mirrored = null
@@ -788,13 +800,13 @@ fun CameraScreen(
                     val crop = stillCropForPreview(image, previewSensorRegion)
                     val rawPhoto = imageProxyToBitmap(image, mirrorPhoto, bytes, crop)
                     photo = rawPhoto
-                    if (lookAtCapture.active) {
-                        photo = bakeCameraLook(rawPhoto,lookAtCapture)
+                    if (lookAtCapture.active || maxOf(rawPhoto.width,rawPhoto.height)>photoLimit) {
+                        photo = bakeCameraLook(rawPhoto,lookAtCapture,limit=photoLimit)
                         rawPhoto.recycle()
                     } else originalJpeg = bytes
                     // A raw still may differ from the actual preview crop or mirror.
                     // Only pass through when it represents the very same square frame.
-                    if (!lookAtCapture.active && !mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
+                    if (originalJpeg != null && !mirrorPhoto && image.imageInfo.rotationDegrees == 0 &&
                         image.width == image.height && crop.left == 0 && crop.top == 0 &&
                         crop.width() == image.width && crop.height() == image.height &&
                         bytes.size < com.locket.app.ui.MOMENT_IMAGE_LIMIT) uploadOriginal = bytes
@@ -992,6 +1004,7 @@ fun CameraScreen(
         if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) { takePhoto(); return }
         val mode = creativeMode
         val boothLook = cameraLook
+        val boothLimit = minOf(1920,toolPhotoQuality.photoLimit)
         val initialTimer = creativeTimer
         val template = creativeTemplate
         val boothCount = template?.cells?.size ?: 0
@@ -1014,7 +1027,7 @@ fun CameraScreen(
                     check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
                     val flip = frontCamera && !cameraPreferences.mirror
                     return withContext(Dispatchers.Default) {
-                        val square=creativeSquare(raw,1920,flip)
+                        val square=creativeSquare(raw,boothLimit,flip)
                         if(!boothLook.active) square else try { bakeCameraLook(square,boothLook) }
                         finally { square.recycle() }
                     }
@@ -1392,6 +1405,11 @@ fun CameraScreen(
                 returnFrame?.let { frame ->
                     Image(remember(frame) { frame.asImageBitmap() }, null, Modifier.matchParentSize(),
                         contentScale = ContentScale.Crop)
+                }
+                if (hasCameraPermission && returnFrame == null && previewLook.effect == LiveCameraEffect.VHS) {
+                    Canvas(Modifier.matchParentSize()) {
+                        drawIntoCanvas { drawCameraEffectOverlay(it.nativeCanvas,size.width,size.height,previewLook.effect) }
+                    }
                 }
                 if (hasCameraPermission) {
                     // This transparent gesture surface is below the controls, so tapping
@@ -1777,10 +1795,14 @@ fun CameraScreen(
 
         // A modal belongs to the screen, not the clipped viewfinder.
         if (creativeMenu && review == null) {
-            CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,
+            CreativeCaptureDialog(creativeTimer, cameraLook, creativeTemplate,toolPhotoQuality,toolVideoQuality,
                 onLookChange = { cameraLook = it },
                 onDismiss = { creativeMenu = false },
-                onApply = { timer, template ->
+                onApply = { timer, template, photoQuality, videoQuality ->
+                    if(toolPhotoQuality!=photoQuality || toolVideoQuality!=videoQuality) {
+                        resumeZoom=cameraZoomRatio
+                    }
+                    toolPhotoQuality=photoQuality;toolVideoQuality=videoQuality
                     creativeTimer = timer; creativeTemplate = template; creativeMenu = false
                 })
         }

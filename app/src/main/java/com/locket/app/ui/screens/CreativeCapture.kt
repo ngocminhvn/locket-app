@@ -5,6 +5,12 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyRow
@@ -64,11 +70,13 @@ internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Mo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CreativeCaptureDialog(timer: Int,
-    look: CameraLook, template: BoothTemplate?, onLookChange: (CameraLook) -> Unit,
-    onDismiss: () -> Unit, onApply: (Int, BoothTemplate?) -> Unit) {
+    look: CameraLook, template: BoothTemplate?, photoQuality: CameraToolQuality, videoQuality: CameraToolQuality,
+    onLookChange: (CameraLook) -> Unit,
+    onDismiss: () -> Unit, onApply: (Int, BoothTemplate?, CameraToolQuality, CameraToolQuality) -> Unit) {
     var seconds by remember { mutableIntStateOf(timer) }
     val initialLook = remember { look }
-    var colorTab by remember { mutableIntStateOf(0) }
+    var selectedPhotoQuality by remember { mutableStateOf(photoQuality) }
+    var selectedVideoQuality by remember { mutableStateOf(videoQuality) }
     var adjustment by remember { mutableIntStateOf(0) }
     val dismiss = { onLookChange(initialLook); onDismiss() }
     var selectedTemplate by remember { mutableStateOf(template) }
@@ -76,35 +84,37 @@ internal fun CreativeCaptureDialog(timer: Int,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = 340.dp)
             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Công cụ", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.SpaceBetween) {
+                Text("Công cụ",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                TextButton(onClick={onLookChange(CameraLook())}) { Text("Đặt lại",color=LocketYellow) }
+            }
             BoothTemplatePicker(selectedTemplate) { selectedTemplate = it }
-            Text("Hẹn giờ chụp", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0, 3, 5, 10).forEach { value ->
-                    FilterChip(seconds == value, { seconds = value }, { Text(if (value == 0) "Tắt" else "${value}s") })
+            HorizontalDivider()
+            Text("Bộ lọc",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            val filterSymbols=listOf("◯","💎","☀️","❄️","🌤️","🌸","📷","🎞️","◐","◼")
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(CameraColorPreset.entries.toList()) { preset ->
+                    CameraCircleOption(preset.label,filterSymbols[preset.ordinal],look.preset==preset) {
+                        onLookChange(look.copy(preset=preset))
+                    }
                 }
             }
             HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(colorTab == 0, { colorTab = 0 }, { Text("Bộ lọc") }, modifier = Modifier.weight(1f))
-                FilterChip(colorTab == 1, { colorTab = 1 }, { Text("Điều chỉnh") }, modifier = Modifier.weight(1f))
-                TextButton(onClick = { onLookChange(CameraLook()) }) { Text("Đặt lại") }
+            Text("Chỉnh sửa",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            val names=listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái")
+            val symbols=listOf("☀️","◐","🎨","🌡️","💧")
+            val values=listOf(look.exposure,look.contrast,look.saturation,look.warmth,look.tint)
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(names.indices.toList()) { index ->
+                    CameraCircleOption(names[index],symbols[index],adjustment==index) { adjustment=index }
+                }
             }
-            if (colorTab == 0) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(CameraColorPreset.entries.toList()) { preset ->
-                        FilterChip(look.preset == preset, { onLookChange(look.copy(preset=preset)) }, { Text(preset.label) })
-                    }
-                }
-            } else {
-                val names=listOf("Độ sáng","Tương phản","Bão hòa","Nhiệt độ","Sắc thái")
-                val values=listOf(look.exposure,look.contrast,look.saturation,look.warmth,look.tint)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(names.indices.toList()) { index ->
-                        FilterChip(adjustment==index,{adjustment=index},{Text(names[index])})
-                    }
-                }
-                Slider(values[adjustment], { value ->
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text(names[adjustment],style=MaterialTheme.typography.bodySmall,maxLines=1,
+                    overflow=TextOverflow.Ellipsis,modifier=Modifier.width(82.dp))
+                Slider(values[adjustment],{ value ->
                     onLookChange(when(adjustment){
                         0->look.copy(exposure=value)
                         1->look.copy(contrast=value)
@@ -112,14 +122,76 @@ internal fun CreativeCaptureDialog(timer: Int,
                         3->look.copy(warmth=value)
                         else->look.copy(tint=value)
                     })
-                },valueRange=-1f..1f)
+                },valueRange=-1f..1f,modifier=Modifier.weight(1f),
+                    colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=LocketYellow,
+                        inactiveTrackColor=MaterialTheme.colorScheme.outlineVariant))
+                Text((values[adjustment]*100).roundToInt().toString(),modifier=Modifier.width(34.dp),
+                    textAlign=TextAlign.End,fontWeight=FontWeight.SemiBold)
             }
+            HorizontalDivider()
+            Text("Hiệu ứng",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                items(LiveCameraEffect.entries.toList()) { effect ->
+                    CameraCircleOption(effect.label,effect.symbol,look.effect==effect) {
+                        onLookChange(look.copy(effect=effect))
+                    }
+                }
+            }
+            HorizontalDivider()
+            Text("Cấu hình camera",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            Text("⏱️ Hẹn giờ",style=MaterialTheme.typography.bodyMedium)
+            LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                items(listOf(0,3,5,10)) { value ->
+                    CameraConfigPill(if(value==0)"Tắt" else "${value} giây",seconds==value){seconds=value}
+                }
+            }
+            Text("📷 Chất lượng ảnh",style=MaterialTheme.typography.bodyMedium)
+            CameraQualityRow(selectedPhotoQuality){selectedPhotoQuality=it}
+            Text("🎥 Chất lượng video",style=MaterialTheme.typography.bodyMedium)
+            CameraQualityRow(selectedVideoQuality){selectedVideoQuality=it}
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = dismiss) { Text("Hủy") }
-            TextButton(onClick = { onApply(seconds, selectedTemplate) }) { Text("Xong") }
+            TextButton(onClick = { onApply(seconds, selectedTemplate, selectedPhotoQuality, selectedVideoQuality) }) { Text("Xong") }
         }
         Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun CameraCircleOption(label:String,symbol:String,selected:Boolean,onClick:()->Unit) {
+    val foreground=if(selected)LocketYellow else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.width(74.dp).selectable(selected=selected,onClick=onClick),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(if(selected)2.dp else 0.dp,if(selected)LocketYellow else Color.Transparent,CircleShape),
+            contentAlignment=Alignment.Center) {
+            Text(symbol,fontSize=25.sp)
+        }
+        Text(label,color=foreground,fontWeight=if(selected)FontWeight.SemiBold else FontWeight.Normal,
+            style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis,
+            textAlign=TextAlign.Center)
+    }
+}
+
+@Composable
+private fun CameraConfigPill(label:String,selected:Boolean,onClick:()->Unit) {
+    val fill=if(selected)MaterialTheme.colorScheme.onSurface else Color.Transparent
+    Box(Modifier.clip(CircleShape).background(fill).border(1.dp,
+        if(selected)fill else MaterialTheme.colorScheme.outlineVariant,CircleShape)
+        .selectable(selected=selected,onClick=onClick).padding(horizontal=14.dp,vertical=9.dp),
+        contentAlignment=Alignment.Center) {
+        Text(label,color=if(selected)MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurfaceVariant,
+            style=MaterialTheme.typography.labelLarge,maxLines=1)
+    }
+}
+
+@Composable
+private fun CameraQualityRow(selected:CameraToolQuality,onSelect:(CameraToolQuality)->Unit) {
+    LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        items(CameraToolQuality.entries.toList()) { q ->
+            CameraConfigPill(q.label,q==selected){onSelect(q)}
+        }
     }
 }
 

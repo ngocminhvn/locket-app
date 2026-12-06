@@ -18,10 +18,19 @@ internal enum class CameraColorPreset(val label: String, val saturation: Float =
     MONO("Đen trắng",0f,1.1f,5f), NOIR("Noir",0f,1.5f,-5f)
 }
 
+internal enum class CameraToolQuality(val label:String,val photoLimit:Int) {
+    AUTO("Tự động",Int.MAX_VALUE), HIGH("Cao",Int.MAX_VALUE), MEDIUM("Vừa",960), LOW("Thấp",480)
+}
+internal enum class LiveCameraEffect(val label:String,val symbol:String) {
+    NONE("Không","🚫"), DREAM("Mơ màng","☁️"), SUN("Ánh nắng","🌅"),
+    OLD("Phim cũ","🎞️"), VHS("VHS","📼")
+}
+
 internal data class CameraLook(
     val preset: CameraColorPreset = CameraColorPreset.ORIGINAL,
     val exposure: Float = 0f, val contrast: Float = 0f,
-    val saturation: Float = 0f, val warmth: Float = 0f, val tint: Float = 0f
+    val saturation: Float = 0f, val warmth: Float = 0f, val tint: Float = 0f,
+    val effect: LiveCameraEffect = LiveCameraEffect.NONE
 ) {
     val active: Boolean get() = this != CameraLook()
 
@@ -42,6 +51,17 @@ internal data class CameraLook(
             0f,0f,blue,0f,offset,
             0f,0f,0f,1f,0f
         )))
+        val fx=when(effect) {
+            LiveCameraEffect.NONE -> null
+            LiveCameraEffect.DREAM -> ColorMatrix(floatArrayOf(.84f,0f,0f,0f,38f,0f,.84f,0f,0f,34f,0f,0f,.84f,0f,40f,0f,0f,0f,1f,0f))
+            LiveCameraEffect.SUN -> ColorMatrix(floatArrayOf(.90f,0f,0f,0f,25f,0f,.90f,0f,0f,15f,0f,0f,.85f,0f,5f,0f,0f,0f,1f,0f))
+            LiveCameraEffect.OLD -> ColorMatrix().apply {
+                setSaturation(.35f)
+                postConcat(ColorMatrix(floatArrayOf(.8f,0f,0f,0f,35f,0f,.8f,0f,0f,24f,0f,0f,.8f,0f,12f,0f,0f,0f,1f,0f)))
+            }
+            LiveCameraEffect.VHS -> ColorMatrix().apply { setSaturation(.75f) }
+        }
+        if(fx!=null)m.postConcat(fx)
         return ColorMatrixColorFilter(m)
     }
 }
@@ -59,15 +79,30 @@ internal fun setLiveCameraLook(view: PreviewView, look: CameraLook) {
 }
 
 // Only called for actual captures; no continuous bitmap readback.
-internal fun bakeCameraLook(source: Bitmap, look: CameraLook, flip: Boolean = false): Bitmap {
-    if(!look.active && !flip)return source
-    val out=Bitmap.createBitmap(source.width,source.height,Bitmap.Config.ARGB_8888)
+internal fun bakeCameraLook(source: Bitmap, look: CameraLook, flip: Boolean = false, limit:Int=Int.MAX_VALUE): Bitmap {
+    val scale=minOf(1f,limit.toFloat()/maxOf(source.width,source.height))
+    if(!look.active && !flip && scale==1f)return source
+    val w=(source.width*scale).toInt().coerceAtLeast(1)
+    val h=(source.height*scale).toInt().coerceAtLeast(1)
+    val out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     try {
         val canvas=Canvas(out)
+        canvas.save()
+        canvas.scale(w.toFloat()/source.width,h.toFloat()/source.height)
         if(flip){canvas.translate(source.width.toFloat(),0f);canvas.scale(-1f,1f)}
         val paint=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         if(look.active)paint.colorFilter=look.colorFilter()
         canvas.drawBitmap(source,0f,0f,paint)
+        canvas.restore()
+        drawCameraEffectOverlay(canvas,w.toFloat(),h.toFloat(),look.effect)
         return out
     } catch(e:Throwable){out.recycle();throw e}
+}
+
+// Identical normalized scanlines on the live view and exported still.
+internal fun drawCameraEffectOverlay(canvas:Canvas,width:Float,height:Float,effect:LiveCameraEffect) {
+    if(effect!=LiveCameraEffect.VHS)return
+    val paint=Paint().apply{color=0x33000000}
+    val step=height/60f
+    repeat(60){i->val y=i*step;canvas.drawRect(0f,y,width,y+step*.22f,paint)}
 }

@@ -67,7 +67,7 @@ internal fun BoothTemplatePicker(selected:BoothTemplate?,onSelect:(BoothTemplate
         catch(e:CancellationException){throw e}
         catch(_:Exception){error=true;templates=emptyList()}
     }
-    Text("Photobooth",style=MaterialTheme.typography.titleSmall)
+    Text("Photobooth",style=MaterialTheme.typography.titleMedium,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold)
     val shape=RoundedCornerShape(10.dp)
     LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         item(key="normal") {
