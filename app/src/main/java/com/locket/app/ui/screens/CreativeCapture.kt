@@ -2,9 +2,6 @@ package com.locket.app.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.BitmapShader
-import android.graphics.Matrix
-import android.graphics.Shader
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -35,7 +32,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.semantics.contentDescription
@@ -222,17 +218,14 @@ internal fun composeBooth(frames: List<Bitmap>, template: BoothTemplate, overlay
 internal fun BoothCaptureGuide(
     template: BoothTemplate,
     frames: List<Bitmap>,
-    flying: Bitmap?,
+    filling: Bitmap?,
     progress: () -> Float,
     modifier: Modifier = Modifier,
     templatePreview: Bitmap? = null
 ) {
     val cells = template.cells
-    val count = cells.size
-    Box(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/$count ảnh" }) {
-        // Isolate the static guide from the animated photo: only the moving
-        // layer reads animation state, so the decorated card is not rebuilt every frame.
-        Spacer(Modifier.matchParentSize().graphicsLayer().drawWithCache {
+    Spacer(modifier.semantics { contentDescription = "Photobooth: ${frames.size}/${cells.size} ảnh" }
+        .drawWithCache {
             val side = minOf(95.dp.toPx(), size.width*.255f, size.height*.34f)
             val left = size.width - side - 12.dp.toPx()
             val top = size.height - side + 16.dp.toPx()
@@ -245,55 +238,43 @@ internal fun BoothCaptureGuide(
             val emptyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xffdddddd.toInt() }
             val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 }
             val overlayPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-            val slots = cells.map { it.shot to it.rect(left, top, side) }
+            val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            // Cache slot and crop geometry. During fill, only the new photo's opacity changes.
+            val slots = cells.map { cell ->
+                val rect = cell.rect(left, top, side)
+                val image = frames.getOrNull(cell.shot) ?: filling.takeIf { cell.shot == frames.size }
+                val crop = image?.let { bitmap ->
+                    val ratio = rect.width() / rect.height()
+                    val srcRatio = bitmap.width.toFloat() / bitmap.height
+                    val w = if (srcRatio > ratio) (bitmap.height * ratio).roundToInt() else bitmap.width
+                    val h = if (srcRatio < ratio) (bitmap.width / ratio).roundToInt() else bitmap.height
+                    val x = (bitmap.width - w) / 2
+                    val y = (bitmap.height - h) / 2
+                    Rect(x, y, x+w, y+h)
+                }
+                Triple(cell.shot, rect, image to crop)
+            }
             onDrawBehind {
                 if (side > 1f) drawIntoCanvas { target ->
                     val canvas = target.nativeCanvas
+                    val t = if (filling != null) progress().coerceIn(0f, 1f) else 1f
+                    val fillAlpha = ((1f - (1f-t)*(1f-t))*255).roundToInt()
                     canvas.drawRoundRect(shadow, side*.07f, side*.07f, shadowPaint)
                     canvas.save()
                     canvas.clipPath(clip)
                     canvas.drawRoundRect(card, corner, corner, cardPaint)
-                    slots.forEach { (shot, rect) ->
-                        val image = frames.getOrNull(shot)
-                        if (image != null) drawCrop(canvas, image, rect)
-                        else canvas.drawRect(rect, emptyPaint)
+                    slots.forEach { (shot, rect, photo) ->
+                        val (image, crop) = photo
+                        if (image != null && crop != null) {
+                            val isFilling = filling != null && shot == frames.size
+                            if (isFilling) canvas.drawRect(rect, emptyPaint)
+                            photoPaint.alpha = if (isFilling) fillAlpha else 255
+                            canvas.drawBitmap(image, crop, rect, photoPaint)
+                        } else canvas.drawRect(rect, emptyPaint)
                     }
                     templatePreview?.let { canvas.drawBitmap(it, null, card, overlayPaint) }
                     canvas.restore()
                 }
             }
         })
-        if (flying != null) {
-            Spacer(Modifier.matchParentSize().drawWithCache {
-                val side = minOf(95.dp.toPx(), size.width*.255f, size.height*.34f)
-                val left = size.width - side - 12.dp.toPx()
-                val top = size.height - side + 16.dp.toPx()
-                val destination = cells.firstOrNull { it.shot == frames.size }?.rect(left, top, side)
-                val startSide = minOf(size.width, size.height)*.78f
-                val from = RectF((size.width-startSide)/2f, (size.height-startSide)/2f,
-                    (size.width+startSide)/2f, (size.height+startSide)/2f)
-                val moving = RectF()
-                val matrix = Matrix()
-                val shader = BitmapShader(flying, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
-                val startRadius = 24.dp.toPx()
-                val endRadius = side*.012f
-                onDrawBehind {
-                    if (side > 1f && destination != null) {
-                        val t = progress().coerceIn(0f, 1f)
-                        fun lerp(a: Float, b: Float) = a + (b-a)*t
-                        moving.set(lerp(from.left, destination.left), lerp(from.top, destination.top),
-                            lerp(from.right, destination.right), lerp(from.bottom, destination.bottom))
-                        val scale = maxOf(moving.width()/flying.width, moving.height()/flying.height)
-                        matrix.setScale(scale, scale)
-                        matrix.postTranslate(moving.centerX()-flying.width*scale/2f,
-                            moving.centerY()-flying.height*scale/2f)
-                        shader.setLocalMatrix(matrix)
-                        val radius = lerp(startRadius, endRadius)
-                        drawIntoCanvas { it.nativeCanvas.drawRoundRect(moving, radius, radius, paint) }
-                    }
-                }
-            })
-        }
-    }
 }

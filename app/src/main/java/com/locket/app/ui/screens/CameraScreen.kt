@@ -49,7 +49,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -281,8 +281,8 @@ fun CameraScreen(
     // These small, immutable thumbnails are only retained during a booth run.
     // Full-size captures stay in the capture coroutine and are recycled there.
     var boothThumbnails by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
-    var boothFlying by remember { mutableStateOf<Bitmap?>(null) }
-    val boothFlight = remember { Animatable(0f) }
+    var boothFilling by remember { mutableStateOf<Bitmap?>(null) }
+    val boothFill = remember { Animatable(0f) }
     LaunchedEffect(cameraCovered) { if (cameraCovered) creativeJob?.cancel() }
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -984,7 +984,7 @@ fun CameraScreen(
         if (creativeBusy) {
             if (creativeMode == CreativeCaptureMode.BOOTH && creativeTimer == 0) {
                 // A tap while a manual booth is waiting takes the next shot.
-                // Ignore extra taps during capture, flight animation or export.
+                // Ignore extra taps during capture, fill animation or export.
                 if (boundCamera != null && videoStreamReady &&
                     previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
                     manualBoothShutter?.complete(Unit)
@@ -1040,7 +1040,7 @@ fun CameraScreen(
                     takePhoto()
                 } else if (mode == CreativeCaptureMode.BOOTH) {
                     boothThumbnails = emptyList()
-                    boothFlying = null
+                    boothFilling = null
                     repeat(boothCount) { index ->
                         creativeShot = index + 1
                         if (initialTimer > 0) {
@@ -1053,12 +1053,12 @@ fun CameraScreen(
                         val shot = captureFrame()
                         frames.add(shot)
                         val thumb = withContext(Dispatchers.Default) { creativeSquare(shot, 480, false) }
-                        boothFlight.snapTo(0f)
-                        boothFlying = thumb
-                        boothFlight.animateTo(1f, tween(durationMillis = 340, easing = FastOutSlowInEasing))
-                        // Fill the exact captured slot only after the flight ends.
+                        boothFill.snapTo(0f)
+                        boothFilling = thumb
+                        boothFill.animateTo(1f, tween(durationMillis = 170, easing = LinearEasing))
+                        // Commit the thumbnail after its in-place fade completes.
                         boothThumbnails = boothThumbnails + thumb
-                        boothFlying = null
+                        boothFilling = null
                     }
                     processingFrame = boothThumbnails.lastOrNull()
                     creativeCompositing = true
@@ -1083,7 +1083,7 @@ fun CameraScreen(
             catch (e: Exception) {
                 if (screenActive) com.locket.app.ui.components.reportFailure(e.message ?: "Không thể chụp ảnh")
             } finally {
-                boothFlying = null
+                boothFilling = null
                 boothThumbnails = emptyList()
                 creativeCompositing = false
                 processingFrame = null
@@ -1610,7 +1610,8 @@ fun CameraScreen(
                             .background(Color.Black.copy(alpha = .45f), RoundedCornerShape(20.dp))
                     ) { Text("Hủy", color = Color.White) }
                 }
-                if (creativeBusy && boothFlying == null && !creativeCompositing && manualBoothShutter == null) {
+                if (creativeBusy && !creativeCompositing && manualBoothShutter == null &&
+                    (creativeMode == CreativeCaptureMode.NORMAL || creativeCountdown > 0)) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .55f), RoundedCornerShape(18.dp))
                         .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (creativeShot > 0) Text("${creativeShot}/${creativeTemplate?.cells?.size ?: 0}", color = Color.White)
@@ -1624,6 +1625,14 @@ fun CameraScreen(
                     modifier = Modifier.matchParentSize(),
                     label = if (processingVideo) "Đang xử lý…" else null
                 )
+                // Visual shutter pulse only; the captured bitmap never includes this overlay.
+                if (boothFilling != null) {
+                    Box(Modifier.matchParentSize().graphicsLayer {
+                        val t = boothFill.value
+                        alpha = if (t < .15f) .55f * (t / .15f)
+                            else .55f * (1f - (t - .15f) / .50f).coerceIn(0f, 1f)
+                    }.background(Color.White))
+                }
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
                 // The recorder owns the duration and size limits; this is visual feedback only.
                 if (recording != null || holdingShutter) {
@@ -1638,8 +1647,8 @@ fun CameraScreen(
                 }
                 if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) {
                     creativeTemplate?.let { frame ->
-                        BoothCaptureGuide(frame, boothThumbnails, boothFlying,
-                            progress = { boothFlight.value }, modifier = Modifier.matchParentSize(),
+                        BoothCaptureGuide(frame, boothThumbnails, boothFilling,
+                            progress = { boothFill.value }, modifier = Modifier.matchParentSize(),
                             templatePreview = boothTemplatePreview)
                     }
                 }
@@ -1754,7 +1763,7 @@ fun CameraScreen(
                             !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
                             // Booth capture reads and snapshots the bitmap and lens on the main
                             // thread before background processing. Switching during processing
-                            // or flight is safe; the next shot waits for the new preview.
+                            // or fill is safe; the next shot waits for the new preview.
                             // Ignore repeated flips only while CameraX is rebinding.
                             if (creativeMode == CreativeCaptureMode.BOOTH && !videoStreamReady) return@clickable
                             returnFrame = null
