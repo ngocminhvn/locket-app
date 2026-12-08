@@ -646,8 +646,6 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                                 }
                             }
                         }
-                        errors[moment.id]?.let { Text("Không làm mới được: $it", color = LocketRed, fontSize = 12.sp,
-                            modifier = Modifier.padding(12.dp)) }
                     }
                 }
             }
