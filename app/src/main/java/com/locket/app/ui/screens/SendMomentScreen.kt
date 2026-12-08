@@ -73,7 +73,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.model.Friend
@@ -552,7 +551,7 @@ internal fun rememberMomentReviewSlots(
                 }
                 if (onEditPhoto != null && !editingText) {
                     CreativeToolsButton(active = false, enabled = !isPosting && !saving,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
                         onClick = onEditPhoto)
                 }
                 DevelopingMediaOverlay(

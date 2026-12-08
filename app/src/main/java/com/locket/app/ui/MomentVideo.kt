@@ -222,10 +222,10 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
             if (rendered && !failed) IconButton(
                 onClick = { VideoSoundPreference.toggle(context) },
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(48.dp)
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(48.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(42.dp)
                         .background(captionMaterialBackground(captionBlur), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -233,7 +233,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
                         imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                         contentDescription = if (muted) "Bật tiếng" else "Tắt tiếng",
                         tint = Color.White,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

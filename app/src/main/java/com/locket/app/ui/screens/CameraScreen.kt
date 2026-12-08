@@ -1603,7 +1603,7 @@ fun CameraScreen(
                 // Flash Icon Toggle in Top-Left of Viewfinder
                 Box(
                     modifier = Modifier
-                        .padding(start = 20.dp, top = 22.dp)
+                        .padding(start = 14.dp, top = 14.dp)
                         .size(42.dp)
                         .clip(CircleShape)
                         .clickable(enabled = (hasFlash || (frontCamera && cameraPreferences.selfieFlash && !extensionActive && activity != null)) &&
@@ -1643,7 +1643,7 @@ fun CameraScreen(
                     CreativeToolsButton(
                         active = creativeMode != CreativeCaptureMode.NORMAL || creativeTimer != 0 || cameraLook.active,
                         enabled = !creativeBusy && !capturingPhoto && !processingVideo,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 20.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
                         onClick = { creativeMenu = true }
                     )
                 }

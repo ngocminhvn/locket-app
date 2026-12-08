@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.model.Friend
 import com.locket.app.storage.SessionManager
-import com.locket.app.ui.components.SkeletonAsyncImage
 import com.locket.app.ui.theme.*
 
 class WidgetConfigActivity : ComponentActivity() {

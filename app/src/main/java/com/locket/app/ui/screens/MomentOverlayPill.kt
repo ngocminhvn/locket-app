@@ -26,7 +26,7 @@ import com.locket.app.model.CaptionOverlay
 import com.locket.app.model.CaptionSymbol
 import com.locket.app.model.captionSymbol
 import com.locket.app.model.Moment
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -122,7 +122,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val backgroundImage = data?.backgroundImage.orEmpty()
     if (backgroundImage.isNotBlank()) {
         Box(modifier.clip(shape)) {
-            SkeletonAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
+            MediaAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             PillContent(data, type, label, foreground, Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
         }
@@ -163,7 +163,8 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
             Icon(vector, null, modifier = Modifier.size(22.dp), tint = tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
-            "image" -> if (name.startsWith("https://")) SkeletonAsyncImage(name, null, Modifier.size(22.dp))
+            "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(22.dp),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit)
             else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(20.dp))
         }
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,

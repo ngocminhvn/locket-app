@@ -1,5 +1,7 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,23 +9,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.nativeCanvas
 import com.locket.app.model.AvatarFallback
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.painter.ColorPainter
-import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -34,76 +29,9 @@ import com.locket.app.storage.AvatarImages
 import com.locket.app.storage.AvatarProfiles
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.decode.DataSource
 import coil.request.ImageRequest
 import com.locket.app.LocketApplication
-
-/**
- * A cheap, static skeleton rather than an animated shimmer per row. No extra
- * network request and no synthetic photo. The existing parent clips its shape.
- */
-private class ImageSkeletonPainter(private val visible: State<Boolean>) : Painter() {
-    override val intrinsicSize: Size = Size.Unspecified
-    override fun DrawScope.onDraw() {
-        if (!visible.value || size.width <= 0f || size.height <= 0f) return
-        drawRect(Brush.horizontalGradient(
-            colors = listOf(Color(0xFF252527), Color(0xFF38383A), Color(0xFF252527)),
-            startX = 0f, endX = size.width
-        ))
-    }
-}
-
-@Composable
-internal fun SkeletonAsyncImage(
-    model: Any?,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    placeholder: Painter? = null,
-    error: Painter? = null,
-    contentScale: ContentScale = ContentScale.Fit,
-    onLoading: ((AsyncImagePainter.State.Loading) -> Unit)? = null,
-    onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
-    onError: ((AsyncImagePainter.State.Error) -> Unit)? = null,
-    showSkeleton: Boolean = true
-) {
-    val app = LocalContext.current.applicationContext as? LocketApplication
-    // All friend/post images keep their normal Coil model and cache behavior.
-    // Only a URL belonging to the signed-in user can resolve to the private file.
-    val snapshot = if (app != null && model is String && app.sessionManager.isLoggedIn &&
-        model == app.sessionManager.currentUser.profilePictureUrl) {
-        val current by app.ownAvatarStore.snapshot.collectAsState()
-        current
-    } else null
-    val actualModel = remember(model, snapshot, app) {
-        if (app != null && model is String && snapshot != null && snapshot.requestedUrl == model &&
-            app.sessionManager.isLoggedIn && snapshot.owner == app.sessionManager.currentUser.uid) {
-            snapshot.file ?: if (snapshot.loading) null else model
-        } else model
-    }
-    // Avoid a placeholder flash on a fast RAM/disk hit without restarting the request.
-    val loading = remember(actualModel) { mutableStateOf(false) }
-    val showLoading = remember(actualModel) { mutableStateOf(false) }
-    LaunchedEffect(loading.value, showSkeleton, actualModel) {
-        showLoading.value = false
-        if (loading.value && showSkeleton) {
-            delay(120)
-            if (loading.value) showLoading.value = true
-        }
-    }
-    val skeleton = remember(showLoading) { ImageSkeletonPainter(showLoading) }
-    val unavailable = remember { ColorPainter(Color(0xFF252527)) }
-    AsyncImage(
-        model = actualModel,
-        contentDescription = contentDescription,
-        modifier = modifier,
-        placeholder = placeholder ?: skeleton.takeIf { showSkeleton },
-        error = error ?: unavailable.takeIf { showSkeleton },
-        fallback = placeholder ?: unavailable.takeIf { showSkeleton },
-        contentScale = contentScale,
-        onLoading = { loading.value = true; onLoading?.invoke(it) },
-        onSuccess = { loading.value = false; showLoading.value = false; onSuccess?.invoke(it) },
-        onError = { loading.value = false; showLoading.value = false; onError?.invoke(it) }
-    )
-}
 
 /** Retained tabs keep their layout and drawn image without starting new requests. */
 internal val LocalTabMediaActive = staticCompositionLocalOf { true }
@@ -123,11 +51,21 @@ internal fun MediaAsyncImage(
     val account = app.avatarProfiles.account()
     key(account, identity) {
         var displayed by remember { mutableStateOf<Painter?>(null) }
+        // Fade in only the first image this slot ever shows, and only when it
+        // was not already in the memory cache. A retained image being
+        // replaced, or a memory hit, appears instantly with no fade.
+        var fadeIn by remember { mutableStateOf(false) }
+        val fadeAlpha by animateFloatAsState(
+            targetValue = if (fadeIn) 1f else 0f,
+            animationSpec = tween(durationMillis = 180),
+            label = "mediaFirstLoadFade"
+        )
+        val imageModifier = modifier.graphicsLayer { alpha = if (fadeIn) fadeAlpha else 1f }
         if (LocalTabMediaActive.current && model != null) {
             AsyncImage(
                 model = model,
                 contentDescription = contentDescription,
-                modifier = modifier,
+                modifier = imageModifier,
                 contentScale = contentScale,
                 transform = { state ->
                     when (state) {
@@ -140,6 +78,10 @@ internal fun MediaAsyncImage(
                     when (state) {
                         is AsyncImagePainter.State.Loading -> onLoading?.invoke(state)
                         is AsyncImagePainter.State.Success -> {
+                            if (displayed == null &&
+                                state.result.dataSource != DataSource.MEMORY_CACHE) {
+                                fadeIn = true
+                            }
                             displayed = state.painter
                             onSuccess?.invoke(state)
                         }
@@ -149,7 +91,7 @@ internal fun MediaAsyncImage(
                 }
             )
         } else {
-            displayed?.let { Image(it, contentDescription, modifier, contentScale = contentScale) }
+            displayed?.let { Image(it, contentDescription, imageModifier, contentScale = contentScale) }
         }
     }
 }
