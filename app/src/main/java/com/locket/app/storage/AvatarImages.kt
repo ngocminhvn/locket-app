@@ -10,6 +10,7 @@ import coil.decode.DataSource
 import coil.decode.ImageSource
 import coil.fetch.Fetcher
 import coil.fetch.SourceResult
+import coil.imageLoader
 import coil.intercept.Interceptor
 import coil.request.CachePolicy
 import coil.request.ErrorResult
