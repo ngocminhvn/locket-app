@@ -143,7 +143,8 @@ fun LocketTopBar(
     onLeadingBack: (() -> Unit)? = null,
     leadingContainerProgress: () -> Float = transitionProgress,
     leadingIconProgress: () -> Float = { 1f },
-    showLeadingAction: Boolean = true
+    showLeadingAction: Boolean = true,
+    plainTitle: Boolean = false
 ) {
     Row(
         modifier = Modifier
@@ -175,10 +176,11 @@ fun LocketTopBar(
             modifier = Modifier
                 .height(46.dp)
                 .locketHeaderTransition(transitionProgress)
-                .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
+                .then(if (plainTitle) Modifier.clip(CircleShape)
+                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = if (plainTitle) 4.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -188,9 +190,9 @@ fun LocketTopBar(
             Text(
                 text = title,
                 color = Color.White,
-                fontSize = 18.sp,
+                fontSize = if (plainTitle) 21.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
-                autoSize = compactLabelSize(18.sp),
+                autoSize = compactLabelSize(if (plainTitle) 21.sp else 18.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
