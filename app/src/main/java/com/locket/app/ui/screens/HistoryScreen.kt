@@ -189,7 +189,6 @@ fun HistoryScreen(
     // Keep it local to History; the feed and full-screen photo viewer retain their ambient tint.
     val ambient = AmbientPalette(Color(0xFF251E16), Color(0xFF2D251A), Color(0xFF251D14))
     val topRampColor = ambient.top
-    val bottomRampColor = ambient.bottom
     val cellPx = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
     LaunchedEffect(oldestVisibleMonth, index, cellPx) {
         val monthIndex = calendarMonths.indexOf(oldestVisibleMonth)
@@ -295,10 +294,6 @@ fun HistoryScreen(
             if (!sharedProfileAvatar) LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
                 Modifier.align(Alignment.CenterEnd))
         }
-
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .height(88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
-            .background(Brush.verticalGradient(listOf(Color.Transparent, bottomRampColor))))
 
         rewindMonth?.let { month ->
             val playlist = rewindMoments
