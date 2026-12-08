@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +97,9 @@ fun ConversationsScreen(
 
     val sharedAmbient = LocalMainAmbient.current
     val ambient = sharedAmbient ?: rememberAmbientPalette(null, AmbientMode.CONVERSATION)
+    val avatarBackground = lerp(ambient.middle, Color.White, 0.08f)
+    val groupBackground = lerp(ambient.middle, Color.White, 0.04f)
+    val avatarRing = lerp(ambient.middle, Color.White, 0.18f)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -148,7 +153,7 @@ fun ConversationsScreen(
                 )
             }
 
-            val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(54f, density) }
+            val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(49f, density) }
             LaunchedEffect(conversationListState, unifiedEntries, avatarPx, canLoad) {
                 if (!canLoad) return@LaunchedEffect
                 snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
@@ -167,111 +172,113 @@ fun ConversationsScreen(
                 contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
                 items(unifiedEntries, key = { it.key }) { entry ->
-                    when (entry) {
-                        is ConversationListEntry.Group -> {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedGroupId = entry.id }
-                                    .heightIn(min = 84.dp)
-                                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                GroupAvatar(
-                                    imageUrl = entry.imageUrl,
-                                    memberUids = entry.memberUids,
-                                    friendsByUid = groupProfiles,
-                                    ownerUid = currentUser.uid,
-                                    modifier = Modifier.size(59.dp)
-                                        .then(if (entry.id in unreadGroups) Modifier else Modifier.padding(2.5.dp)),
-                                    showRing = entry.id in unreadGroups,
-                                    ringColor = LocketYellow
-                                )
-                                Spacer(modifier = Modifier.width(14.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    CompositionLocalProvider(LocalAvatarFallbackBackground provides avatarBackground) {
+                        when (entry) {
+                            is ConversationListEntry.Group -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedGroupId = entry.id }
+                                        .heightIn(min = 84.dp)
+                                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GroupAvatar(
+                                        imageUrl = entry.imageUrl,
+                                        memberUids = entry.memberUids,
+                                        friendsByUid = groupProfiles,
+                                        ownerUid = currentUser.uid,
+                                        modifier = Modifier.size(59.dp),
+                                        containerColor = groupBackground,
+                                        showRing = true,
+                                        ringColor = if (entry.id in unreadGroups) LocketYellow else avatarRing
+                                    )
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = entry.title,
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = formatRelativeTimestamp(entry.sortTimestampMs.takeIf { it > 0L }, ""),
+                                                color = Color.White.copy(alpha = 0.50f),
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(3.dp))
                                         Text(
-                                            text = entry.title,
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = formatRelativeTimestamp(entry.sortTimestampMs.takeIf { it > 0L }, ""),
+                                            text = entry.lastMessage,
                                             color = Color.White.copy(alpha = 0.50f),
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = entry.lastMessage,
-                                        color = Color.White.copy(alpha = 0.50f),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
-                        }
-                        is ConversationListEntry.Direct -> {
-                            val conv = entry.conv
-                            val unread = conv.unreadCount > 0
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenChatDetail(conv.friend) }
-                                    .heightIn(min = 84.dp)
-                                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
+                            is ConversationListEntry.Direct -> {
+                                val conv = entry.conv
+                                val unread = conv.unreadCount > 0
+                                Row(
                                     modifier = Modifier
-                                        .size(59.dp)
-                                        .then(if (unread) Modifier.border(2.5.dp, LocketYellow, CircleShape).padding(5.dp)
-                                            else Modifier.padding(2.5.dp))
-                                        .clip(CircleShape)
-                                        .background(LocketAvatarBg),
-                                    contentAlignment = Alignment.Center
+                                        .fillMaxWidth()
+                                        .clickable { onOpenChatDetail(conv.friend) }
+                                        .heightIn(min = 84.dp)
+                                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid, displayDp = 54f)
-                                }
-
-                                Spacer(modifier = Modifier.width(14.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = conv.friend.displayName.ifBlank { conv.friend.username.ifBlank { conv.friend.uid } },
-                                            color = Color.White,
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(conversationDate(conv), color = if (unread) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.50f), fontSize = 15.sp, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(59.dp)
+                                            .border(2.5.dp, if (unread) LocketYellow else avatarRing, CircleShape)
+                                            .padding(5.dp)
+                                            .clip(CircleShape)
+                                            .background(avatarBackground),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid)
                                     }
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = conv.lastMessage,
-                                            color = Color.White.copy(alpha = if (unread) 0.90f else 0.50f),
-                                            fontSize = 16.sp,
-                                            fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        if (unread) {
-                                            Spacer(Modifier.width(10.dp))
-                                            Box(Modifier.size(14.dp).background(LocketYellow, CircleShape))
+    
+                                    Spacer(modifier = Modifier.width(14.dp))
+    
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = conv.friend.displayName.ifBlank { conv.friend.username.ifBlank { conv.friend.uid } },
+                                                color = Color.White,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(conversationDate(conv), color = if (unread) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.50f), fontSize = 15.sp, fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium)
+                                        }
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = conv.lastMessage,
+                                                color = Color.White.copy(alpha = if (unread) 0.90f else 0.50f),
+                                                fontSize = 16.sp,
+                                                fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (unread) {
+                                                Spacer(Modifier.width(10.dp))
+                                                Box(Modifier.size(14.dp).background(LocketYellow, CircleShape))
+                                            }
                                         }
                                     }
                                 }

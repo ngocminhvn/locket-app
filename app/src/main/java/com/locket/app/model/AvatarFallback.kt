@@ -39,7 +39,7 @@ internal object AvatarFallback {
         private var configuredSide = 0f
         private var baseline = 0f
 
-        fun draw(canvas: Canvas, side: Float) {
+        fun draw(canvas: Canvas, side: Float, backgroundColor: Int? = null) {
             val center = side / 2f
             if (side != configuredSide) {
                 configuredSide = side
@@ -49,7 +49,7 @@ internal object AvatarFallback {
                 val metrics = paint.fontMetrics
                 baseline = center - (metrics.ascent + metrics.descent) / 2f
             }
-            paint.color = if (widget) Color.rgb(145, 145, 145) else Color.rgb(30, 30, 30)
+            paint.color = backgroundColor ?: if (widget) Color.rgb(145, 145, 145) else Color.rgb(30, 30, 30)
             canvas.drawCircle(center, center, center, paint)
             paint.color = if (widget) Color.WHITE else Color.rgb(148, 148, 148)
             canvas.drawText(letters, center, baseline, paint)

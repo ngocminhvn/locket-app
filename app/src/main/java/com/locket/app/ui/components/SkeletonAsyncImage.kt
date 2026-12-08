@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.locket.app.model.AvatarFallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,6 +39,9 @@ import com.locket.app.LocketApplication
 
 /** Retained tabs keep their layout and drawn image without starting new requests. */
 internal val LocalTabMediaActive = staticCompositionLocalOf { true }
+
+/** Optional ambient tint for initials only; never filters an actual avatar image. */
+internal val LocalAvatarFallbackBackground = compositionLocalOf<Color?> { null }
 
 @Composable
 internal fun MediaAsyncImage(
@@ -138,6 +144,7 @@ internal fun AvatarAsyncImage(
     }
     val initials = remember(name) { AvatarFallback.initials(name) }
     val fallback = remember(initials) { AvatarFallback.Drawing(initials) }
+    val fallbackBackground = LocalAvatarFallbackBackground.current?.toArgb()
     Box(modifier.semantics {
         if (contentDescription != null) this.contentDescription = contentDescription
     }.drawBehind {
@@ -146,7 +153,7 @@ internal fun AvatarAsyncImage(
             val canvas = drawContext.canvas.nativeCanvas
             val save = canvas.save()
             canvas.translate((size.width - side) / 2f, (size.height - side) / 2f)
-            fallback.draw(canvas, side)
+            fallback.draw(canvas, side, fallbackBackground)
             canvas.restoreToCount(save)
         }
     }) {
