@@ -148,7 +148,7 @@ fun ConversationsScreen(
                 )
             }
 
-            val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(49f, density) }
+            val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(54f, density) }
             LaunchedEffect(conversationListState, unifiedEntries, avatarPx, canLoad) {
                 if (!canLoad) return@LaunchedEffect
                 snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
@@ -182,9 +182,10 @@ fun ConversationsScreen(
                                     memberUids = entry.memberUids,
                                     friendsByUid = groupProfiles,
                                     ownerUid = currentUser.uid,
-                                    modifier = Modifier.size(59.dp),
-                                    showRing = true,
-                                    ringColor = if (entry.id in unreadGroups) LocketYellow else LocketSheetSurface
+                                    modifier = Modifier.size(59.dp)
+                                        .then(if (entry.id in unreadGroups) Modifier else Modifier.padding(2.5.dp)),
+                                    showRing = entry.id in unreadGroups,
+                                    ringColor = LocketYellow
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -232,13 +233,13 @@ fun ConversationsScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(59.dp)
-                                        .border(2.5.dp, if (unread) LocketYellow else LocketSheetSurface, CircleShape)
-                                        .padding(5.dp)
+                                        .then(if (unread) Modifier.border(2.5.dp, LocketYellow, CircleShape).padding(5.dp)
+                                            else Modifier.padding(2.5.dp))
                                         .clip(CircleShape)
                                         .background(LocketAvatarBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid)
+                                    AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid, displayDp = 54f)
                                 }
 
                                 Spacer(modifier = Modifier.width(14.dp))
