@@ -604,6 +604,7 @@ class MainActivity : ComponentActivity() {
                                                 else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                             showDropdownArrow = feedChrome,
                                             showLeadingAction = true,
+                                            plainTitle = isGrid,
                                             onLeadingBack = if (isGrid) { {
                                                 if (!pager.isScrollInProgress) returnToCameraFromGrid()
                                             } } else null,
