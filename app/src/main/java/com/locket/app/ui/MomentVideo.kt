@@ -225,7 +225,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 11.dp, end = 11.dp).size(48.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(32.dp)
                         .background(captionMaterialBackground(captionBlur), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -233,7 +233,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
                         imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                         contentDescription = if (muted) "Bật tiếng" else "Tắt tiếng",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
