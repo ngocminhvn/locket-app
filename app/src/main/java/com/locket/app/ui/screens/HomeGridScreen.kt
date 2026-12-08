@@ -76,10 +76,11 @@ fun HomeGridScreen(
         }
     }
 
+    val sharedAmbient = LocalMainAmbient.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LocketBlack)
+            .then(if (sharedAmbient == null) Modifier.background(LocketBlack) else Modifier)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
