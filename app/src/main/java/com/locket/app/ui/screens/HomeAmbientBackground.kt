@@ -31,6 +31,14 @@ import kotlinx.coroutines.sync.withLock
 internal data class AmbientPalette(val top: Color, val middle: Color, val bottom: Color) {
     fun brush(): Brush = Brush.verticalGradient(0f to top, 0.48f to middle, 1f to bottom)
 }
+// The main pager owns the gradient. Side tabs only consume its already-computed colors.
+internal val LocalMainAmbient = androidx.compose.runtime.compositionLocalOf<AmbientPalette?> { null }
+
+internal fun cameraAmbient(context: android.content.Context): AmbientPalette {
+    val colors = AppearancePrefs.cameraColors(AppearancePrefs.cameraTheme(context))
+    return AmbientPalette(colors.first(), androidx.compose.ui.graphics.lerp(colors.first(), colors.last(), 0.48f), colors.last())
+}
+
 private val neutral = AmbientPalette(LocketBlack, Color(0xFF19191B), LocketBlack)
 
 private val ambientCubicOut = Easing { t ->
