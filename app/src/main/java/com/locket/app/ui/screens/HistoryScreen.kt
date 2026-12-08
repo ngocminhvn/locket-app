@@ -967,21 +967,11 @@ fun MemoryDetailDialog(
                                 if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
                                     MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur)
                                 }
-                                if (!moving && (!zoomActive || !selected)) {
-                                    val photoTime = remember(photo.timestampSeconds) {
-                                        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(photo.timestampSeconds * 1000))
-                                    }
-                                    if (photo.overlay != null || photo.caption.isNotBlank()) {
-                                        MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp))
-                                    } else {
-                                        Row(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 24.dp)
-                                            .background(Color.Black.copy(alpha = 0.44f), CircleShape)
-                                            .padding(horizontal = 13.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            CaptionClockIcon(18.sp)
-                                            Text(photoTime, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
+                                // Only render captions actually attached to the Moment.
+                                // The timestamp below the photo is metadata, not an overlay.
+                                if (!moving && (!zoomActive || !selected) &&
+                                    (photo.overlay != null || photo.caption.isNotBlank())) {
+                                    MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp))
                                 }
                             }
                         }
