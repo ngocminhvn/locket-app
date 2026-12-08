@@ -6,9 +6,13 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -175,11 +179,23 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             })
             if (!rendered && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Color.White, strokeWidth = 2.dp)
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
-            if (rendered && !failed) TextButton(
+            if (rendered && !failed) IconButton(
                 onClick = { VideoSoundPreference.toggle(context) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
-            ) { Text(if (muted) "Bật tiếng" else "Tắt tiếng", color = Color.White) }
+                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(32.dp)
+                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                        contentDescription = if (muted) "Bật tiếng" else "Tắt tiếng",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }
