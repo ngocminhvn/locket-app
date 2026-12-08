@@ -34,7 +34,6 @@ import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.theme.*
-import com.locket.app.ui.components.LocketProfileAvatar
 
 @Composable
 fun ConversationsScreen(
@@ -103,17 +102,6 @@ fun ConversationsScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
-                if (!sharedProfileAvatar) Text("Trò chuyện", color = Color.White, fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold, autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-                if (!sharedProfileAvatar) LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
-                    Modifier.align(Alignment.CenterEnd))
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
             // Conversation List
             val conversationListState = rememberLazyListState()
             val unifiedEntries = remember(conversations, groupRows, groupProfiles, currentUser.uid) {
@@ -175,7 +163,7 @@ fun ConversationsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+                contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
                 items(unifiedEntries, key = { it.key }) { entry ->
                     when (entry) {
@@ -291,6 +279,8 @@ fun ConversationsScreen(
                 }
             }
         }
+
+        ScrollUnderTabHeader("Trò chuyện", ambient.top, currentUser.profilePictureUrl, onOpenProfile, sharedProfileAvatar)
 
         // Floating Yellow Pen Button (Matches 03-tro-chuyen.jpg)
         if (sharedNewChatOpen == null) FloatingActionButton(
