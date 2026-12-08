@@ -107,6 +107,8 @@ internal fun rememberMomentReviewSlots(
     bitmap: Bitmap,
     previewBitmap: Bitmap? = bitmap,
     previewFailed: Boolean = false,
+    galleryCropState: GalleryReviewCropState? = null,
+    cropReady: Boolean = true,
     onRetryPreview: () -> Unit = {},
     originalJpeg: ByteArray? = null,
     exportBitmap: Bitmap = bitmap,
@@ -180,7 +182,8 @@ internal fun rememberMomentReviewSlots(
     }
     var saving by remember { mutableStateOf(false) }
     var infoOpen by remember(bitmap) { mutableStateOf(false) }
-    val photoZoom = rememberPhotoZoom(bitmap, videoFile == null && !editingText && !isPosting)
+    var cropMode by remember(galleryCropState) { mutableStateOf(galleryCropState != null) }
+    val photoZoom = rememberPhotoZoom(bitmap, galleryCropState == null && videoFile == null && !editingText && !isPosting)
     val zoomActive = photoZoom.active
     // Decode the exact payload at full resolution only when the user zooms in.
     // Drop the extra bitmap on zoom-out; never recycle a bitmap still used by a painter.
@@ -427,7 +430,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
-                    enabled = !isPosting && !saving,
+                    enabled = !isPosting && !saving && cropReady,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     ReviewActionIcon(ReviewIcon.DOWNLOAD, "Lưu ảnh hoặc video", Color(0xFFE6E6E6), Modifier.size(32.dp))
@@ -435,7 +438,8 @@ internal fun rememberMomentReviewSlots(
         }
         },
         frame = {
-            val gestureModifier = photoZoom.gestureModifier(videoFile == null && !editingText && !isPosting, maxScale = 5f)
+            val gestureModifier = if (galleryCropState != null) galleryCropState.gestures(cropMode && !editingText && !isPosting && !saving)
+                else photoZoom.gestureModifier(videoFile == null && !editingText && !isPosting, maxScale = 5f)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(Color.Black).then(gestureModifier)) {
                 if (videoFile != null) {
                     AndroidView(
@@ -450,6 +454,8 @@ internal fun rememberMomentReviewSlots(
                         } },
                         onRelease = { it.stopPlayback() }
                     )
+                } else if (galleryCropState != null) {
+                    GalleryReviewCropFrame(galleryCropState, previewBitmap.takeIf { cropReady }, Modifier.fillMaxSize())
                 } else {
                     // Never leave an empty viewfinder while encoding/decoding.
                     // The exact upload preview still replaces the source when ready.
@@ -461,7 +467,7 @@ internal fun rememberMomentReviewSlots(
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = !editingText && !isPosting && !zoomActive
+                    userScrollEnabled = !editingText && !isPosting && !zoomActive && !cropMode
                 ) { page ->
                     val item = pages[page]
                     Box(Modifier.fillMaxSize().then(
@@ -517,8 +523,14 @@ internal fun rememberMomentReviewSlots(
                         modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 14.dp),
                         onClick = onEditPhoto)
                 }
+                if (galleryCropState != null && !editingText && !isPosting) {
+                    IconButton(onClick = { cropMode = !cropMode }, modifier = Modifier.align(Alignment.TopStart).padding(10.dp).size(40.dp)) {
+                        Icon(Icons.Default.Crop, if (cropMode) "Chọn chú thích bằng vuốt" else "Chọn vùng ảnh", tint = if (cropMode) LocketYellow else Color.White,
+                            modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0x99000000)))
+                    }
+                }
                 DevelopingMediaOverlay(
-                    active = videoFile == null && previewBitmap == null && !previewFailed,
+                    active = galleryCropState == null && videoFile == null && previewBitmap == null && !previewFailed,
                     bitmap = exportBitmap, modifier = Modifier.matchParentSize()
                 )
                 if (videoFile == null && previewFailed) {
@@ -559,7 +571,7 @@ internal fun rememberMomentReviewSlots(
                 IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+                val canSend = cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
                 MomentSendButton(
                     enabled = canSend,

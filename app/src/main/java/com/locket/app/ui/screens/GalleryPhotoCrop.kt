@@ -4,6 +4,12 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,9 +39,9 @@ import kotlin.math.roundToInt
 
 internal data class GalleryCropSource(val bitmap: Bitmap, val original: ByteArray?)
 
-private data class SquareCrop(val x: Int, val y: Int, val side: Int)
+internal data class SquareCrop(val x: Int, val y: Int, val side: Int)
 
-private fun squareCrop(bitmap: Bitmap, center: Offset, zoom: Float): SquareCrop {
+internal fun squareCrop(bitmap: Bitmap, center: Offset, zoom: Float): SquareCrop {
     val side = (minOf(bitmap.width, bitmap.height) / zoom).roundToInt()
         .coerceIn(1, minOf(bitmap.width, bitmap.height))
     return SquareCrop(
@@ -43,6 +49,75 @@ private fun squareCrop(bitmap: Bitmap, center: Offset, zoom: Float): SquareCrop 
         (center.y - side / 2f).roundToInt().coerceIn(0, bitmap.height - side),
         side
     )
+}
+
+/** Shared viewport for gallery review; coordinates stay in original image pixels. */
+internal class GalleryReviewCropState(val bitmap: Bitmap) {
+    private val initialCenter = Offset(bitmap.width / 2f, bitmap.height / 2f)
+    private val minSide = minOf(bitmap.width, bitmap.height).toFloat()
+    private var center by mutableStateOf(initialCenter)
+    private var zoom by mutableFloatStateOf(1f)
+    val crop: SquareCrop get() = squareCrop(bitmap, center, zoom)
+    var adjusting by mutableStateOf(false)
+        private set
+
+    fun gestures(enabled: Boolean): Modifier = if (!enabled) Modifier else Modifier.pointerInput(this) {
+        try {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                var pastSlop = false
+                var panTotal = Offset.Zero
+                var zoomTotal = 1f
+                do {
+                    val event = awaitPointerEvent()
+                    if (event.changes.any { it.isConsumed }) break
+                    val pan = event.calculatePan()
+                    val factor = event.calculateZoom()
+                    val centroid = event.calculateCentroid(useCurrent = false)
+                    if (!pastSlop) {
+                        panTotal += pan
+                        zoomTotal *= factor
+                        val zoomMotion = kotlin.math.abs(1f - zoomTotal) * event.calculateCentroidSize(useCurrent = false)
+                        pastSlop = panTotal.getDistance() > viewConfiguration.touchSlop || zoomMotion > viewConfiguration.touchSlop
+                    }
+                    if (pastSlop) {
+                        adjusting = true
+                        val viewport = size.width.toFloat().coerceAtLeast(1f)
+                        val next = (zoom * (factor.takeIf { it.isFinite() && it > 0f } ?: 1f)).coerceIn(1f, 5f)
+                        val oldSide = minSide / zoom
+                        val newSide = minSide / next
+                        if (centroid.x.isFinite() && centroid.y.isFinite()) {
+                            val focal = Offset(centroid.x / viewport - .5f, centroid.y / viewport - .5f)
+                            val moved = center + focal * (oldSide - newSide) - pan * (newSide / viewport)
+                            val half = newSide / 2f
+                            center = Offset(moved.x.coerceIn(half, (bitmap.width - half).coerceAtLeast(half)),
+                                moved.y.coerceIn(half, (bitmap.height - half).coerceAtLeast(half)))
+                            zoom = next
+                        }
+                        event.changes.forEach { if (it.position != it.previousPosition) it.consume() }
+                    }
+                } while (event.changes.any { it.pressed })
+                adjusting = false
+            }
+        } finally { adjusting = false }
+    }
+
+    fun reset() { center = initialCenter; zoom = 1f }
+}
+
+@Composable
+internal fun GalleryReviewCropFrame(state: GalleryReviewCropState, prepared: Bitmap?, modifier: Modifier = Modifier) {
+    val image = remember(state.bitmap) { state.bitmap.asImageBitmap() }
+    val preparedImage = remember(prepared) { prepared?.asImageBitmap() }
+    Canvas(modifier) {
+        val crop = state.crop
+        val dst = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
+        if (preparedImage != null && !state.adjusting) {
+            drawImage(preparedImage, dstSize = dst)
+        } else {
+            drawImage(image, srcOffset = IntOffset(crop.x, crop.y), srcSize = IntSize(crop.side, crop.side), dstSize = dst)
+        }
+    }
 }
 
 /** The displayed square and the exported square use the same source-pixel rectangle. */

@@ -258,7 +258,7 @@ fun CameraScreen(
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
-    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen || galleryCrop != null
+    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
     val cameraPaused = cameraCovered || capturedBitmap != null
     var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
     val creativeMode = if (creativeTemplate == null) CreativeCaptureMode.NORMAL else CreativeCaptureMode.BOOTH
@@ -313,6 +313,7 @@ fun CameraScreen(
     fun clearCapture(lastFrame: Bitmap? = null) {
         returnFrame = lastFrame?.takeIf { hasCameraPermission && !cameraCovered }
         capturedBitmap = null
+        galleryCrop = null
         processingFrame = null
         capturedOriginalJpeg = null
         capturedUploadOriginal = null
@@ -1226,6 +1227,8 @@ fun CameraScreen(
                         clearCapture()
                         if (imported == null) {
                             galleryCrop = GalleryCropSource(bitmap, uploadOriginal)
+                            if (cameraPreferences.showPhotoInfo) captureDetails = "Ảnh từ thư viện"
+                            capturedBitmap = bitmap
                         } else {
                             if (cameraPreferences.showPhotoInfo) captureDetails = "Video từ thư viện"
                             capturedVideo = imported
@@ -1245,30 +1248,40 @@ fun CameraScreen(
         }
     }
 
-    galleryCrop?.let { source ->
-        GalleryPhotoCropDialog(source,
-            onDismiss = { galleryCrop = null },
-            onConfirm = { selected ->
-                if (screenActive) {
-                    clearCapture()
-                    capturedUploadOriginal = selected.original
-                    if (cameraPreferences.showPhotoInfo) captureDetails = "Ảnh từ thư viện"
-                    capturedBitmap = selected.bitmap
-                }
-                galleryCrop = null
-            })
-    }
-
     val review = capturedBitmap?.let { bitmap ->
         val isPhoto = capturedVideo == null
-        val photoSource = bitmap
-        val original = capturedUploadOriginal
+        val gallerySource = galleryCrop
+        val cropState = remember(gallerySource) { gallerySource?.let { GalleryReviewCropState(it.bitmap) } }
+        val crop = cropState?.crop
+        val adjustingCrop = cropState?.adjusting == true
+        var cropResult by remember(gallerySource) { mutableStateOf<Pair<SquareCrop, GalleryCropSource>?>(null) }
+        var cropFailed by remember(gallerySource, crop) { mutableStateOf(false) }
+        var cropRetry by remember(gallerySource) { mutableIntStateOf(0) }
+        LaunchedEffect(gallerySource, crop, adjustingCrop, cropRetry) {
+            if (gallerySource == null || crop == null || adjustingCrop || cropResult?.first == crop) return@LaunchedEffect
+            var unpublished: Bitmap? = null
+            try {
+                val source = gallerySource.bitmap
+                val unchanged = crop.x == 0 && crop.y == 0 && crop.side == source.width && crop.side == source.height
+                val selected = if (unchanged) gallerySource else {
+                    withContext(Dispatchers.Default) { unpublished = Bitmap.createBitmap(source, crop.x, crop.y, crop.side, crop.side) }
+                    GalleryCropSource(checkNotNull(unpublished), null)
+                }
+                cropResult = crop to selected
+                unpublished = null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { cropFailed = true }
+            finally { unpublished?.recycle() }
+        }
+        val selection = cropResult?.takeIf { it.first == crop && !adjustingCrop }?.second
+        val photoSource = if (gallerySource != null) selection?.bitmap else bitmap
+        val original = if (gallerySource != null) selection?.original else capturedUploadOriginal
         var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
         val encodingStats = remember(photoSource, isPhoto, original, prepareAttempt) {
             java.util.concurrent.atomic.AtomicReference<com.locket.app.ui.PhotoEncodingStats?>(null)
         }
         val prepared = remember(photoSource, isPhoto, original, prepareAttempt) {
-            if (isPhoto) viewModel.prepareMomentThumbnail(
+            if (isPhoto && photoSource != null) viewModel.prepareMomentThumbnail(
                 photoSource, original, if (cameraPreferences.showPhotoInfo) ({ stats -> encodingStats.set(stats) }) else null
             ) else null
         }
@@ -1290,7 +1303,7 @@ fun CameraScreen(
                 val bytes = prepared.await()
                 preparedBytesReady = true
                 // A pass-through original was already decoded from these exact bytes.
-                uploadPreview = if (bytes === original) bitmap else withContext(Dispatchers.Default) {
+                uploadPreview = if (bytes === original) photoSource else withContext(Dispatchers.Default) {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
                     val displaySide = minOf(context.resources.displayMetrics.widthPixels,
@@ -1326,13 +1339,18 @@ fun CameraScreen(
         rememberMomentReviewSlots(
             bitmap = bitmap,
             previewBitmap = if (isPhoto) uploadPreview else bitmap,
-            previewFailed = previewFailed,
+            previewFailed = previewFailed || cropFailed,
+            galleryCropState = cropState,
+            cropReady = gallerySource == null || (selection != null && !adjustingCrop),
             onRetryPreview = {
-                previewFailed = false
-                if (preparedBytesReady) decodeAttempt++ else prepareAttempt++
+                if (cropFailed) { cropFailed = false; cropRetry++ }
+                else {
+                    previewFailed = false
+                    if (preparedBytesReady) decodeAttempt++ else prepareAttempt++
+                }
             },
             originalJpeg = capturedOriginalJpeg,
-            exportBitmap = photoSource,
+            exportBitmap = photoSource ?: bitmap,
             showPhotoInfo = cameraPreferences.showPhotoInfo,
             captureDetails = captureDetails,
             preparedThumbnail = prepared,
@@ -1350,11 +1368,13 @@ fun CameraScreen(
             streak = ownStreak,
             isPosting = persistingUpload,
             onCancel = {
-                clearCapture(if (isPhoto) uploadPreview ?: photoSource else bitmap)
+                clearCapture(if (isPhoto) uploadPreview ?: photoSource ?: bitmap else bitmap)
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
-                if (!persistingUpload && !previewFailed && (!isPhoto || uploadPreview != null)) {
+                if (photoSource != null && !persistingUpload && !previewFailed && !cropFailed &&
+                    (cropState == null || (!cropState.adjusting && cropState.crop == crop)) &&
+                    (!isPhoto || uploadPreview != null)) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {
