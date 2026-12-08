@@ -153,7 +153,7 @@ fun LocketTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Grid has Back, camera has Rollcall, and photo viewing keeps an empty slot.
+        // Grid has Back; camera and moment viewing share the Rollcall action.
         if (!showLeadingAction) {
             Spacer(Modifier.size(46.dp))
         } else if (onLeadingBack != null) {
