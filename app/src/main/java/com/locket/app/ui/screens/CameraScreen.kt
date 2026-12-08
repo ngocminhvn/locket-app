@@ -1619,21 +1619,23 @@ fun CameraScreen(
                         .align(Alignment.TopStart),
                     contentAlignment = Alignment.Center
                 ) {
-                    // The plain bolt matches the original; keep the real off/auto state accessible.
-                    ReferenceIcon(
-                        ReferenceGlyph.Flash,
-                        when (flashMode) {
-                            ImageCapture.FLASH_MODE_ON -> "Flash bật"
-                            ImageCapture.FLASH_MODE_AUTO -> "Flash tự động"
-                            else -> "Flash tắt"
-                        },
-                        if (flashMode == ImageCapture.FLASH_MODE_ON) Color(0xFFFFDD83)
-                        else if (flashMode == ImageCapture.FLASH_MODE_AUTO) Color.White else Color.White.copy(alpha = 0.8f),
-                        Modifier.size(23.dp)
-                    )
-                    if (flashMode == ImageCapture.FLASH_MODE_AUTO) {
-                        Text("A", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = 5.dp))
+                    PreviewControlSurface {
+                        // Keep the real off/auto state accessible.
+                        ReferenceIcon(
+                            ReferenceGlyph.Flash,
+                            when (flashMode) {
+                                ImageCapture.FLASH_MODE_ON -> "Flash bật"
+                                ImageCapture.FLASH_MODE_AUTO -> "Flash tự động"
+                                else -> "Flash tắt"
+                            },
+                            if (flashMode == ImageCapture.FLASH_MODE_ON) Color(0xFFFFDD83)
+                            else if (flashMode == ImageCapture.FLASH_MODE_AUTO) Color.White else Color.White.copy(alpha = 0.8f),
+                            Modifier.size(20.dp)
+                        )
+                        if (flashMode == ImageCapture.FLASH_MODE_AUTO) {
+                            Text("A", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp))
+                        }
                     }
                 }
 
@@ -1724,7 +1726,7 @@ fun CameraScreen(
             } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationY = chromeOffsetPx() }
+                    .graphicsLayer { translationY = chromeOffsetPx() + 2.dp.toPx() }
                     .padding(horizontal = 40.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1745,7 +1747,7 @@ fun CameraScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     if (nextUpload == null) {
-                        ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(48.dp))
+                        ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(44.dp))
                     } else {
                         val request = remember(nextUpload.thumbnail) {
                             coil.request.ImageRequest.Builder(context).data(nextUpload.thumbnail)
@@ -1782,8 +1784,6 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(98.dp)
                         .locketHeaderTransition(chromeProgress)
-                        .border(3.5.dp, Brush.linearGradient(if (recording != null || holdingShutter) listOf(Color.Red, Color.Red)
-                            else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape)
                         .semantics {
                             contentDescription = "Chụp ảnh, giữ để quay video"
                             onClick { if (chromeReady) { tapShutter(); true } else false }
@@ -1801,9 +1801,16 @@ fun CameraScreen(
                         } else Modifier),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.size(if (recording != null) 40.dp else 82.dp)
-                        .background(if (recording != null || holdingShutter) Color.Red else Color.White,
-                            if (recording != null) RoundedCornerShape(10.dp) else CircleShape))
+                    Box(
+                        Modifier.size(94.dp)
+                            .border(3.5.dp, Brush.linearGradient(if (recording != null || holdingShutter) listOf(Color.Red, Color.Red)
+                                else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(if (recording != null) 40.dp else 78.dp)
+                            .background(if (recording != null || holdingShutter) Color.Red else Color.White,
+                                if (recording != null) RoundedCornerShape(10.dp) else CircleShape))
+                    }
                 }
 
                 // Right: Camera Flip Button
@@ -1827,7 +1834,7 @@ fun CameraScreen(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    ReferenceIcon(ReferenceGlyph.Flip, "Đổi camera", Color.White, Modifier.size(42.dp))
+                    ReferenceIcon(ReferenceGlyph.Flip, "Đổi camera", Color.White, Modifier.size(38.dp))
                 }
             }
 

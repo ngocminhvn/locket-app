@@ -60,12 +60,24 @@ internal enum class PhotoEditorTool(val label: String) {
     EFFECT("Hiệu ứng")
 }
 
+/** Compact visual surface; callers keep their larger touch targets. */
+@Composable
+internal fun PreviewControlSurface(content: @Composable BoxScope.() -> Unit) {
+    Box(
+        Modifier.size(32.dp).background(Color.Black.copy(alpha = .20f), CircleShape),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
 @Composable
 internal fun CreativeToolsButton(active: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(42.dp)) {
-        Icon(Icons.Default.AutoFixHigh, contentDescription = "Công cụ",
-            tint = if (!enabled) Color.White.copy(alpha = .4f) else if (active) LocketYellow else Color.White,
-            modifier = Modifier.size(25.dp))
+        PreviewControlSurface {
+            Icon(Icons.Default.AutoFixHigh, contentDescription = "Công cụ",
+                tint = if (!enabled) Color.White.copy(alpha = .4f) else if (active) LocketYellow else Color.White,
+                modifier = Modifier.size(21.dp))
+        }
     }
 }
 
