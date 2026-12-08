@@ -55,7 +55,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.AccessTime
 import coil.request.ImageRequest
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -1005,7 +1004,7 @@ fun MemoryDetailDialog(
                                             .background(Color.Black.copy(alpha = 0.44f), CircleShape)
                                             .padding(horizontal = 13.dp, vertical = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Icon(Icons.Default.AccessTime, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(18.dp))
+                                            CaptionClockIcon(18.sp)
                                             Text(photoTime, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
