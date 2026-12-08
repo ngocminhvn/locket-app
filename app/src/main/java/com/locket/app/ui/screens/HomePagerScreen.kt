@@ -85,7 +85,6 @@ internal fun HomePagerScreen(
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
-    if (tabActive && rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
     val feedLoading by viewModel.feedLoading.collectAsState()
     val historyLoading by viewModel.historyLoading.collectAsState()
     val latestError by viewModel.feedError.collectAsState()
@@ -188,6 +187,8 @@ internal fun HomePagerScreen(
         mix(cameraColors.last(), palette.bottom, feedProgress)
     ) } }
     SideEffect { if (tabActive) onAmbientChange?.invoke(backgroundPalette) }
+    if (tabActive && rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends,
+        ambientBase = backgroundPalette.middle) { rollcallOpen = false }
     fun backgroundAt(position: Float): Color {
         val y = position.coerceIn(0f, 1f)
         return if (y <= 0.48f) mix(backgroundPalette.top, backgroundPalette.middle, y / 0.48f)
@@ -403,7 +404,8 @@ internal fun HomePagerScreen(
                 isActive = selected,
                 onZoomChange = { if (pageMoment?.id == activeMoment?.id && pagerState.settledPage == page) zoomLocked = it },
                 openActionsRequested = showShare && selected,
-                onActionsRequestConsumed = { showShare = false }
+                onActionsRequestConsumed = { showShare = false },
+                ambientBase = backgroundPalette.middle
             )
         }
     }
@@ -517,7 +519,8 @@ internal fun HomePagerScreen(
             friends = filterFriends,
             selectedFriend = selectedFriend,
             onSelectFriend = { viewModel.selectFriend(it); setFriendFilter(false) },
-            onDismiss = { setFriendFilter(false) }
+            onDismiss = { setFriendFilter(false) },
+            ambientBase = backgroundPalette.middle
         )
     }
     }

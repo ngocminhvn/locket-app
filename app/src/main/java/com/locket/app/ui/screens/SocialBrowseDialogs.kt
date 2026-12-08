@@ -73,6 +73,7 @@ import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.theme.LocketAvatarBg
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
+import com.locket.app.ui.theme.ambientOverlayColor
 import com.locket.app.ui.theme.LocketYellow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -1110,7 +1111,8 @@ internal fun GroupsBrowseDialog(
 
 @Composable
 internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>,
-    initialPostUid: String? = null, onDismiss: () -> Unit) {
+    initialPostUid: String? = null, ambientBase: Color? = null, onDismiss: () -> Unit) {
+    val dialogBackground = ambientOverlayColor(ambientBase ?: LocalAvatarFallbackBackground.current, Color(0xFF202023), 0.05f)
     val (today, _) = rememberHistoryDate()
     val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
     val week = weekStart.get(WeekFields.ISO.weekOfWeekBasedYear())
@@ -1168,7 +1170,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             Surface(
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(28.dp),
-                color = Color(0xFF202023),
+                color = dialogBackground,
                 contentColor = Color.White
             ) {
                 Column(Modifier.fillMaxWidth().height(dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {

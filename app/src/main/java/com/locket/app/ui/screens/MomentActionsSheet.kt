@@ -41,6 +41,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
 import com.locket.app.ui.theme.*
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,7 +55,10 @@ private data class ShareTarget(val name: String, val icon: ImageVector, val pkg:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> Unit,
-    onAction: (String) -> Unit, shareOnly: Boolean = false, compact: Boolean = false) {
+    onAction: (String) -> Unit, shareOnly: Boolean = false, compact: Boolean = false, ambientBase: Color? = null) {
+    val base = ambientBase ?: LocalAvatarFallbackBackground.current
+    val sheetBackground = ambientOverlayColor(base, LocketSheetBg, 0.05f)
+    val iconBackground = ambientOverlayColor(base, Color(0xFF414141), 0.16f)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val video = !moment.videoUrl.isNullOrBlank()
@@ -139,7 +143,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
     )
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = LocketSheetBg, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
+        containerColor = sheetBackground, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = if (compact) null else ({ BottomSheetDefaults.DragHandle() })) {
         if (compact) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
@@ -181,7 +185,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                             val appIcon = remember(target.pkg) {
                                 target.pkg?.let { runCatching { context.packageManager.getApplicationIcon(it).toBitmap(64,64).asImageBitmap() }.getOrNull() }
                             }
-                            Box(Modifier.size(56.dp).clip(CircleShape).background(Color(0xFF414141)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(56.dp).clip(CircleShape).background(iconBackground), contentAlignment = Alignment.Center) {
                                 if (appIcon != null) Image(appIcon, null, Modifier.size(42.dp))
                                 else Icon(target.icon, null, tint = if (target.action in listOf("report", "block", "delete")) LocketRed else Color.White, modifier = Modifier.size(27.dp))
                             }

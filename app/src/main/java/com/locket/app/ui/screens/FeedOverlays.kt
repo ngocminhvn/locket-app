@@ -59,32 +59,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.emoji2.emojipicker.EmojiPickerView
 import com.locket.app.model.Friend
 
 @Composable
 internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>, selectedFriend: Friend?,
-    onSelectFriend: (Friend?) -> Unit, onDismiss: () -> Unit) {
+    onSelectFriend: (Friend?) -> Unit, onDismiss: () -> Unit, ambientBase: Color? = null) {
+    val base = ambientBase ?: LocalAvatarFallbackBackground.current
+    val popupBackground = ambientOverlayColor(base, Color(0xF2333331), 0.10f)
+    val avatarBackground = ambientOverlayColor(base, Color(0xFF50504D), 0.20f)
     Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.50f)).clickable(onClick = onDismiss))
     androidx.activity.compose.BackHandler { onDismiss() }
     LazyColumn(modifier.fillMaxWidth(0.74f).heightIn(max = 302.dp)
-        .clip(RoundedCornerShape(24.dp)).background(Color(0xF2333331))) {
+        .clip(RoundedCornerShape(24.dp)).background(popupBackground)) {
         item {
-            FilterFriendRow(null, selectedFriend == null) { onSelectFriend(null); onDismiss() }
+            FilterFriendRow(null, selectedFriend == null, avatarBackground) { onSelectFriend(null); onDismiss() }
         }
         items(friends, key = { it.uid }) { friend ->
             HorizontalDivider(color = Color.Black.copy(alpha = 0.25f), thickness = 0.5.dp)
-            FilterFriendRow(friend, selectedFriend?.uid == friend.uid) { onSelectFriend(friend); onDismiss() }
+            FilterFriendRow(friend, selectedFriend?.uid == friend.uid, avatarBackground) { onSelectFriend(friend); onDismiss() }
         }
     }
 }
 
 @Composable
-private fun FilterFriendRow(friend: Friend?, selected: Boolean, onClick: () -> Unit) {
+private fun FilterFriendRow(friend: Friend?, selected: Boolean, avatarBackground: Color, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF50504D)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).clip(CircleShape).background(avatarBackground), contentAlignment = Alignment.Center) {
             if (friend != null) {
                 val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.locket.app.LocketApplication
                 val own = app?.sessionManager?.currentUser?.takeIf { it.uid == friend.uid }

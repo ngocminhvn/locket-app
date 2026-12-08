@@ -1,6 +1,7 @@
 package com.locket.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 // Semantic palette from the Locket 1.247.3 color audit.
 val LocketBlack = Color(0xFF060505)
@@ -32,3 +33,7 @@ val LocketJournalDayBg = Color(0xFF252525)
 val LocketMomentGround = Color(0xFF707070)
 val LocketGlassHighlight = Color(0x40FFFFFF)
 val LocketGlassShadow = Color(0x0DFFFFFF)
+
+/** Opaque tonal overlay using the already resolved Home/Moment background. */
+internal fun ambientOverlayColor(base: Color?, fallback: Color, lift: Float = 0f): Color =
+    base?.let { lerp(it.copy(alpha = 1f), Color.White, lift) } ?: fallback

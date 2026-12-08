@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import com.locket.app.ui.theme.LocketAvatarBg
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketSheetSurface
 import com.locket.app.ui.theme.LocketYellow
+import com.locket.app.ui.theme.ambientOverlayColor
 
 /**
  * Composite circular group avatar: shows [imageUrl] when present, otherwise overlays
@@ -204,7 +206,8 @@ internal fun GroupMemberGridItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    ringOnly: Boolean = false
+    ringOnly: Boolean = false,
+    selectionBorderColor: Color = Color(0xFF121214)
 ) {
     Column(
         modifier = modifier
@@ -236,7 +239,7 @@ internal fun GroupMemberGridItem(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(24.dp)
-                        .border(2.dp, Color(0xFF121214), CircleShape)
+                        .border(2.dp, selectionBorderColor, CircleShape)
                         .background(LocketYellow, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
@@ -283,11 +286,16 @@ internal fun GroupMemberPickerSheet(
     composeChatStyle: Boolean = false,
     onConfirm: (() -> Unit)? = null
 ) {
+    val ambientBase = LocalAvatarFallbackBackground.current
+    val sheetBackground = ambientOverlayColor(ambientBase, if (composeChatStyle) Color(0xFF242424) else Color(0xFF121214))
+    val searchBackground = ambientOverlayColor(ambientBase, if (composeChatStyle) Color(0xFF383838) else Color(0xFF222224), 0.12f)
+    val avatarBackground = ambientOverlayColor(ambientBase, LocketAvatarBg, 0.12f)
+    val handleColor = ambientOverlayColor(ambientBase, Color(0xFF48484A), 0.24f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (composeChatStyle) Color(0xFF242424) else Color(0xFF121214),
+        containerColor = sheetBackground,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -296,7 +304,7 @@ internal fun GroupMemberPickerSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFF48484A))
+                    .background(handleColor)
             )
         }
     ) {
@@ -325,7 +333,7 @@ internal fun GroupMemberPickerSheet(
                 value = query,
                 onValueChange = onQueryChange,
                 placeholder = "Tìm bạn bè",
-                containerColor = if (composeChatStyle) Color(0xFF383838) else Color(0xFF222224),
+                containerColor = searchBackground,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -363,14 +371,17 @@ internal fun GroupMemberPickerSheet(
                         items(friends.size, key = { friends[it].uid }) { index ->
                             val friend = friends[index]
                             val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
+                            CompositionLocalProvider(LocalAvatarFallbackBackground provides (if (ambientBase != null) avatarBackground else null)) {
                             GroupMemberGridItem(
                                 name = displayName,
                                 avatarUrl = friend.avatarUrl,
                                 uid = friend.uid,
                                 selected = friend.uid in selectedUids,
                                 onClick = { onToggleFriend(friend) },
-                                ringOnly = composeChatStyle
+                                ringOnly = composeChatStyle,
+                                selectionBorderColor = sheetBackground
                             )
+                            }
                         }
                     }
                 }
@@ -387,7 +398,7 @@ internal fun GroupMemberPickerSheet(
                         colors = ButtonDefaults.buttonColors(
                             containerColor = LocketYellow,
                             contentColor = Color.Black,
-                            disabledContainerColor = Color(0xFF262628),
+                            disabledContainerColor = ambientOverlayColor(ambientBase, Color(0xFF262628), 0.10f),
                             disabledContentColor = Color(0xFF6E6E73)
                         )
                     ) {

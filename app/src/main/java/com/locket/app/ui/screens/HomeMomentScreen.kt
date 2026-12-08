@@ -82,7 +82,8 @@ fun HomeMomentScreen(
     isActive: Boolean = true,
     onZoomChange: (Boolean) -> Unit = {},
     openActionsRequested: Boolean = false,
-    onActionsRequestConsumed: () -> Unit = {}
+    onActionsRequestConsumed: () -> Unit = {},
+    ambientBase: Color? = null
 ) {
     val context = LocalContext.current
     val friends by viewModel.friends.collectAsState()
@@ -242,7 +243,7 @@ fun HomeMomentScreen(
         // ChatDetailScreen: 1 AlertDialog, text doi theo menuAction).
         if (menuAction == "menu" && currentMoment != null) {
             MomentActionsSheet(currentMoment, currentMoment.userUid == currentUser.uid,
-                onDismiss = { menuAction = null }, onAction = { menuAction = it })
+                onDismiss = { menuAction = null }, onAction = { menuAction = it }, ambientBase = ambientBase)
         }
         if (menuAction == "delete" && currentMoment != null) {
             val moment = currentMoment
