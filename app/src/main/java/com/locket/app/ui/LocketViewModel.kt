@@ -568,7 +568,7 @@ class LocketViewModel(
         val profiles = app.avatarProfiles
         val source = profiles.source(account, friend.uid, friend.avatarUrl)
         if (source.url.isBlank()) return
-        if (AvatarImages.retainedBitmap(account, source, sizePx) != null) return
+        if (AvatarImages.retainedUrl(account, friend.uid, sizePx) == source.url) return
         val request = AvatarImages.request(app, account, friend.uid, source, sizePx)
         val key = request.memoryCacheKey ?: return
         if (!prefetchInFlight.add(key)) return
@@ -576,7 +576,7 @@ class LocketViewModel(
             prefetchSlots.acquire()
             try {
                 if (foreground && profiles.isActive(account)) {
-                    AvatarImages.retain(account, source, sizePx, app.imageLoader.execute(request))
+                    AvatarImages.retain(account, friend.uid, source, sizePx, app.imageLoader.execute(request))
                 }
             } finally {
                 prefetchSlots.release()

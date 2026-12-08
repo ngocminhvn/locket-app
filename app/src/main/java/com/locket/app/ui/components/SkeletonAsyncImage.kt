@@ -152,8 +152,12 @@ internal fun AvatarAsyncImage(
     }) {
         // Friend avatars already decoded once are drawn synchronously from the
         // retained cache: no async cache lookup, no initials flash on re-entry.
+        // Keyed by uid, not URL: the same friend arrives with different signed
+        // URL strings from different endpoints, and a URL-keyed lookup missed
+        // on every screen change. A genuinely changed avatar is refreshed
+        // into this cache by the friends-list prefetch, not by display loads.
         val retained = if (account != null && uid != account.uid) {
-            AvatarImages.retainedBitmap(account, source, sizePx)
+            AvatarImages.retainedBitmap(account, uid, sizePx)
         } else null
         if (retained != null) {
             Image(retained.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = contentScale)
@@ -167,7 +171,7 @@ internal fun AvatarAsyncImage(
                 fadeFirstLoad = false,
                 onSuccess = { state ->
                     if (account != null && uid != account.uid) {
-                        AvatarImages.retain(account, source, sizePx, state.result)
+                        AvatarImages.retain(account, uid, source, sizePx, state.result)
                     }
                 }
             )

@@ -79,17 +79,27 @@ internal object AvatarImages {
      * Keyed by account generation so an account switch never serves the
      * previous account's avatars; cleared on logout as well.
      */
-    private val retained = LruCache<String, Bitmap>(64)
+    private class Retained(val url: String, val bitmap: Bitmap)
 
-    private fun retainedKey(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int) =
-        "avatar:${account.uid}:${account.generation}:$size:${source.url}"
+    private val retained = LruCache<String, Retained>(64)
 
-    fun retainedBitmap(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int): Bitmap? =
-        if (source.url.isBlank()) null else retained.get(retainedKey(account, source, size))
+    private fun retainedKey(account: AvatarProfiles.Account, uid: String, size: Int) =
+        "avatar:${account.uid}:${account.generation}:$uid:$size"
 
-    fun retain(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int, result: ImageResult?) {
+    fun retainedBitmap(account: AvatarProfiles.Account, uid: String, size: Int): Bitmap? =
+        retained.get(retainedKey(account, uid, size))?.bitmap
+
+    fun retainedUrl(account: AvatarProfiles.Account, uid: String, size: Int): String? =
+        retained.get(retainedKey(account, uid, size))?.url
+
+    fun retain(
+        account: AvatarProfiles.Account, uid: String,
+        source: AvatarProfiles.Source, size: Int, result: ImageResult?
+    ) {
         val bitmap = bitmap(result) ?: return
-        if (source.url.isNotBlank()) retained.put(retainedKey(account, source, size), bitmap)
+        if (source.url.isNotBlank()) {
+            retained.put(retainedKey(account, uid, size), Retained(source.url, bitmap))
+        }
     }
 
     fun clearRetained() = retained.evictAll()
