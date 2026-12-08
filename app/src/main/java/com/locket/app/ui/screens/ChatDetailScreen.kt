@@ -165,6 +165,19 @@ fun ChatDetailScreen(
             pendingHere.asReversed().map { ChatDisplayRow(pending = it) })
             .sortedByDescending { it.timestamp }
     }
+    // Rows are newest-first, so the chronologically previous message is the
+    // next row. A time header sits on the first message of each new day.
+    val timeHeaderKeys = remember(chatRows) {
+        val zone = java.time.ZoneId.systemDefault()
+        fun dayOf(timestampMs: Long) =
+            java.time.Instant.ofEpochMilli(timestampMs).atZone(zone).toLocalDate()
+        chatRows.mapIndexedNotNull { index, row ->
+            val older = chatRows.getOrNull(index + 1) ?: return@mapIndexedNotNull null
+            if (row.timestamp > 0L && older.timestamp > 0L &&
+                dayOf(row.timestamp) != dayOf(older.timestamp)
+            ) row.key else null
+        }.toSet()
+    }
     val lastOutgoingKey = chatRows.firstOrNull()?.takeIf { it.pending != null || it.message?.isMe == true }?.key
     val conversations by viewModel.conversations.collectAsState()
     val receipt = conversations.firstOrNull { it.id == activeConversationId && it.friend.uid == friend.uid }
@@ -265,9 +278,20 @@ fun ChatDetailScreen(
 
     fun formatTime(createdAtMs: Long): String {
         if (createdAtMs <= 0L) return ""
-        val date = java.time.Instant.ofEpochMilli(createdAtMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-        return if (date == java.time.LocalDate.now()) "Hôm nay, " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
-        else java.text.SimpleDateFormat("HH:mm d 'thg' M", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
+        val zone = java.time.ZoneId.systemDefault()
+        val date = java.time.Instant.ofEpochMilli(createdAtMs).atZone(zone).toLocalDate()
+        val today = java.time.LocalDate.now(zone)
+        val time = java.text.SimpleDateFormat("HH'h'mm", java.util.Locale.getDefault())
+            .format(java.util.Date(createdAtMs))
+        return when {
+            date == today -> "Hôm nay, $time"
+            date.year == today.year -> "$time " + java.text.SimpleDateFormat(
+                "dd/MM", java.util.Locale.getDefault()
+            ).format(java.util.Date(createdAtMs))
+            else -> "$time " + java.text.SimpleDateFormat(
+                "dd/MM/yyyy", java.util.Locale.getDefault()
+            ).format(java.util.Date(createdAtMs))
+        }
     }
 
     Box(
@@ -315,6 +339,12 @@ fun ChatDetailScreen(
                         val draft = row.pending
                         if (draft != null) {
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                                if (row.key in timeHeaderKeys) {
+                                    ChatTimeHeader(
+                                        formatTime(row.timestamp),
+                                        Modifier.align(Alignment.CenterHorizontally)
+                                    )
+                                }
                                 ChatMessageContent(text = draft.text, own = true, background = sentColor)
                                 when {
                                     draft.failed -> ChatSendStatus("Lỗi", failed = true, onRetry = { viewModel.retryChatMessage(draft.token) })
@@ -326,7 +356,12 @@ fun ChatDetailScreen(
                         } else {
                             val msg = requireNotNull(row.message)
                             Column(Modifier.fillMaxWidth()) {
-                                val timeStr = formatTime(msg.createdAtMs)
+                                if (row.key in timeHeaderKeys) {
+                                    ChatTimeHeader(
+                                        formatTime(msg.createdAtMs),
+                                        Modifier.align(Alignment.CenterHorizontally)
+                                    )
+                                }
                                 if (!msg.thumbnailUrl.isNullOrBlank() && msg.id !in repeatedMomentCards) {
                                     // Shared Moment Card in Chat (tin kem moment that)
                                     Column(
@@ -335,15 +370,6 @@ fun ChatDetailScreen(
                                             .padding(vertical = 4.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        if (timeStr.isNotBlank()) {
-                                            Text(
-                                                text = timeStr,
-                                                color = Color.White.copy(alpha = 0.42f),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(bottom = 8.dp)
-                                            )
-                                        }
                                         ReactionAnchor(
                                             reactions = if (msg.text.isBlank()) msg.reactions else emptyList(),
                                             badgeAtStart = false,
@@ -691,6 +717,18 @@ private data class ChatDisplayRow(
 ) {
     val timestamp: Long get() = pending?.createdAt ?: message?.createdAtMs ?: 0L
     val key: String get() = pending?.let { "pending:" + it.token } ?: "message:" + requireNotNull(message).id
+}
+
+@Composable
+private fun ChatTimeHeader(text: String, modifier: Modifier = Modifier) {
+    if (text.isBlank()) return
+    Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.42f),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier.padding(bottom = 8.dp)
+    )
 }
 
 @Composable
