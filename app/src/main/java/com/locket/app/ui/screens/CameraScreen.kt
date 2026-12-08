@@ -1797,8 +1797,15 @@ fun CameraScreen(
                     )
                 }
 
-                // Center: Shutter Button
-                Box(
+                // Replace the shutter immediately once the final photo is being
+                // captured/processed. Until review is ready the send action is inert.
+                if (capturingPhoto || creativeCompositing) {
+                    MomentSendButton(
+                        enabled = false,
+                        normalAppearance = true,
+                        modifier = Modifier.locketHeaderTransition(chromeProgress)
+                    )
+                } else Box(
                     modifier = Modifier
                         .size(98.dp)
                         .locketHeaderTransition(chromeProgress)

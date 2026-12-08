@@ -560,9 +560,13 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 val canSend = recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
-                Box(Modifier.size(98.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (canSend || isPosting) 0.29f else 0.16f))
-                    .clickable(enabled = canSend) {
+                val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
+                MomentSendButton(
+                    enabled = canSend,
+                    normalAppearance = canSend || preparingPhoto || isPosting,
+                    posting = isPosting,
+                    description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
+                    onClick = {
                         val recipients = when {
                             streakRecovery -> emptyList()
                             selfOnly || selectedGroupId != null -> emptyList()
@@ -571,12 +575,8 @@ internal fun rememberMomentReviewSlots(
                         }
                         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
                             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
-                    },
-                    contentAlignment = Alignment.Center) {
-                    if (isPosting || (videoFile == null && previewBitmap == null && !previewFailed))
-                        CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-                    else ReviewActionIcon(ReviewIcon.SEND, if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi", if (canSend || isPosting) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
-                }
+                    }
+                )
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         ReviewActionIcon(ReviewIcon.CAPTION, "Chú thích", Color(0xFFE6E6E6), Modifier.fillMaxSize())
@@ -984,6 +984,28 @@ private fun PhotoInfoDialog(
 private fun photoByteSize(bytes: Long): String =
     String.format(Locale.US, "%,d byte (%.2f KiB)", bytes, bytes / 1024.0)
 
+
+/** Same send control during capture and review; preparation never replaces its icon. */
+@Composable
+internal fun MomentSendButton(
+    enabled: Boolean,
+    normalAppearance: Boolean,
+    posting: Boolean = false,
+    description: String = "Gửi",
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
+) {
+    Box(
+        modifier.size(98.dp).clip(CircleShape)
+            .background(Color.White.copy(alpha = if (normalAppearance) 0.29f else 0.16f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (posting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
+        else ReviewActionIcon(ReviewIcon.SEND, description,
+            if (normalAppearance) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+    }
+}
 
 private enum class ReviewIcon { DOWNLOAD, CLOSE, SEND, CAPTION }
 
