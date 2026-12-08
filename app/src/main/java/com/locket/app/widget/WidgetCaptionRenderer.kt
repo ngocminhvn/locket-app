@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 8
+    const val RENDER_VERSION = 9
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -38,7 +38,7 @@ internal object WidgetCaptionRenderer {
         val symbol = data?.iconData.orEmpty()
         val prefix = when (captionSymbol(type, data?.iconKind.orEmpty(), symbol)) {
             CaptionSymbol.LOCATION -> "📍"
-            CaptionSymbol.CLOCK -> "◷"
+            CaptionSymbol.CLOCK -> "🕒"
             CaptionSymbol.FLAME -> "🔥"
             CaptionSymbol.SUN -> "☀"
             CaptionSymbol.MOON -> "☾"
