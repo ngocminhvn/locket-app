@@ -603,12 +603,12 @@ class MainActivity : ComponentActivity() {
                                                 else if (selectedFriend?.uid == profile.uid) "Bạn"
                                                 else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                             showDropdownArrow = feedChrome,
-                                            showLeadingAction = isGrid || !feedChrome,
+                                            showLeadingAction = true,
                                             onLeadingBack = if (isGrid) { {
                                                 if (!pager.isScrollInProgress) returnToCameraFromGrid()
                                             } } else null,
                                             onSpeakerClick = {
-                                                if (homeSettled && !feedChrome && homeChromeReady && homeNavVisible &&
+                                                if (homeSettled && homeChromeReady && homeNavVisible &&
                                                     homeTabSwipeEnabled && !pager.isScrollInProgress && profile.uid.isNotBlank()) {
                                                     rollcallOpen = true
                                                 }
@@ -623,7 +623,7 @@ class MainActivity : ComponentActivity() {
                                             showAvatar = false,
                                             transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress },
                                             leadingContainerProgress = headerProgress,
-                                            leadingIconProgress = { if (isGrid) 1f else homeVerticalProgress }
+                                            leadingIconProgress = { 1f }
                                         )
                                     } else {
                                         Box(Modifier.fillMaxWidth().statusBarsPadding()
