@@ -57,7 +57,7 @@ import kotlin.math.abs
  * The calendar is a separate destination accessed by its navigation button.
  */
 @Composable
-fun HomePagerScreen(
+internal fun HomePagerScreen(
     viewModel: LocketViewModel,
     startOnCamera: Boolean = false,
     initialMomentIndex: Int = 0,
@@ -77,7 +77,8 @@ fun HomePagerScreen(
     onVerticalChromeProgress: (Float) -> Unit = {},
     onSettledMoment: (String) -> Unit = {},
     initialMomentId: String? = null,
-    pauseCamera: Boolean = false
+    pauseCamera: Boolean = false,
+    onAmbientChange: ((AmbientPalette) -> Unit)? = null
 ) {
     val allMoments by viewModel.moments.collectAsState()
     val selectedFriend by viewModel.selectedFriend.collectAsState()
@@ -186,6 +187,7 @@ fun HomePagerScreen(
         mix(mix(cameraColors.first(), cameraColors.last(), 0.48f), palette.middle, feedProgress),
         mix(cameraColors.last(), palette.bottom, feedProgress)
     ) } }
+    SideEffect { if (tabActive) onAmbientChange?.invoke(backgroundPalette) }
     fun backgroundAt(position: Float): Color {
         val y = position.coerceIn(0f, 1f)
         return if (y <= 0.48f) mix(backgroundPalette.top, backgroundPalette.middle, y / 0.48f)
@@ -293,10 +295,10 @@ fun HomePagerScreen(
 
     // One stationary background for both pages. Blend only at the camera boundary;
     // the camera's own theme and the feed palette stay unchanged at rest.
-    PhotoZoomHost(Modifier.fillMaxSize().drawWithCache {
+    PhotoZoomHost(Modifier.fillMaxSize().then(if (onAmbientChange == null) Modifier.drawWithCache {
         val brush = backgroundPalette.brush()
         onDrawBehind { drawRect(brush) }
-    }.clipToBounds()) {
+    } else Modifier).clipToBounds()) {
     VerticalPager(
         state = pagerState,
         beyondViewportPageCount = 1,
