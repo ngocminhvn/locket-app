@@ -180,13 +180,12 @@ internal fun rememberMomentReviewSlots(
     }
     var saving by remember { mutableStateOf(false) }
     var infoOpen by remember(bitmap) { mutableStateOf(false) }
-    var zoom by remember(bitmap) { mutableFloatStateOf(1f) }
-    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
-    var transforming by remember(bitmap) { mutableStateOf(false) }
+    val photoZoom = rememberPhotoZoom(bitmap, videoFile == null && !editingText && !isPosting)
+    val zoomActive = photoZoom.active
     // Decode the exact payload at full resolution only when the user zooms in.
     // Drop the extra bitmap on zoom-out; never recycle a bitmap still used by a painter.
     var detailedPreview by remember(preparedThumbnail, previewBitmap) { mutableStateOf<Bitmap?>(null) }
-    val needsDetail = videoFile == null && previewBitmap != null && zoom > 1f
+    val needsDetail = videoFile == null && previewBitmap != null && zoomActive
     LaunchedEffect(needsDetail, preparedThumbnail, previewBitmap) {
         if (!needsDetail) {
             detailedPreview = null
@@ -208,12 +207,6 @@ internal fun rememberMomentReviewSlots(
         } catch (e: Exception) {
             android.util.Log.w("LocketCamera", "Full-resolution preview unavailable", e)
         }
-    }
-    val imageTransform = Modifier.graphicsLayer {
-        scaleX = zoom
-        scaleY = zoom
-        translationX = offset.x
-        translationY = offset.y
     }
     val captureDate = remember(bitmap) { Date() }
     val time = remember(captureDate) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(captureDate) }
@@ -412,6 +405,7 @@ internal fun rememberMomentReviewSlots(
 
     BackHandler(enabled = true) {
         when {
+            zoomActive -> photoZoom.release()
             reviewCommentOpen -> reviewCommentOpen = false
             zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
@@ -441,38 +435,7 @@ internal fun rememberMomentReviewSlots(
         }
         },
         frame = {
-            val gestureModifier = if (videoFile != null || editingText) Modifier else Modifier.pointerInput(bitmap) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var drag = Offset.Zero
-                    var ownsGesture = false
-                    try {
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val fingers = event.changes.count { it.pressed }
-                            val pan = event.calculatePan()
-                            drag += pan
-                            if (fingers >= 2 || (zoom > 1f && drag.getDistance() > viewConfiguration.touchSlop)) {
-                                ownsGesture = true
-                                transforming = true
-                            }
-                            if (ownsGesture && fingers > 0) {
-                                val next = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
-                                val center = Offset(size.width / 2f, size.height / 2f)
-                                val focal = event.calculateCentroid(useCurrent = false)
-                                val ratio = next / zoom
-                                val moved = if (focal.x.isFinite() && focal.y.isFinite())
-                                    (offset - (focal - center)) * ratio + (focal - center) + pan else offset
-                                val maxX = size.width * (next - 1f) / 2f
-                                val maxY = size.height * (next - 1f) / 2f
-                                zoom = next
-                                offset = Offset(moved.x.coerceIn(-maxX, maxX), moved.y.coerceIn(-maxY, maxY))
-                                event.changes.forEach { it.consume() }
-                            }
-                        } while (event.changes.any { it.pressed })
-                    } finally { transforming = false }
-                }
-            }
+            val gestureModifier = photoZoom.gestureModifier(videoFile == null && !editingText && !isPosting, maxScale = 5f)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(Color.Black).then(gestureModifier)) {
                 if (videoFile != null) {
                     AndroidView(
@@ -492,13 +455,13 @@ internal fun rememberMomentReviewSlots(
                     // The exact upload preview still replaces the source when ready.
                     val displayed = detailedPreview ?: previewBitmap ?: exportBitmap
                     val painter = remember(displayed) { BitmapPainter(displayed.asImageBitmap()) }
-                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(imageTransform), contentScale = ContentScale.Crop)
+                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(photoZoom.imageModifier()), contentScale = ContentScale.Crop)
                 }
 
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = !editingText && !isPosting && !transforming && zoom <= 1f
+                    userScrollEnabled = !editingText && !isPosting && !zoomActive
                 ) { page ->
                     val item = pages[page]
                     Box(Modifier.fillMaxSize().then(
@@ -519,11 +482,11 @@ internal fun rememberMomentReviewSlots(
                             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                                 .clip(CircleShape).background(CaptionReviewBackground),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                ReviewRatingSelector(rating, enabled = !isPosting && !transforming && zoom <= 1f,
+                                ReviewRatingSelector(rating, enabled = !isPosting && !zoomActive,
                                     onRatingChange = { rating = it })
                                 if (rating > 0f) {
                                     TextButton(onClick = { reviewCommentOpen = true },
-                                        enabled = !isPosting && !transforming && zoom <= 1f) {
+                                        enabled = !isPosting && !zoomActive) {
                                         Text(reviewComment.ifBlank { "Thêm nhận xét" }, color = Color.White,
                                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                     }
@@ -565,12 +528,6 @@ internal fun rememberMomentReviewSlots(
                         Text("Không xử lý được ảnh", color = Color.White)
                         TextButton(onClick = onRetryPreview, enabled = !isPosting) { Text("Thử lại") }
                     }
-                }
-                if (!editingText && videoFile == null && zoom > 1f) {
-                    Text(String.format(Locale.US, "%.1f×", zoom), color = Color.White, fontSize = 12.sp,
-                        modifier = Modifier.align(Alignment.TopStart).padding(16.dp).clip(CircleShape)
-                            .background(Color(0x99000000)).clickable { zoom = 1f; offset = Offset.Zero }
-                            .padding(horizontal = 10.dp, vertical = 6.dp))
                 }
                 if (!editingText && videoFile == null && showPhotoInfo) {
                     IconButton(onClick = { infoOpen = true }, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)) {
