@@ -43,6 +43,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     var loading by remember(user.uid) { mutableStateOf(false) }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }
     var photo by remember(user.uid) { mutableStateOf<RecoveryPhoto?>(null) }
+    var cropSource by remember(user.uid) { mutableStateOf<GalleryCropSource?>(null) }
     var busy by remember(user.uid) { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) {
@@ -70,7 +71,7 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
                         }
                         RecoveryPhoto(checkNotNull(bitmap) { "Không đọc được ảnh" }, original)
                     }
-                    if (viewModel.currentUser.value.uid == requestedOwner && selectedDate == requestedDate) photo = decoded
+                    if (viewModel.currentUser.value.uid == requestedOwner && selectedDate == requestedDate) cropSource = GalleryCropSource(decoded.bitmap, decoded.original)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) {
                     selectedDate = null
@@ -124,6 +125,14 @@ internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
             }
         }
     )
+    cropSource?.let { source ->
+        GalleryPhotoCropDialog(source,
+            onDismiss = { cropSource = null; selectedDate = null; photo = null },
+            onConfirm = { selected ->
+                photo = RecoveryPhoto(selected.bitmap, selected.original)
+                cropSource = null
+            })
+    }
     selectedDate?.let { date ->
         val chosen = photo
         if (chosen != null) {
