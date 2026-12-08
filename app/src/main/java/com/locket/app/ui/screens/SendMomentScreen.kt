@@ -705,7 +705,7 @@ internal fun rememberMomentReviewSlots(
                         CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
                         CaptionChip("Location", icon = Icons.Default.LocationOn) { choose(CaptionKind.LOCATION) }
                         CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
-                        CaptionChip(time, icon = Icons.Default.AccessTime) { choose(CaptionKind.TIME) }
+                        CaptionChip(time, clockIcon = true) { choose(CaptionKind.TIME) }
                         if (streak > 0) CaptionChip(
                             streak.toString(), foreground = Color(0xFF1C1B1F),
                             icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F),
@@ -953,6 +953,7 @@ private fun CaptionChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     iconTint: Color = Color.White.copy(alpha = 0.80f),
     gradient: Brush? = null,
+    clockIcon: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -963,7 +964,8 @@ private fun CaptionChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
+        if (clockIcon) CaptionClockIcon(23.sp)
+        else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
