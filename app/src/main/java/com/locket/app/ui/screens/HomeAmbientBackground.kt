@@ -137,9 +137,9 @@ private fun makeAmbientPalette(bitmap: Bitmap): AmbientPalette {
         // navigation/text readable. Edges are slightly darker than center.
         val saturation = hsl[1]
         val lightness = hsl[2]
-        hsl[1] = (saturation * 0.78f).coerceAtMost(0.55f)
-        hsl[2] = (if (edge) 0.075f + 0.09f * lightness
-                  else 0.105f + 0.12f * lightness).coerceIn(0.075f, 0.225f)
+        hsl[1] = (saturation * 0.88f).coerceAtMost(0.60f)
+        hsl[2] = (if (edge) 0.085f + 0.09f * lightness
+                  else 0.115f + 0.12f * lightness).coerceIn(0.085f, 0.235f)
         return Color(ColorUtils.HSLToColor(hsl))
     }
     return AmbientPalette(band(top, true), band(middle, false), band(bottom, true))

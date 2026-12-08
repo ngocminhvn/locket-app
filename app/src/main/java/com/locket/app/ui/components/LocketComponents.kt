@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.ui.theme.*
 import com.wexpa.liquidglass.glassEffect
 import com.locket.app.ui.glass.LocketGlassTabBar
-import com.locket.app.ui.glass.LocketSideNavigationGlass
+import com.locket.app.ui.glass.rememberLocketSideNavigationGlass
 
 @Composable
 fun ShutterButton(
@@ -99,9 +99,10 @@ fun LocketBackButton(
     onClick: () -> Unit,
     adaptiveBackground: Boolean = true,
     containerProgress: () -> Float = { 1f },
-    iconProgress: () -> Float = { 1f }
+    iconProgress: () -> Float = { 1f },
+    ambientBase: Color? = null
 ) {
-    LocketLeadingAction(onClick, adaptiveBackground, containerProgress, iconProgress) {
+    LocketLeadingAction(onClick, adaptiveBackground, containerProgress, iconProgress, ambientBase) {
         Icon(Icons.Default.ArrowBack, "Quay lại", tint = Color.White, modifier = Modifier.fillMaxSize())
     }
 }
@@ -112,12 +113,13 @@ private fun LocketLeadingAction(
     adaptiveBackground: Boolean,
     containerProgress: () -> Float,
     iconProgress: () -> Float,
+    ambientBase: Color? = null,
     icon: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier.size(46.dp)
             .locketHeaderTransition(containerProgress)
-            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
+            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(ambientOverlayColor(ambientBase, Color.White, 0.70f).copy(alpha = 0.10f))
                 else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -144,7 +146,8 @@ fun LocketTopBar(
     leadingContainerProgress: () -> Float = transitionProgress,
     leadingIconProgress: () -> Float = { 1f },
     showLeadingAction: Boolean = true,
-    plainTitle: Boolean = false
+    plainTitle: Boolean = false,
+    ambientBase: Color? = null
 ) {
     Row(
         modifier = Modifier
@@ -162,10 +165,11 @@ fun LocketTopBar(
                 onClick = onLeadingBack,
                 adaptiveBackground = adaptiveBackground,
                 containerProgress = leadingContainerProgress,
-                iconProgress = leadingIconProgress
+                iconProgress = leadingIconProgress,
+                ambientBase = ambientBase
             )
         } else {
-            LocketLeadingAction(onSpeakerClick, adaptiveBackground, leadingContainerProgress, leadingIconProgress) {
+            LocketLeadingAction(onSpeakerClick, adaptiveBackground, leadingContainerProgress, leadingIconProgress, ambientBase) {
                 ReferenceIcon(ReferenceGlyph.Horn, "Rollcall", Color.White, Modifier.fillMaxSize())
             }
         }
@@ -177,7 +181,7 @@ fun LocketTopBar(
                 .height(46.dp)
                 .locketHeaderTransition(transitionProgress)
                 .then(if (plainTitle) Modifier.clip(CircleShape)
-                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.10f))
+                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(ambientOverlayColor(ambientBase, Color.White, 0.70f).copy(alpha = 0.10f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
                 .padding(horizontal = if (plainTitle) 4.dp else 20.dp),
@@ -308,8 +312,10 @@ fun FeedBottomBar(
     onNewChatClick: () -> Unit = {},
     sideTransitionProgress: () -> Float = { 1f },
     sideActionsEnabled: Boolean = true,
-    trailingShapeDuringGesture: () -> Boolean = { true }
+    trailingShapeDuringGesture: () -> Boolean = { true },
+    ambientBase: Color? = null
 ) {
+    val sideGlass = rememberLocketSideNavigationGlass(ambientBase)
     val inactive = Color.White.copy(alpha = 0.52f)
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 11.dp),
@@ -322,7 +328,7 @@ fun FeedBottomBar(
         ) { displayed ->
             if (displayed == SideAction.Grid) {
                 IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
-                    modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                    modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
                     Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
@@ -340,7 +346,8 @@ fun FeedBottomBar(
                         2 -> onChatClick()
                     }
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                ambientBase = ambientBase
             ) { index, isSelected ->
                 val tint = if (isSelected) Color.White else inactive
                 when (index) {
@@ -368,7 +375,7 @@ fun FeedBottomBar(
         BottomSideActionSlot(trailingAction, sideTransitionProgress, trailingShapeDuringGesture) { displayed ->
             when (displayed) {
                 SideAction.Share -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled && trailingAction == displayed,
-                    modifier = Modifier.fillMaxSize().glassEffect(LocketSideNavigationGlass, CircleShape)) {
+                    modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
                     Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
                 SideAction.NewChat -> FloatingActionButton(

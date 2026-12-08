@@ -437,6 +437,10 @@ class MainActivity : ComponentActivity() {
                         currentScreen = "welcome"
                     } else if (showFriendsScreen && !showProfileScreen) {
                         showFriendsScreen = false
+                    } else if (currentScreen == "grid" && !showProfileScreen && !showFriendsScreen) {
+                        widgetTargetId = null
+                        selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == lastViewedMomentId }.coerceAtLeast(0)
+                        currentScreen = "feed"
                     } else {
                         showProfileScreen = false
                         showFriendsScreen = false
@@ -584,18 +588,6 @@ class MainActivity : ComponentActivity() {
                                 homeFilterOpen = false
                                 currentScreen = "feed"
                             }
-                            fun returnToCameraFromGrid() {
-                                widgetTargetId = null
-                                selectedGridIndex = 0
-                                homeFilterOpen = false
-                                homeNavFeed = false
-                                homeNavVisible = true
-                                homeVerticalProgress = 1f
-                                homeTabSwipeEnabled = true
-                                viewModel.setReplyToFriend(null)
-                                viewModel.selectFriend(null)
-                                currentScreen = "camera"
-                            }
                             fun openPhotoGrid() {
                                 homeFilterOpen = false
                                 currentScreen = "grid"
@@ -612,7 +604,7 @@ class MainActivity : ComponentActivity() {
                                             showDropdownArrow = feedChrome,
                                             showLeadingAction = true,
                                             onLeadingBack = if (isGrid) { {
-                                                if (!pager.isScrollInProgress) returnToCameraFromGrid()
+                                                if (!pager.isScrollInProgress) returnToViewedMoment()
                                             } } else null,
                                             onSpeakerClick = {
                                                 if (homeSettled && homeChromeReady && homeNavVisible &&
@@ -627,6 +619,7 @@ class MainActivity : ComponentActivity() {
                                             } },
                                             dropdownExpanded = homeFilterOpen,
                                             adaptiveBackground = feedChrome,
+                                            ambientBase = mainAmbient.top,
                                             showAvatar = false,
                                             transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress },
                                             leadingContainerProgress = headerProgress,
@@ -673,6 +666,7 @@ class MainActivity : ComponentActivity() {
                                         onChatClick = { currentScreen = "chat" },
                                         onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                                         currentScreen = tabRoutes[mainTab],
+                                        ambientBase = mainAmbient.bottom,
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
                                         newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0,
@@ -762,7 +756,7 @@ class MainActivity : ComponentActivity() {
                                                         viewModel = viewModel,
                                                         startOnCamera = currentScreen != "feed",
                                                         initialMomentIndex = selectedGridIndex,
-                                                        initialMomentId = widgetTargetId,
+                                                        initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" },
                                                         onNavigate = { destination ->
                                                             if (destination == "profile") showProfileScreen = true
                                                             else currentScreen = destination

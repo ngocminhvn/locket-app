@@ -87,7 +87,8 @@ fun HomeGridScreen(
             columns = GridCells.Fixed(3),
             state = gridState,
             contentPadding = PaddingValues(
-                start = 2.dp, end = 2.dp, top = ScrollUnderTabHeaderTopPadding,
+                start = 2.dp, end = 2.dp,
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 112.dp,
                 bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -2,6 +2,7 @@ package com.locket.app.ui.glass
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -21,12 +22,18 @@ private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
 // Use exactly the central bar's optical material and directional lighting.
 // Auxiliary actions get a restrained touch glow, without moving their bounds
 // or acting as draggable tab selectors.
-internal val LocketSideNavigationGlass = Glass(
-    style = navigationStyle.bar,
-    light = navigationStyle.light
-).interactive(response = GlassInteraction.Calm.copy(
-    pressScale = 1f, pressGrowth = 0.dp, gel = false, pull = false
-))
+private fun ambientNavigationStyle(base: Color?): GlassTabBarStyle =
+    if (base == null) navigationStyle else navigationStyle.copy(
+        bar = navigationStyle.bar.copy(tint = base.copy(alpha = navigationStyle.bar.tint.alpha))
+    )
+
+@Composable
+internal fun rememberLocketSideNavigationGlass(base: Color?): Glass = remember(base) {
+    val style = ambientNavigationStyle(base)
+    Glass(style = style.bar, light = style.light).interactive(response = GlassInteraction.Calm.copy(
+        pressScale = 1f, pressGrowth = 0.dp, gel = false, pull = false
+    ))
+}
 
 /** TKB SV's upstream Liquid Glass pipeline, with Locket's background unchanged. */
 @Composable
@@ -50,15 +57,17 @@ internal fun LocketGlassTabBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    ambientBase: Color? = null,
     item: @Composable (index: Int, isSelected: Boolean) -> Unit
 ) {
+    val style = remember(ambientBase) { ambientNavigationStyle(ambientBase) }
     CompositionLocalProvider(LocalHapticFeedback provides SilentHapticFeedback) {
         com.wexpa.liquidglass.GlassTabBar(
             itemCount = itemCount,
             selectedIndex = selectedIndex,
             onSelected = onSelected,
             modifier = modifier,
-            style = navigationStyle,
+            style = style,
             item = item
         )
     }
