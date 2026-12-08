@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Friend
 import com.locket.app.model.MessageReaction
@@ -821,7 +822,8 @@ private fun ReactionAnchor(
 
 @Composable
 private fun ChatAvatar(url: String, uid: String, sizeDp: Int, name: String) {
-    Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(LocketAvatarBg), contentAlignment = Alignment.Center) {
+    val background = LocalAvatarFallbackBackground.current ?: LocketAvatarBg
+    Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
         AvatarAsyncImage(url, null, Modifier.fillMaxSize(), name = name, uid = uid)
     }
 }

@@ -54,6 +54,7 @@ import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.FeedBottomBar
 import com.locket.app.ui.components.LocketProfileAvatar
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import com.locket.app.ui.screens.*
 import com.locket.app.ui.components.LocketScaffold
 import com.locket.app.ui.theme.LocketBlack
@@ -270,6 +271,8 @@ class MainActivity : ComponentActivity() {
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
                 val gridOwner by viewModel.currentUser.collectAsState()
+                // Retain the last Home/Moment palette across chat-detail navigation.
+                var mainAmbient by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                 val momentBadges = (application as LocketApplication).momentBadgeStore
                 var lastFeedActive by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(false) }
                 LaunchedEffect(isLoggedIn, gridOwner.uid) {
@@ -446,6 +449,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                CompositionLocalProvider(
+                    LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
+                        isLoggedIn && (mainTab >= 0 || currentScreen == "chat_detail")
+                    }
+                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -502,7 +510,6 @@ class MainActivity : ComponentActivity() {
                                 { (1f - 2f * kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - 1f)).coerceIn(0f, 1f) }
                             }
                             val profile by viewModel.currentUser.collectAsState()
-                            var mainAmbient by remember(profile.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                             val friends by viewModel.friends.collectAsState()
                             var rollcallOpen by remember(profile.uid) { mutableStateOf(false) }
                             LaunchedEffect(notificationRollcallOpen, profile.uid) {
@@ -850,6 +857,7 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
+                }
                 }
                 }
             }

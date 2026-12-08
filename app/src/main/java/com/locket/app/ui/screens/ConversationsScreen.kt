@@ -97,7 +97,7 @@ fun ConversationsScreen(
 
     val sharedAmbient = LocalMainAmbient.current
     val ambient = sharedAmbient ?: rememberAmbientPalette(null, AmbientMode.CONVERSATION)
-    val avatarBackground = lerp(ambient.middle, Color.White, 0.08f)
+    val avatarBackground = ambient.middle
     val groupBackground = lerp(ambient.middle, Color.White, 0.04f)
     val avatarRing = lerp(ambient.middle, Color.White, 0.18f)
     Box(
