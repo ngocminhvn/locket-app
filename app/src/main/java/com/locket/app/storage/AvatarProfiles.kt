@@ -41,7 +41,7 @@ internal class AvatarProfiles(private val session: SessionManager) {
 
     fun isFresh(account: Account, uid: String): Boolean = synchronized(session) {
         isActive(account) && entry(account, uid)?.let {
-            System.currentTimeMillis() - it.checkedAt in 0 until 5 * 60_000L
+            System.currentTimeMillis() - it.checkedAt in 0 until 24 * 60 * 60_000L
         } == true
     }
 
@@ -55,6 +55,7 @@ internal class AvatarProfiles(private val session: SessionManager) {
     }
 
     fun onLogout() = synchronized(session) {
+        AvatarImages.clearRetained()
         entries.clear()
         revision.value++
     }

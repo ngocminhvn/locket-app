@@ -559,15 +559,63 @@ class LocketViewModel(
         }
     }
 
-    internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) = withForegroundPrefetch {
+    private suspend fun preloadAvatar(
+        account: com.locket.app.storage.AvatarProfiles.Account,
+        friend: Friend,
+        sizePx: Int
+    ) {
         val app = LocketApplication.instance
         val profiles = app.avatarProfiles
+        val source = profiles.source(account, friend.uid, friend.avatarUrl)
+        if (source.url.isBlank()) return
+        if (AvatarImages.retainedBitmap(account, source, sizePx) != null) return
+        val request = AvatarImages.request(app, account, friend.uid, source, sizePx)
+        val key = request.memoryCacheKey ?: return
+        if (!prefetchInFlight.add(key)) return
+        try {
+            prefetchSlots.acquire()
+            try {
+                if (foreground && profiles.isActive(account)) {
+                    AvatarImages.retain(account, source, sizePx, app.imageLoader.execute(request))
+                }
+            } finally {
+                prefetchSlots.release()
+            }
+        } finally {
+            prefetchInFlight.remove(key)
+        }
+    }
+
+    internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) = withForegroundPrefetch {
+        val profiles = LocketApplication.instance.avatarProfiles
         val account = profiles.account() ?: return@withForegroundPrefetch
         for (friend in friends.take(4)) {
             if (!foreground || !profiles.isActive(account)) return@withForegroundPrefetch
             if (friend.uid == account.uid) continue
-            val source = profiles.source(account, friend.uid, friend.avatarUrl)
-            if (source.url.isNotBlank()) preload(AvatarImages.request(app, account, friend.uid, source, sizePx))
+            preloadAvatar(account, friend, sizePx)
+        }
+    }
+
+    /** Keep every friend avatar resident; the whole set is only a few MB. */
+    private fun prefetchAllFriendAvatars(friends: List<Friend>) {
+        if (friends.isEmpty()) return
+        viewModelScope.launch {
+            withForegroundPrefetch {
+                val app = LocketApplication.instance
+                val profiles = app.avatarProfiles
+                val account = profiles.account() ?: return@withForegroundPrefetch
+                val sizePx = AvatarImages.bucketPx(64f, app.resources.displayMetrics.density)
+                val queue = friends.filter { it.uid != account.uid }.distinctBy { it.uid }.iterator()
+                kotlinx.coroutines.coroutineScope {
+                    repeat(3) {
+                        launch {
+                            while (foreground && profiles.isActive(account) && queue.hasNext()) {
+                                preloadAvatar(account, queue.next(), sizePx)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1347,6 +1395,7 @@ class LocketViewModel(
             }
         }
         if (avatarChanged && activeAccount(account)) LocketWidgetUpdater.updateAll(app, avatarNetwork = foreground)
+        if (activeAccount(account)) prefetchAllFriendAvatars(friends)
     }
 
     private suspend fun refreshFriendsNow(account: String, refreshAvatars: Boolean = false) = friendsSyncLock.withLock {
@@ -3307,6 +3356,7 @@ class LocketViewModel(
                         }
                     }
                     if (!activeAccount(startupAccount)) return@launch
+                    prefetchAllFriendAvatars(_friends.value)
                     apiClient.seedUserNames(_friends.value)
                     val cachedOwners = withContext(Dispatchers.Default) {
                         _moments.value.distinctBy { it.userUid }.map { Friend(it.userUid, "", it.userName, it.userAvatarUrl) }

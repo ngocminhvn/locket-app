@@ -1,7 +1,9 @@
 package com.locket.app.storage
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
+import android.util.LruCache
 import android.net.Uri
 import coil.annotation.ExperimentalCoilApi
 import coil.decode.DataSource
@@ -69,6 +71,28 @@ internal object AvatarImages {
     }
 
     fun bitmap(result: ImageResult?) = (result?.drawable as? BitmapDrawable)?.bitmap
+
+    /**
+     * Decoded friend avatars kept resident outside Coil's shared memory cache,
+     * where full-size moment photos evict them. 64 entries at the usual
+     * 192 px bucket is roughly 9 MB worst case, about 4 MB for 25 friends.
+     * Keyed by account generation so an account switch never serves the
+     * previous account's avatars; cleared on logout as well.
+     */
+    private val retained = LruCache<String, Bitmap>(64)
+
+    private fun retainedKey(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int) =
+        "avatar:${account.uid}:${account.generation}:$size:${source.url}"
+
+    fun retainedBitmap(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int): Bitmap? =
+        if (source.url.isBlank()) null else retained.get(retainedKey(account, source, size))
+
+    fun retain(account: AvatarProfiles.Account, source: AvatarProfiles.Source, size: Int, result: ImageResult?) {
+        val bitmap = bitmap(result) ?: return
+        if (source.url.isNotBlank()) retained.put(retainedKey(account, source, size), bitmap)
+    }
+
+    fun clearRetained() = retained.evictAll()
 
     /** Coil 2.7 checks memory/disk independently in each request on simultaneous misses. */
     class SingleFlight(private val profiles: AvatarProfiles) : Interceptor {

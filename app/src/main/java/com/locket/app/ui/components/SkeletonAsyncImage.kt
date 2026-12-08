@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ internal fun MediaAsyncImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     identity: Any? = (model as? ImageRequest)?.memoryCacheKey ?: model,
+    fadeFirstLoad: Boolean = true,
     onLoading: ((AsyncImagePainter.State.Loading) -> Unit)? = null,
     onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
     onError: ((AsyncImagePainter.State.Error) -> Unit)? = null
@@ -52,8 +54,8 @@ internal fun MediaAsyncImage(
     key(account, identity) {
         var displayed by remember { mutableStateOf<Painter?>(null) }
         // Fade in only the first image this slot ever shows, and only when it
-        // was not already in the memory cache. A retained image being
-        // replaced, or a memory hit, appears instantly with no fade.
+        // came from the network. Memory/disk hits and retained-image
+        // replacements appear instantly; avatars opt out entirely.
         var fadeIn by remember { mutableStateOf(false) }
         val fadeAlpha by animateFloatAsState(
             targetValue = if (fadeIn) 1f else 0f,
@@ -78,8 +80,8 @@ internal fun MediaAsyncImage(
                     when (state) {
                         is AsyncImagePainter.State.Loading -> onLoading?.invoke(state)
                         is AsyncImagePainter.State.Success -> {
-                            if (displayed == null &&
-                                state.result.dataSource != DataSource.MEMORY_CACHE) {
+                            if (fadeFirstLoad && displayed == null &&
+                                state.result.dataSource == DataSource.NETWORK) {
                                 fadeIn = true
                             }
                             displayed = state.painter
@@ -148,12 +150,27 @@ internal fun AvatarAsyncImage(
             canvas.restoreToCount(save)
         }
     }) {
-        MediaAsyncImage(
-            model = request,
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = contentScale,
-            identity = Triple(uid, source.url, sizePx)
-        )
+        // Friend avatars already decoded once are drawn synchronously from the
+        // retained cache: no async cache lookup, no initials flash on re-entry.
+        val retained = if (account != null && uid != account.uid) {
+            AvatarImages.retainedBitmap(account, source, sizePx)
+        } else null
+        if (retained != null) {
+            Image(retained.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = contentScale)
+        } else {
+            MediaAsyncImage(
+                model = request,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+                identity = Triple(uid, source.url, sizePx),
+                fadeFirstLoad = false,
+                onSuccess = { state ->
+                    if (account != null && uid != account.uid) {
+                        AvatarImages.retain(account, source, sizePx, state.result)
+                    }
+                }
+            )
+        }
     }
 }
