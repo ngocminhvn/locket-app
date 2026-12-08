@@ -428,7 +428,7 @@ internal fun GroupInfoMemberRow(
                 .border(1.5.dp, Color(0xFF2C2C2E), CircleShape)
                 .padding(2.dp)
                 .clip(CircleShape)
-                .background(LocketAvatarBg),
+                .background(LocalAvatarFallbackBackground.current ?: LocketAvatarBg),
             contentAlignment = Alignment.Center
         ) {
             AvatarAsyncImage(

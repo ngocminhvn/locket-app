@@ -56,6 +56,8 @@ import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.AvatarAsyncImage
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
+import androidx.compose.ui.graphics.lerp
 import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
 import com.locket.app.ui.components.ChatMessageContent
@@ -127,6 +129,11 @@ internal fun GroupsBrowseDialog(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val yellow = LocketYellow
+    // Use the retained Home/Moment palette, just as direct chat does.
+    val avatarAmbient = LocalAvatarFallbackBackground.current
+    val avatarBackground = avatarAmbient ?: LocketAvatarBg
+    val groupAvatarBackground = avatarAmbient?.let { lerp(it, Color.White, 0.04f) } ?: Color(0xFF1F1F21)
+    val groupAvatarRing = avatarAmbient?.let { lerp(it, Color.White, 0.18f) } ?: com.locket.app.ui.theme.LocketSheetSurface
     val currentUser by viewModel.currentUser.collectAsState()
 
     val sharedGroups by viewModel.groupRows.collectAsState()
@@ -444,7 +451,9 @@ internal fun GroupsBrowseDialog(
                                     friendsByUid = names,
                                     ownerUid = owner,
                                     modifier = Modifier.size(59.dp),
-                                    showRing = true
+                                    containerColor = groupAvatarBackground,
+                                    showRing = true,
+                                    ringColor = groupAvatarRing
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -507,7 +516,8 @@ internal fun GroupsBrowseDialog(
                                 memberUids = members,
                                 friendsByUid = names,
                                 ownerUid = owner,
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(42.dp),
+                                containerColor = groupAvatarBackground
                             )
                         }),
                         onInfo = if (screen == "draft") null else ({
@@ -602,7 +612,7 @@ internal fun GroupsBrowseDialog(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
-                                                .background(LocketAvatarBg),
+                                                .background(avatarBackground),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             AvatarAsyncImage(
@@ -734,7 +744,8 @@ internal fun GroupsBrowseDialog(
                             memberUids = members,
                             friendsByUid = names,
                             ownerUid = owner,
-                            modifier = Modifier.size(104.dp)
+                            modifier = Modifier.size(104.dp),
+                            containerColor = groupAvatarBackground
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(
