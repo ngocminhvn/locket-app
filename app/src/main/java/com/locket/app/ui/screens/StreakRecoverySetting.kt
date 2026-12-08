@@ -220,7 +220,8 @@ private fun StreakRecoveryReview(
                 }
             }
         )
-        BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding().imePadding()) {
+        PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black)) {
+        BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
             val frameSize = minOf(maxWidth, (maxHeight - if (review.editingCaption) 24.dp else 310.dp).coerceAtLeast(120.dp))
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!review.editingCaption) {
@@ -243,6 +244,7 @@ private fun StreakRecoveryReview(
                     Spacer(Modifier.height(16.dp))
                 } else Spacer(Modifier.weight(1f))
             }
+        }
         }
     }
 }
