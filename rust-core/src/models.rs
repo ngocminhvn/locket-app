@@ -25,6 +25,7 @@ pub struct HistoryPage {
     pub moments: Vec<Moment>,
     pub next_timestamp: Option<String>,
     pub next_document: Option<String>,
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

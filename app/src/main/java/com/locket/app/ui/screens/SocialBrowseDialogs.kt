@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.normalizeGroupTimestampMs
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -89,12 +90,6 @@ private fun JsonObject.long(key: String): Long? =
 private fun JsonObject.bool(key: String): Boolean? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let { runCatching { it.asBoolean }.getOrNull() }
 
-private fun normalizeGroupTimestampMs(raw: Long?): Long {
-    val value = raw ?: return 0L
-    if (value <= 0L) return 0L
-    return if (value < 1_000_000_000_000L) value * 1000L else value
-}
-
 private fun formatGroupTimestamp(createdAtMs: Long): String {
     if (createdAtMs <= 0L) return ""
     val zone = ZoneId.systemDefault()
@@ -161,6 +156,14 @@ internal fun GroupsBrowseDialog(
     var showEmojiSheet by remember { mutableStateOf(false) }
     var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
+
+    val shownThrough = if (screen == "chat") records.firstOrNull()?.let {
+        normalizeGroupTimestampMs(it.long("created_at"))
+    } ?: 0L else 0L
+    LaunchedEffect(owner, id, shownThrough) {
+        val active = id ?: return@LaunchedEffect
+        if (shownThrough > 0) viewModel.recordGroupRead(owner, active, shownThrough)
+    }
 
     DisposableEffect(owner, id, screen) {
         val entry = id?.takeIf { screen == "chat" || screen == "info" }?.let {

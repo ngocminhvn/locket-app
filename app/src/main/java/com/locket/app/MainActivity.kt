@@ -149,7 +149,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onSessionStarted() {
-        com.locket.app.widget.LocketWidgetUpdater.markAppChecked(applicationContext)
         com.locket.app.push.PushBridge.schedule(applicationContext)
     }
 
@@ -271,6 +270,11 @@ class MainActivity : ComponentActivity() {
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
                 val gridOwner by viewModel.currentUser.collectAsState()
+                val momentBadges = (application as LocketApplication).momentBadgeStore
+                var lastSettledTab by remember(isLoggedIn, gridOwner.uid) { mutableIntStateOf(-1) }
+                LaunchedEffect(isLoggedIn, gridOwner.uid) {
+                    if (isLoggedIn) momentBadges.open(gridOwner.uid)
+                }
                 var hiddenUploadFailures by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(emptySet<Long>()) }
                 val gridFilter by viewModel.selectedFriend.collectAsState()
                 var lastViewedMomentId by remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { mutableStateOf<String?>(null) }
@@ -543,6 +547,18 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            val settledTab = pager.settledPage.takeIf { !pager.isScrollInProgress && it == mainTab }
+                            val lifecycleState by lifecycle.currentStateFlow.collectAsState()
+                            LaunchedEffect(settledTab, profile.uid, lifecycleState) {
+                                if (settledTab != null && settledTab != lastSettledTab && profile.uid.isNotBlank() &&
+                                    lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                                    lastSettledTab = settledTab
+                                    if (settledTab == 0) {
+                                        momentBadges.acknowledge(profile.uid)
+                                        com.locket.app.widget.LocketWidgetUpdater.updateAll(applicationContext)
+                                    }
+                                }
+                            }
                             val homeSettled = pager.settledPage == 1
                             val headerPage = pager.currentPage
                             val feedChrome = isGrid || homeNavFeed
@@ -622,9 +638,10 @@ class MainActivity : ComponentActivity() {
                                 bottomBar = {
                             if (isGrid || !homeSettled || homeNavVisible) {
                                 val conversations by viewModel.conversations.collectAsState()
-                                // Original Locket counts unread conversations, not messages.
-                                val unreadConversations = remember(conversations) {
-                                    conversations.count { it.unreadCount > 0 }
+                                val unreadGroups by viewModel.unreadGroupIds.collectAsState()
+                                val badges by momentBadges.counts.collectAsState()
+                                val unreadConversations = remember(conversations, unreadGroups) {
+                                    conversations.count { it.unreadCount > 0 } + unreadGroups.size
                                 }
                                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                                     FeedBottomBar(
@@ -646,6 +663,7 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = tabRoutes[mainTab],
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
+                                        newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0,
                                         showNewChatAction = headerPage == 2,
                                         onNewChatClick = { newChatOpen = true },
                                         sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },

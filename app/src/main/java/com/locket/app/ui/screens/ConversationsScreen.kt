@@ -55,6 +55,7 @@ fun ConversationsScreen(
     var localNewChatOpen by remember { mutableStateOf(false) }
     var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     val cachedGroupRows by viewModel.groupRows.collectAsState()
+    val unreadGroups by viewModel.unreadGroupIds.collectAsState()
     val groupRows = cachedGroupRows.orEmpty()
     val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows)
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
@@ -190,7 +191,8 @@ fun ConversationsScreen(
                                     friendsByUid = groupProfiles,
                                     ownerUid = currentUser.uid,
                                     modifier = Modifier.size(59.dp),
-                                    showRing = true
+                                    showRing = true,
+                                    ringColor = if (entry.id in unreadGroups) LocketYellow else LocketSheetSurface
                                 )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {

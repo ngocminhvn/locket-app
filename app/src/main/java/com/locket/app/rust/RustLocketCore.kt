@@ -62,7 +62,7 @@ object RustLocketCore {
         return FeedWireDecoder.decode(parseFeedNative(responseBody), nowSeconds)
     }
 
-    data class HistoryPage(val moments: List<Moment>, val nextTimestamp: String?, val nextDocument: String?)
+    data class HistoryPage(val moments: List<Moment>, val nextTimestamp: String?, val nextDocument: String?, val partial: Boolean)
     data class ChatPage(val messages: List<ChatMessage>, val nextPageToken: String?)
 
     fun parseHistory(responseBody: ByteArray, ownUid: String, ownOnly: Boolean, limit: Int = 24, nowSeconds: Long = System.currentTimeMillis() / 1000): HistoryPage {
@@ -121,8 +121,9 @@ internal object FeedWireDecoder {
             require((timestamp == null) == (document == null)) { "Incomplete history cursor" }
             val count = input.count(39)
             val moments = List(count) { input.moment(nowSeconds) }
+            val partial = input.remaining() > 0 && input.bool()
             require(input.remaining() == 0) { "Trailing Rust wire bytes" }
-            RustLocketCore.HistoryPage(moments, timestamp, document)
+            RustLocketCore.HistoryPage(moments, timestamp, document, partial)
         }
 
     fun decodeChat(bytes: ByteArray, conversationId: String, myUid: String): RustLocketCore.ChatPage =
@@ -199,7 +200,8 @@ internal object FeedWireDecoder {
         val overlay = CaptionOverlays.fromRaw(raw) ?: decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
-            md5 = md5, overlaysJson = raw, missingFields = missing).also { it.setDecodedOverlay(overlay) }
+            md5 = md5, overlaysJson = raw, missingFields = missing,
+            timestampSubsecondMs = nanos / 1_000_000).also { it.setDecodedOverlay(overlay) }
     }
 
     private fun WireReader.captionOverlay(): CaptionOverlay {

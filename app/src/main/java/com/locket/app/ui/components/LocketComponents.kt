@@ -301,6 +301,7 @@ fun FeedBottomBar(
     currentScreen: String = "camera",
     showSideActions: Boolean = true,
     unreadConversations: Int = 0,
+    newMoments: Int = 0,
     showNewChatAction: Boolean = false,
     onNewChatClick: () -> Unit = {},
     sideTransitionProgress: () -> Float = { 1f },
@@ -341,13 +342,18 @@ fun FeedBottomBar(
             ) { index, isSelected ->
                 val tint = if (isSelected) Color.White else inactive
                 when (index) {
-                    0 -> ReferenceIcon(ReferenceGlyph.Calendar, "Kỷ niệm", tint, Modifier.size(24.dp))
+                    0 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        ReferenceIcon(ReferenceGlyph.Calendar,
+                            if (newMoments > 0) "Kỷ niệm, ${if (newMoments > 99) "99+" else newMoments.toString()} khoảnh khắc mới" else "Kỷ niệm",
+                            tint, Modifier.size(24.dp))
+                        NavigationCountBadge(newMoments, Modifier.align(Alignment.TopEnd))
+                    }
                     1 -> ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", tint, Modifier.size(25.dp))
                     2 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         ReferenceIcon(ReferenceGlyph.Chat,
                             if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",
                             tint, Modifier.size(25.dp))
-                        UnreadConversationBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
+                        NavigationCountBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
                     }
                 }
             }
@@ -529,9 +535,8 @@ fun FriendFilterSheet(
     }
 }
 
-/** Display-only badge. The count is derived from the cached conversation list. */
 @Composable
-private fun UnreadConversationBadge(count: Int, modifier: Modifier = Modifier) {
+private fun NavigationCountBadge(count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
     Box(modifier.height(17.dp).widthIn(min = 17.dp)
         .clip(CircleShape).background(LocketYellow).padding(horizontal = 3.dp),

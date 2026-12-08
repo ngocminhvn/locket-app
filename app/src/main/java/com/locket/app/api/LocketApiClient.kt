@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -1756,7 +1757,7 @@ class LocketApiClient(
     }
 
     data class HistoryCursor(val date: String, val documentName: String)
-    data class HistoryPage(val moments: List<Moment>, val nextPageToken: HistoryCursor?)
+    data class HistoryPage(val moments: List<Moment>, val nextPageToken: HistoryCursor?, val partial: Boolean)
 
     // Query by date with an exact timestamp/document-name boundary; preserve
     // nanoseconds and tie-breaking so equal timestamps never skip records.
@@ -1794,7 +1795,7 @@ class LocketApiClient(
             val request = Request.Builder().url(url)
                 .addHeader("Authorization", "Bearer $token")
                 .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
-            val responseBytes = client.newCall(request).execute().use { response ->
+            val responseBytes = awaitHttp(request, client) { response ->
                 if (!response.isSuccessful) error(momentResponseDiagnostic("Firestore/history", response.code,
                     response.peekBody(16_384L).string(), "Không tải được lịch sử"))
                 response.body.callableBytes()
@@ -1808,41 +1809,57 @@ class LocketApiClient(
                 val resolved = page.moments.map { moment ->
                     names[moment.userUid]?.let { name -> moment.copy(userName = name.first, userAvatarUrl = name.second) } ?: moment
                 }
-                return@withContext Result.success(HistoryPage(resolved, next))
+                return@withContext Result.success(HistoryPage(resolved, next, page.partial))
             }
             val rows = gson.fromJson(responseBytes.toString(Charsets.UTF_8), JsonArray::class.java)
                 ?: error("Phản hồi lịch sử trống")
+            var partial = false
             val documents = rows.mapNotNull { row ->
-                row.asJsonObject.get("document")?.takeIf { it.isJsonObject }?.asJsonObject
+                val entry = row.takeIf { it.isJsonObject }?.asJsonObject
+                val document = entry?.get("document")
+                if (entry == null || entry.has("error") || (document == null && !entry.has("readTime"))) partial = true
+                document
             }
-            val next = if (documents.size < limit) null else {
-                val last = documents.last()
-                val date = last.getAsJsonObject("fields")?.getAsJsonObject("date")?.let { optString(it, "timestampValue") }.orEmpty()
-                val name = optString(last, "name")
-                if (date.isBlank() || name.isBlank()) error("Thiếu con trỏ ngày lịch sử")
-                HistoryCursor(date, name)
+            val next = if (documents.size < limit) null else documents.asReversed().firstNotNullOfOrNull { row ->
+                val doc = row.takeIf { it.isJsonObject }?.asJsonObject ?: return@firstNotNullOfOrNull null
+                val fields = asObj(doc, "fields") ?: return@firstNotNullOfOrNull null
+                val date = asObj(fields, "date")?.let { optString(it, "timestampValue") }.orEmpty()
+                val name = optString(doc, "name")
+                if (date.isBlank() || name.isBlank() || runCatching { java.time.Instant.parse(date) }.isFailure) null
+                else HistoryCursor(date, name)
             }
-            val records = documents.mapNotNull { doc ->
-                val fields = doc.getAsJsonObject("fields") ?: return@mapNotNull null
-                val id = extractString(fields, "canonical_uid").ifBlank {
-                    optString(doc, "name").substringAfterLast('/')
+            val records = documents.mapNotNull { row ->
+                val doc = row.takeIf { it.isJsonObject }?.asJsonObject
+                val fields = doc?.let { asObj(it, "fields") }
+                if (doc == null || fields == null) {
+                    partial = true
+                    return@mapNotNull null
                 }
-                val thumb = extractString(fields, "thumbnail_url")
-                val owner = extractString(fields, "user")
-                val timestamp = extractTimestampMs(fields, "date")?.div(1000)
-                    ?: return@mapNotNull null
-                if (id.isBlank() || thumb.isBlank() || owner.isBlank() || (ownOnly && owner != uid)) return@mapNotNull null
+                val name = optString(doc, "name")
+                if (name.isBlank()) partial = true
+                val values = RestFields(fields)
+                val id = values.text("canonical_uid").ifBlank { name.substringAfterLast('/') }
+                val thumb = values.text("thumbnail_url")
+                val owner = values.text("user")
+                if (ownOnly && owner.isNotBlank() && owner != uid) return@mapNotNull null
+                val timestampMs = values.timestamp("date")?.toEpochMilli()
+                if (id.isBlank() || thumb.isBlank() || owner.isBlank() || timestampMs == null) {
+                    partial = true
+                    return@mapNotNull null
+                }
+                val timestamp = Math.floorDiv(timestampMs, 1000L)
                 Moment(id = id, userUid = owner, userName = "",
-                    thumbnailUrl = thumb, videoUrl = extractString(fields, "video_url").ifBlank { null },
-                    caption = extractString(fields, "caption"), timestampSeconds = timestamp,
-                    timeAgo = formatMomentAge(timestamp), md5 = extractString(fields, "md5"), overlaysJson = firestoreOverlays(fields), missingFields = momentMissingFields(fields::has))
+                    thumbnailUrl = thumb, videoUrl = values.text("video_url").ifBlank { null },
+                    caption = values.text("caption"), timestampSeconds = timestamp,
+                    timeAgo = formatMomentAge(timestamp), md5 = values.text("md5"), overlaysJson = firestoreOverlays(fields),
+                    missingFields = momentMissingFields(fields::has), timestampSubsecondMs = Math.floorMod(timestampMs, 1000L).toInt())
             }.orEmpty()
             val names = if (ownOnly) emptyMap() else cachedUserNames(records.map { it.userUid })
             val resolved = records.map { m ->
                 val name = names[m.userUid]
                 if (name != null) m.copy(userName = name.first, userAvatarUrl = name.second).decodedFrom(m) else m
             }
-            Result.success(HistoryPage(resolved, next))
+            Result.success(HistoryPage(resolved, next, partial))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1885,7 +1902,9 @@ class LocketApiClient(
             caption = optString(mObj, "caption"), timestampSeconds = timestamp,
             timeAgo = formatMomentAge(timestamp), md5 = optString(mObj, "md5"),
             overlaysJson = mObj.get("overlays")?.takeIf { it.isJsonArray }?.toString() ?: "[]",
-            missingFields = momentMissingFields(mObj::has))
+            missingFields = momentMissingFields(mObj::has),
+            timestampSubsecondMs = (optString(date, "_nanoseconds").toIntOrNull()
+                ?.takeIf { it in 0..999_999_999 } ?: 0) / 1_000_000)
     }
 
     suspend fun reactToMoment(momentUid: String, ownerUid: String, reaction: String, intensity: Int = 1): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -1913,14 +1932,14 @@ class LocketApiClient(
      * (bundle ~1247103; gate RC androidMarkMomentAsViewed — repo khong
      * doc RC nen bo qua gate). Dedupe + cap nam o ViewModel.
      */
-    suspend fun markMomentAsViewed(momentUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun markMomentAsViewed(momentUid: String, owner: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("moment_uid", momentUid)
                 })
             }
-            confirmDeletion("markMomentAsViewed", payload, momentUid, "Lỗi đánh dấu đã xem", DeleteConfirmation.Policy.MUTATION_ACK)
+            confirmDeletion("markMomentAsViewed", payload, momentUid, "Lỗi đánh dấu đã xem", expectedOwner = owner)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2384,31 +2403,43 @@ class LocketApiClient(
     }
 
     suspend fun fetchConversations(userUid: String, resolveNames: Boolean = true): Result<List<Conversation>> = withContext(Dispatchers.IO) {
-        val token = getToken()
-        if (token.isNullOrBlank()) {
-            return@withContext Result.failure(Exception("Chưa đăng nhập"))
-        }
-
         try {
-            val url = "$FIRESTORE_BASE_URL/users/$userUid/conversations"
-            val req = Request.Builder()
-                .url(url)
-                .addHeader("Authorization", "Bearer $token")
-                .get()
-                .build()
-
-            val resp = client.newCall(req).execute()
-            if (!resp.isSuccessful) {
-                return@withContext resp.use { failure ->
-                    Result.failure(Exception(momentResponseDiagnostic("Firestore/conversations", failure.code,
-                        failure.peekBody(16_384L).string(), "Không tải được dữ liệu")))
+            check(userUid == getUid() && ensureFreshToken() && userUid == getUid()) { "Chưa đăng nhập" }
+            val token = checkNotNull(getToken())
+            val url = "$FIRESTORE_BASE_URL/users/$userUid/conversations".toHttpUrl()
+            val conversations = linkedMapOf<String, Conversation>()
+            val seenTokens = hashSetOf<String>()
+            var pageToken: String? = null
+            do {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                check(userUid == getUid()) { "Phiên đăng nhập đã thay đổi" }
+                val pageUrl = url.newBuilder().apply {
+                    pageToken?.let { addQueryParameter("pageToken", it) }
+                }.build()
+                val request = Request.Builder().url(pageUrl)
+                    .addHeader("Authorization", "Bearer $token").build()
+                val page = awaitHttp(request, client) { response ->
+                    if (!response.isSuccessful) error(momentResponseDiagnostic("Firestore/conversations", response.code,
+                        response.peekBody(16_384L).string(), "Không tải được dữ liệu"))
+                    gson.fromJson(response.body.string(), JsonObject::class.java)
+                        ?: error("Phản hồi trò chuyện trống")
                 }
-            }
-
-            val json = gson.fromJson(resp.body?.string(), JsonObject::class.java)
-            val documents = json.getAsJsonArray("documents") ?: JsonArray()
-
-            val convList = documents.mapNotNull { it.takeIf { it.isJsonObject }?.asJsonObject?.let { doc -> parseConversationDocument(doc, userUid) } }
+                check(!page.has("error") && (page.size() == 0 || page.has("documents") || page.has("nextPageToken"))) {
+                    "Phản hồi trò chuyện không hợp lệ"
+                }
+                page.get("documents")?.asJsonArray?.forEach { entry ->
+                    val document = entry.asJsonObject
+                    require(asObj(document, "fields") != null) { "Tài liệu trò chuyện thiếu dữ liệu" }
+                    val conversation = requireNotNull(parseConversationDocument(document, userUid))
+                    conversations[conversation.id] = conversation
+                }
+                pageToken = page.get("nextPageToken")?.let { next ->
+                    require(next.isJsonPrimitive && next.asJsonPrimitive.isString)
+                    next.asString.takeIf { it.isNotBlank() }
+                }
+                check(pageToken == null || seenTokens.add(pageToken)) { "Con trỏ trò chuyện bị lặp" }
+            } while (pageToken != null)
+            val convList = conversations.values.toList()
             // Resolve ten that — khong gan uid lam ten nua.
             // Chuoi fallback: (b) fetchUsers (batch 10) -> (c) Firestore
             // users/{uid} doc (xem fetchUserProfileFromDoc) -> (d) UID that.
@@ -2430,6 +2461,8 @@ class LocketApiClient(
             }
 
             Result.success(resolved.sortedWith(compareByDescending<Conversation> { it.lastMessageAtMs }.thenBy { it.id }))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -2502,7 +2535,7 @@ class LocketApiClient(
     // Domain module shares this facade's existing transport and deletion policy.
     private val chatActions by lazy {
         ChatActionsApi(
-            callEndpoint = { endpoint, payload -> callEndpoint(endpoint, payload) },
+            callEndpoint = { endpoint, payload, owner -> callEndpoint(endpoint, payload, expectedOwner = owner) },
             describeFailure = { resp, fallback -> callableError(resp, fallback) },
             confirmDeletion = { endpoint, payload, id, fallback, policy ->
                 confirmDeletion(endpoint, payload, id, fallback, policy)
@@ -2510,8 +2543,8 @@ class LocketApiClient(
         )
     }
 
-    suspend fun markConversationAsRead(conversationId: String): Result<Boolean> =
-        chatActions.markConversationAsRead(conversationId)
+    suspend fun markConversationAsRead(conversationId: String, owner: String): Result<Boolean> =
+        chatActions.markConversationAsRead(conversationId, owner)
 
     suspend fun sendChatMessageReaction(conversationId: String, messageId: String, emoji: String): Result<Boolean> =
         chatActions.sendChatMessageReaction(conversationId, messageId, emoji)
@@ -2950,7 +2983,7 @@ class LocketApiClient(
         }
     }
 
-    private suspend fun callEndpoint(endpoint: String, payload: JsonObject): JsonObject? {
+    private suspend fun callEndpoint(endpoint: String, payload: JsonObject, expectedOwner: String? = null): JsonObject? {
         // Preserve optional read/fallback behavior. User-initiated operations
         // propagate transport errors instead of replacing them with a null reply.
         val strict = endpoint in setOf("sendVerificationCode", "checkVerificationCode", "updateEmailAddress",
@@ -2961,7 +2994,8 @@ class LocketApiClient(
             "reportMessage", "getMomentViews", "getLatestMomentV2")
         var httpCode: Int? = null
         val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
-            propagateFailure = strict, onHttpCode = { httpCode = it }) ?: return null
+            propagateFailure = strict, cancellable = expectedOwner != null,
+            expectedUid = expectedOwner, onHttpCode = { httpCode = it }) ?: return null
         return try {
             val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonObject::class.java)
             val result = root?.get("result")?.takeIf { it.isJsonObject }?.asJsonObject ?: root

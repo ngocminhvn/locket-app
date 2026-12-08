@@ -6,25 +6,27 @@ import kotlinx.coroutines.withContext
 
 /** Chat mutations only. All HTTP, authentication and deletion verification remain owned by LocketApiClient. */
 internal class ChatActionsApi(
-    private val callEndpoint: suspend (String, JsonObject) -> JsonObject?,
+    private val callEndpoint: suspend (String, JsonObject, String?) -> JsonObject?,
     private val describeFailure: (JsonObject?, String) -> String,
     private val confirmDeletion: suspend (String, JsonObject, String, String, DeleteConfirmation.Policy) -> Result<Boolean>
 ) {
     /** Danh dau 1 cuoc tro chuyen la da doc: callable markAsRead {conversation_uid}. */
-    suspend fun markConversationAsRead(conversationId: String): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun markConversationAsRead(conversationId: String, owner: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("conversation_uid", conversationId)
                 })
             }
-            val resp = callEndpoint("markAsRead", payload)
+            val resp = callEndpoint("markAsRead", payload, owner)
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
                 val err = describeFailure(resp, "Lỗi markAsRead")
                 Result.failure(Exception(err))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -40,7 +42,7 @@ internal class ChatActionsApi(
                     addProperty("emoji", emoji)
                 })
             }
-            val resp = callEndpoint("sendChatMessageReaction", payload)
+            val resp = callEndpoint("sendChatMessageReaction", payload, null)
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {
@@ -114,7 +116,7 @@ internal class ChatActionsApi(
                     addProperty("conversation_uid", conversationUid)
                 })
             }
-            val resp = callEndpoint("reportMessage", payload)
+            val resp = callEndpoint("reportMessage", payload, null)
             if (resp != null && resp.get("status")?.asInt in 200..299) {
                 Result.success(true)
             } else {

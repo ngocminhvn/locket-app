@@ -35,6 +35,10 @@ pub fn encode_history(page: &HistoryPage) -> Result<Vec<u8>, CoreError> {
     for moment in &page.moments {
         encode_moment(&mut out, moment)?;
     }
+    // Optional tail keeps the complete-page LKT1 record compatible.
+    if page.partial {
+        out.push(1);
+    }
     finish(out)
 }
 

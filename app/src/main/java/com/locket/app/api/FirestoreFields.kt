@@ -141,7 +141,8 @@ private fun parseRealtimeMoment(doc: Document, nowSeconds: Long): Moment {
     val id = fields.text("canonical_uid").ifBlank { doc.name.substringAfterLast('/') }
     val owner = fields.text("user")
     val thumb = fields.text("thumbnail_url")
-    val time = requireNotNull(fields.timestamp("date")) { "Missing realtime moment timestamp" }.epochSecond
+    val timestamp = requireNotNull(fields.timestamp("date")) { "Missing realtime moment timestamp" }
+    val time = timestamp.epochSecond
     require(id.isNotBlank() && owner.isNotBlank() && thumb.isNotBlank()) { "Incomplete realtime moment" }
     val overlays = fields.overlays()
     val raw = overlays?.toString() ?: "[]"
@@ -149,7 +150,8 @@ private fun parseRealtimeMoment(doc: Document, nowSeconds: Long): Moment {
     return Moment(id = id, userUid = owner, userName = "", thumbnailUrl = thumb,
         videoUrl = fields.text("video_url").ifBlank { null }, caption = fields.text("caption"),
         timestampSeconds = time, timeAgo = momentAge(nowSeconds, time), md5 = fields.text("md5"),
-        overlaysJson = raw, missingFields = momentMissingFields(fields::hasField))
+        overlaysJson = raw, missingFields = momentMissingFields(fields::hasField),
+        timestampSubsecondMs = timestamp.nano / 1_000_000)
         .also { it.setDecodedOverlay(decoded) }
 }
 

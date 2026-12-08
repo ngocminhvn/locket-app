@@ -24,8 +24,11 @@ data class Moment(
     val md5: String = "",
     val isLocal: Boolean = false,
     val overlaysJson: String = "[]",
-    @Transient internal val missingFields: Int = 0
+    @Transient internal val missingFields: Int = 0,
+    @Transient internal val timestampSubsecondMs: Int = 0
 ) {
+    internal val timestampMs: Long get() = timestampSeconds * 1000 + timestampSubsecondMs
+
     // Gson may allocate a legacy Moment without calling its constructor.
     @Transient @Volatile private var decodedOverlay: OverlayResult? = null
 

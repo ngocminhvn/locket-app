@@ -217,19 +217,28 @@ pub fn parse_history_response(
         .as_array()
         .ok_or(CoreError::Invalid("history response is not an array"))?;
     let documents: Vec<&Value> = rows.iter().filter_map(|row| row.get("document")).collect();
+    let mut partial = rows.iter().any(|row| {
+        !row.is_object()
+            || row.get("error").is_some()
+            || (row.get("document").is_none() && row.get("readTime").is_none())
+    });
     let mut moments = Vec::with_capacity(documents.len());
     for document in &documents {
-        let fields = document
-            .get("fields")
-            .ok_or(CoreError::Invalid("history document has no fields"))?;
+        let Some(fields) = document.get("fields").filter(|fields| fields.is_object()) else {
+            partial = true;
+            continue;
+        };
         let owner = firestore_string(fields, "user");
-        if own_only && owner != own_uid {
+        if own_only && !owner.is_empty() && owner != own_uid {
             continue;
         }
         let name = document
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if name.is_empty() {
+            partial = true;
+        }
         let id = {
             let value = firestore_string(fields, "canonical_uid");
             if value.is_empty() {
@@ -239,9 +248,13 @@ pub fn parse_history_response(
             }
         };
         let thumbnail_url = firestore_string(fields, "thumbnail_url");
-        let timestamp = firestore_timestamp(fields, "date")?;
+        let Ok(timestamp) = firestore_timestamp(fields, "date") else {
+            partial = true;
+            continue;
+        };
         if id.is_empty() || owner.is_empty() || thumbnail_url.is_empty() {
-            return Err(CoreError::Invalid("history moment is incomplete"));
+            partial = true;
+            continue;
         }
         let overlays = fields.get("overlays").map(unwrap_firestore_value);
         let (overlays_json, overlay) = crate::overlay::decode(overlays.as_ref());
@@ -259,28 +272,27 @@ pub fn parse_history_response(
             md5: firestore_string(fields, "md5"),
         });
     }
-    let (next_timestamp, next_document) = if documents.len() >= limit {
-        let last = documents
-            .last()
-            .ok_or(CoreError::Invalid("missing history cursor document"))?;
-        let timestamp = last
-            .get("fields")
-            .and_then(|f| f.get("date"))
-            .and_then(|v| v.get("timestampValue"))
-            .and_then(Value::as_str)
-            .ok_or(CoreError::Invalid("missing history cursor timestamp"))?;
-        let name = last
-            .get("name")
-            .and_then(Value::as_str)
-            .ok_or(CoreError::Invalid("missing history cursor name"))?;
-        (Some(timestamp.to_owned()), Some(name.to_owned()))
+    let cursor = if documents.len() >= limit {
+        documents.iter().rev().find_map(|document| {
+            let fields = document.get("fields")?;
+            firestore_timestamp(fields, "date").ok()?;
+            let date = fields.get("date")?.get("timestampValue")?.as_str()?;
+            let name = document
+                .get("name")?
+                .as_str()
+                .filter(|name| !name.is_empty())?;
+            Some((date.to_owned(), name.to_owned()))
+        })
     } else {
-        (None, None)
+        None
     };
+    let (next_timestamp, next_document) = cursor.unzip();
+
     Ok(HistoryPage {
         moments,
         next_timestamp,
         next_document,
+        partial,
     })
 }
 

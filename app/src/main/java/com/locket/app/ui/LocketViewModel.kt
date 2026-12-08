@@ -105,6 +105,7 @@ class LocketViewModel(
         if (deletedMomentIds.add(id)) {
             trimDeletedMomentIds()
             sessionManager.writeAux(owner, "confirmed-deleted-moments", auxGson.toJson(deletedMomentIds.toList()))
+            LocketApplication.instance.momentBadgeStore.record(owner, emptyList(), setOf(id))
         }
     }
     private val hiddenFriendUids = mutableSetOf<String>()
@@ -264,7 +265,7 @@ class LocketViewModel(
     private var lastConversationSync = 0L
     private val chatRefreshedAt = mutableMapOf<String, Long>()
     private val chatPagination = mutableMapOf<String, String?>()
-    private val chatMarkedThrough = mutableMapOf<String, String>()
+    private val chatReceiptsSentThrough = mutableMapOf<String, Long>()
     fun sendsReadReceipts(owner: String): Boolean = sessionManager.readAux(owner, "read-receipts-disabled") != "true"
     fun setSendsReadReceipts(owner: String, enabled: Boolean) {
         sessionManager.writeAux(owner, "read-receipts-disabled", if (enabled) null else "true")
@@ -314,6 +315,7 @@ class LocketViewModel(
                     if (!activeAccount(account)) return@track
                     if (prefetch && !countOnly) prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
                     val next = page.nextPageToken
+                    if (next == null && page.partial) error("Phản hồi lịch sử chưa đầy đủ")
                     if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
                     ownHistoryCursor = next
                     _ownHistoryCoveredThrough.value = next?.let { java.time.Instant.parse(it.date).epochSecond }
@@ -364,16 +366,10 @@ class LocketViewModel(
     private val prefetchedThumbnails = linkedSetOf<String>() // in-flight only
     private var momentPrefetchJob: Job? = null
 
-    // UID moment da goi markMomentAsViewed trong phien (dedupe + cap 100,
-    // giong goc: viewedMomentUids, bundle ~1247103 — includes thi bo qua,
-    // push roi length > 100 thi slice(-100)). Chi truy cap tu main thread
-    // nhu prefetchedThumbnails.
     private val viewedMomentUids = ArrayDeque<String>()
+    private val momentViewsInFlight = mutableSetOf<Pair<String, String>>()
+    private var receiptAccount: Pair<String, Long>? = null
 
-    /**
-     * Danh dau 1 moment da xem len server, fire-and-forget: khong chan UI,
-     * loi thi bo qua lang. Khong goi lai moment da xem trong phien.
-     */
     fun sendsMomentViewReceipts(owner: String): Boolean =
         owner.isNotBlank() && sessionManager.readAux(owner, "moment-view-receipts-disabled") != "true"
 
@@ -384,13 +380,38 @@ class LocketViewModel(
 
     fun markMomentViewed(momentUid: String) {
         val owner = sessionManager.currentUser.uid
-        if (owner.isBlank() || !activeAccount(owner) || !sendsMomentViewReceipts(owner) ||
-            momentUid.isBlank() || viewedMomentUids.contains(momentUid)) return
+        val generation = sessionManager.avatarGeneration
+        if (momentUid.isBlank() || !activeAccount(owner) || !sendsMomentViewReceipts(owner)) return
+        val account = owner to generation
+        val key = "sent-moment-view-receipts"
+        val storedId = android.net.Uri.encode(momentUid)
+        if (receiptAccount != account) {
+            receiptAccount = account
+            viewedMomentUids.clear()
+            viewedMomentUids.addAll(sessionManager.readAux(owner, key).orEmpty().lineSequence()
+                .filter { it.isNotBlank() }.take(20).toList())
+            momentViewsInFlight.clear()
+        }
+        if (storedId in viewedMomentUids) return
+        val request = owner to momentUid
+        if (!momentViewsInFlight.add(request)) return
         viewModelScope.launch {
-            if (!activeAccount(owner) || !sendsMomentViewReceipts(owner) || viewedMomentUids.contains(momentUid)) return@launch
-            viewedMomentUids.addLast(momentUid)
-            while (viewedMomentUids.size > 100) viewedMomentUids.removeFirst()
-            runCatching { apiClient.markMomentAsViewed(momentUid) }
+            try {
+                val stored = sessionManager.readAux(owner, key)
+                if (stored?.lineSequence()?.any { it == storedId } == true) return@launch
+                if (!activeAccount(owner) || sessionManager.avatarGeneration != generation ||
+                    !sendsMomentViewReceipts(owner)) return@launch
+                if (apiClient.markMomentAsViewed(momentUid, owner).getOrNull() != true ||
+                    !activeAccount(owner) || sessionManager.avatarGeneration != generation) return@launch
+                // Re-read after the request so simultaneous successful sends cannot overwrite each other.
+                val recent = sessionManager.readAux(owner, key).orEmpty().lineSequence()
+                    .filter { it.isNotBlank() && it != storedId }.take(99).toList()
+                sessionManager.writeAux(owner, key, (listOf(storedId) + recent).joinToString("\n"))
+                viewedMomentUids.addFirst(storedId)
+                while (viewedMomentUids.size > 20) viewedMomentUids.removeLast()
+            } finally {
+                if (receiptAccount == account) momentViewsInFlight.remove(request)
+            }
         }
     }
 
@@ -696,7 +717,8 @@ class LocketViewModel(
         incoming: List<Moment>,
         tombstones: Set<String> = emptySet(),
         outdated: Set<String> = emptySet(),
-        live: Boolean = false
+        live: Boolean = false,
+        fromWidgetCache: Boolean = false
     ) {
         cacheReady.await()
         cacheClearJob?.join()
@@ -707,6 +729,7 @@ class LocketViewModel(
             if (tombstones.isNotEmpty()) _cachedChatAttachments.update { it - tombstones }
             if (live) historyReads.invalidate(incoming, tombstones)
             val accepted = if (outdated.isEmpty()) incoming else incoming.filter { it.id !in outdated }
+            if (!fromWidgetCache) LocketApplication.instance.momentBadgeStore.record(account, accepted, deletedMomentIds)
             val current = _moments.value
             val deleted = deletedMomentIds.toSet()
             val hidden = hiddenFriendUids.toSet()
@@ -789,7 +812,9 @@ class LocketViewModel(
                     // anh kip vao cache truoc khi user vuot toi.
                     prefetchThumbnails(incoming.take(5).map { it.thumbnailUrl })
                     val next = page.nextPageToken
-                    if (next != null && next == historyCursor) {
+                    if (next == null && page.partial) {
+                        _historyError.value = "Phản hồi lịch sử chưa đầy đủ"
+                    } else if (next != null && next == historyCursor) {
                         _historyError.value = "Máy chủ trả lại cùng con trỏ lịch sử"
                     } else {
                         historyCursor = next
@@ -825,6 +850,26 @@ class LocketViewModel(
         }
     )
     internal val groupRows = _groupRows.asStateFlow()
+    private val _unreadGroupIds = MutableStateFlow(groupUnreadIds(sessionManager.currentUser.uid, _groupRows.value.orEmpty()))
+    internal val unreadGroupIds = _unreadGroupIds.asStateFlow()
+
+    private fun groupUnreadIds(owner: String, rows: List<JsonObject>): Set<String> {
+        if (owner.isBlank()) return emptySet()
+        return rows.mapNotNullTo(mutableSetOf()) { row ->
+            val id = row.get("id")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNullTo null
+            val lastReadAt = sessionManager.readAux(owner, "group-read-through:$id")?.toLongOrNull() ?: 0L
+            id.takeIf { isGroupUnread(row, owner, lastReadAt) }
+        }
+    }
+
+    internal fun recordGroupRead(owner: String, id: String, shownThrough: Long) {
+        if (!foreground || !activeAccount(owner) || shownThrough <= 0) return
+        val key = "group-read-through:$id"
+        val lastReadAt = sessionManager.readAux(owner, key)?.toLongOrNull() ?: 0L
+        if (shownThrough <= lastReadAt) return
+        sessionManager.writeAux(owner, key, shownThrough.toString())
+        _unreadGroupIds.value = groupUnreadIds(owner, _groupRows.value.orEmpty())
+    }
     private val _groupMemberProfiles = MutableStateFlow<Map<String, Friend>>(emptyMap())
     internal val groupMemberProfiles = _groupMemberProfiles.asStateFlow()
     private val groupProfileLock = Mutex()
@@ -885,6 +930,7 @@ class LocketViewModel(
         result.onSuccess { rows ->
             if (_groupRows.value != rows) {
                 _groupRows.value = rows
+                _unreadGroupIds.value = groupUnreadIds(account, rows)
                 sessionManager.writeAux(account, "groups", auxGson.toJson(rows))
             }
         }.onFailure {
@@ -984,6 +1030,7 @@ class LocketViewModel(
         chatStart.flatMapLatest { cache.observeChatMessages(conversationId, it) }
             .onEach { if (activeAccount(account) && _activeConversationId.value == conversationId) {
                 _chatMessages.value = it
+                recordDirectRead(account, conversationId, it)
                 activeFriendUid?.let { friend -> reconcilePending(friend, it) }
                 if (it.isNotEmpty()) _isChatLoading.value = false
             } }
@@ -1216,12 +1263,17 @@ class LocketViewModel(
                     if (!activeAccount(account)) return@track
                     lastFeedRefreshAt = now()
                     // Initialize pagination once from the same query; don't fetch page 1 twice.
-                    if (historyCursor == null && serverFeedHasMore && historyJob?.isActive != true) {
+                    if (historyCursor == null && serverFeedHasMore && historyJob?.isActive != true &&
+                        (page.nextPageToken != null || !page.partial)) {
                         historyCursor = page.nextPageToken
                         serverFeedHasMore = page.nextPageToken != null
                         publishHistoryAvailability()
                         _historyError.value = null
                     }
+                    val app = LocketApplication.instance
+                    val before = app.momentBadgeStore.counts.value
+                    app.momentBadgeStore.scan(apiClient, account, firstPage = page, unchanged = true)
+                    if (app.momentBadgeStore.counts.value != before) LocketWidgetUpdater.updateAll(app)
                 }
             }
         } catch (e: CancellationException) { throw e }
@@ -1246,7 +1298,7 @@ class LocketViewModel(
             val candidate = snapshot?.takeIf { it.id == targetId && it.userUid !in hiddenFriendUids }
                 ?: cache.momentsByIds(listOf(targetId))[targetId]
             if (candidate != null && activeAccount(owner)) {
-                mergeMoments(owner, listOf(candidate), live = true)
+                mergeMoments(owner, listOf(candidate), live = true, fromWidgetCache = true)
             }
         }
         if (_moments.value.none { it.id == targetId }) refreshFeedNow(owner, force = true)
@@ -1321,17 +1373,14 @@ class LocketViewModel(
                         chatSyncLock.withLock {
                             if (!activeAccount(account) || _activeConversationId.value != convId) return@withLock
                             applyChatDelta(account, convId, delta.upserts, delta.deletedIds)
+                            val accepted = delta.upserts.filterNot { it.id in chatTombstones[convId].orEmpty() }
+                            recordDirectRead(account, convId, accepted)
+                            sendDirectReadReceipt(account, convId, accepted)
                         }
                         if (delta.ready) {
                             retry = 1_000L; _chatRealtime.value = true
                             if (foreground && activeAccount(account) && _activeConversationId.value == convId)
                                 com.locket.app.push.ActivePushChat.set(pushChat)
-                        }
-                        val newest = delta.upserts.maxByOrNull { it.createdAtMs }?.id
-                        if (sendsReadReceipts(account) && newest != null && chatMarkedThrough[convId] != newest) {
-                            apiClient.markConversationAsRead(convId).onSuccess {
-                                if (activeAccount(account) && _activeConversationId.value == convId) chatMarkedThrough[convId] = newest
-                            }
                         }
                     }
                 } catch (e: CancellationException) { throw e }
@@ -1492,17 +1541,19 @@ class LocketViewModel(
                                 names[conv.friend.uid]?.let { name ->
                                     conv.copy(friend = conv.friend.copy(displayName = name.first, avatarUrl = name.second.ifBlank { conv.friend.avatarUrl }))
                                 } ?: conv
-                            }.sortedWith(compareByDescending<Conversation> { it.lastMessageAtMs }.thenBy { it.id })
+                            }.map { applyDirectReadWatermark(account, it) }
+                                .sortedWith(compareByDescending<Conversation> { it.lastMessageAtMs }.thenBy { it.id })
                             if (resolved != old) {
                                 cache.saveConversations(resolved)
                                 if (activeAccount(account)) {
-                                    _conversations.value = resolved
+                                    val visible = resolved.map { applyDirectReadWatermark(account, it) }
+                                    _conversations.value = visible
                                     // Initial Listen snapshots and reconnects establish a baseline,
                                     // not new notifications. Only a newer incoming unread update
                                     // in an established live stream can alert.
                                     if (foreground && conversationsLive) {
                                         val previous = old.associateBy { it.id }
-                                        resolved.forEach { conv ->
+                                        visible.forEach { conv ->
                                             val before = previous[conv.id]
                                             val timestamp = conv.lastMessageAtMs
                                             if (conv.id != _activeConversationId.value &&
@@ -1586,6 +1637,8 @@ class LocketViewModel(
     suspend fun refreshConversations(force: Boolean = true) {
         val account = sessionManager.currentUser.uid
         if (account.isBlank() || !_isLoggedIn.value) return
+        cacheReady.await()
+        cacheClearJob?.join()
         conversationSyncLock.withLock {
             if (!activeAccount(account)) return@withLock
             if (!force && conversationsLive) return@withLock
@@ -1594,10 +1647,12 @@ class LocketViewModel(
             val live = apiClient.fetchConversations(account, resolveNames = false).getOrNull() ?: return@withLock
             if (!activeAccount(account)) return@withLock
             val cached = (_conversations.value.map { it.friend } + _friends.value).associateBy { it.uid }
-            val resolved = live.map { c -> c.copy(friend = mergeConversationFriend(c.friend, cached[c.friend.uid])) }
+            val resolved = live.map { c ->
+                applyDirectReadWatermark(account, c.copy(friend = mergeConversationFriend(c.friend, cached[c.friend.uid])))
+            }
             if (resolved != _conversations.value) {
                 cache.saveConversations(resolved)
-                if (activeAccount(account)) _conversations.value = resolved
+                if (activeAccount(account)) _conversations.value = resolved.map { applyDirectReadWatermark(account, it) }
             }
             lastConversationSync = now()
             val missing = resolved.filter { it.friend.displayName.isBlank() || it.friend.displayName == it.friend.uid }.map { it.friend.uid }
@@ -1613,7 +1668,7 @@ class LocketViewModel(
                     }
                     if (updated != _conversations.value) {
                         cache.saveConversations(updated)
-                        if (activeAccount(account)) _conversations.value = updated
+                        if (activeAccount(account)) _conversations.value = updated.map { applyDirectReadWatermark(account, it) }
                     }
                 }
             }
@@ -1772,22 +1827,42 @@ class LocketViewModel(
                 publishChatPagination(convId)
             }
             chatRefreshedAt[convId] = now()
-            val latest = page.messages.lastOrNull()?.id
-            val unread = _conversations.value.any { it.id == convId && it.unreadCount > 0 }
-            if (sendsReadReceipts(account) && ((latest != null && chatMarkedThrough[convId] != latest) || unread)) {
-                apiClient.markConversationAsRead(convId).onSuccess {
-                    if (!activeAccount(account) || _activeConversationId.value != convId) return@onSuccess
-                    if (latest != null) chatMarkedThrough[convId] = latest
-                    conversationSyncLock.withLock {
-                        if (!activeAccount(account)) return@withLock
-                        val updated = _conversations.value.map { if (it.id == convId) it.copy(unreadCount = 0) else it }
-                        if (updated != _conversations.value) {
-                            cache.saveConversations(updated)
-                            if (activeAccount(account)) _conversations.value = updated
-                        }
-                    }
-                }
-            }
+            val accepted = page.messages.filterNot { it.id in chatTombstones[convId].orEmpty() }
+            recordDirectRead(account, convId, accepted)
+            sendDirectReadReceipt(account, convId, accepted)
+        }
+    }
+
+    private fun recordDirectRead(owner: String, id: String, messages: List<ChatMessage>) {
+        if (!foreground || !activeAccount(owner) || _activeConversationId.value != id) return
+        val newest = messages.maxOfOrNull { it.createdAtMs }?.takeIf { it > 0 } ?: return
+        val key = "direct-read-through:$id"
+        if (newest > (sessionManager.readAux(owner, key)?.toLongOrNull() ?: 0L)) {
+            sessionManager.writeAux(owner, key, newest.toString())
+        }
+        _conversations.update { current ->
+            current.map { if (it.id == id) applyDirectReadWatermark(owner, it) else it }
+        }
+    }
+
+    private fun applyDirectReadWatermark(owner: String, conversation: Conversation): Conversation {
+        if (conversation.unreadCount <= 0) return conversation
+        val readThrough = sessionManager.readAux(owner, "direct-read-through:${conversation.id}")?.toLongOrNull()
+            ?: return conversation
+        val latest = conversation.lastMessageAtMs
+        return if (latest == null || latest <= readThrough) conversation.copy(unreadCount = 0) else conversation
+    }
+
+    // Called under chatSyncLock by REST and the existing listener.
+    private suspend fun sendDirectReadReceipt(owner: String, id: String, messages: List<ChatMessage>) {
+        if (!foreground || !activeAccount(owner) || _activeConversationId.value != id ||
+            !sendsReadReceipts(owner)) return
+        val newest = messages.maxOfOrNull { it.createdAtMs } ?: return
+        if (newest <= (chatReceiptsSentThrough[id] ?: 0L)) return
+        val generation = sessionManager.avatarGeneration
+        if (apiClient.markConversationAsRead(id, owner).getOrNull() == true &&
+            activeAccount(owner) && sessionManager.avatarGeneration == generation) {
+            chatReceiptsSentThrough[id] = newest
         }
     }
 
@@ -3190,6 +3265,7 @@ class LocketViewModel(
         inboxListenJob?.cancel(); inboxListenJob = null
         groupListenJob?.cancel(); groupListenJob = null
         _groupRows.value = null
+        _unreadGroupIds.value = emptySet()
         _groupMemberProfiles.value = emptyMap()
         groupProfileAttempts.clear()
         _groupEventVersion.value = 0L
@@ -3210,6 +3286,8 @@ class LocketViewModel(
         cancelMomentPrefetch()
         foregroundPrefetchJobs.toList().forEach { it.cancel() }
         viewedMomentUids.clear()
+        momentViewsInFlight.clear()
+        receiptAccount = null
         _momentViewCounts.value = emptyMap()
         _momentViewers.value = emptyMap()
         _momentViewCursors.value = emptyMap()
@@ -3218,7 +3296,7 @@ class LocketViewModel(
         lastConversationSync = 0L
         chatRefreshedAt.clear()
         chatPagination.clear()
-        chatMarkedThrough.clear()
+        chatReceiptsSentThrough.clear()
         chatTombstones.clear()
         ownHistoryJob?.cancel()
         ownHistoryCursor = null
@@ -3309,7 +3387,7 @@ class LocketViewModel(
                         }
                         if (activeAccount(startupAccount)) {
                             _friends.value = friendsTask.await()
-                            _conversations.value = conversationsTask.await()
+                            _conversations.value = conversationsTask.await().map { applyDirectReadWatermark(startupAccount, it) }
                         }
                     }
                     if (!activeAccount(startupAccount)) return@launch

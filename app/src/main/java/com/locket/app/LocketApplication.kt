@@ -16,6 +16,7 @@ import com.locket.app.storage.db.LocketCache
 import com.locket.app.storage.db.LocketDatabase
 
 class LocketApplication : Application(), ImageLoaderFactory {
+    internal val momentBadgeStore by lazy { com.locket.app.widget.MomentBadgeStore(sessionManager) }
     lateinit var sessionManager: SessionManager
         private set
 
