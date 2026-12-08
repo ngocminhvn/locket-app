@@ -21,6 +21,7 @@ import com.locket.app.model.FriendRequest
 import com.locket.app.model.Moment
 import com.locket.app.model.RecommendedFriend
 import com.locket.app.model.User
+import com.locket.app.model.decodeBirthday
 import com.locket.app.rust.RustLocketCore
 import com.locket.app.storage.SessionManager
 import com.locket.app.storage.db.LocketCache
@@ -1580,11 +1581,13 @@ class LocketViewModel(
                         }
                     }
                     launch {
+                        val birthdayAtStart = _currentUser.value.birthdayMdd
                         apiClient.fetchUserProfile(account).onSuccess { user ->
                             if (activeAccount(account)) {
-                                _currentUser.value = user
-                                sessionManager.currentUser = user
-                                refreshOwnAvatar(user)
+                                val merged = mergeProfileBirthday(user, birthdayAtStart)
+                                _currentUser.value = merged
+                                sessionManager.currentUser = merged
+                                refreshOwnAvatar(merged)
                             }
                         }
                     }
@@ -2907,15 +2910,39 @@ class LocketViewModel(
         }.getOrNull()
     }
 
+    private fun writeGeneralAccount(owner: String, value: LocketApiClient.AccountDetails) {
+        if (activeAccount(owner)) sessionManager.writeAux(owner, "account_details", org.json.JSONObject().apply {
+            put("email", value.email ?: org.json.JSONObject.NULL)
+            put("phone", value.phone ?: org.json.JSONObject.NULL)
+            put("birthday", value.birthdayMdd ?: org.json.JSONObject.NULL)
+            put("fetchedAt", System.currentTimeMillis())
+        }.toString())
+    }
+
+    private fun publishBirthday(owner: String, mdd: Int) {
+        if (!activeAccount(owner) || _currentUser.value.uid != owner || decodeBirthday(mdd) == null) return
+        val user = _currentUser.value.copy(birthdayMdd = mdd)
+        _currentUser.value = user
+        sessionManager.currentUser = user
+        cachedGeneralAccount()?.let { writeGeneralAccount(owner, it.copy(birthdayMdd = mdd)) }
+    }
+
+    // Do not let a profile response missing this optional field, or one started
+    // before an edit, erase a birthday already confirmed by the server.
+    private fun mergeProfileBirthday(user: User, birthdayAtStart: Int?): User {
+        val current = _currentUser.value.takeIf { it.uid == user.uid }?.birthdayMdd
+        return user.copy(birthdayMdd = if (current != birthdayAtStart) current else user.birthdayMdd ?: current)
+    }
+
     suspend fun readGeneralAccount(): Result<LocketApiClient.AccountDetails> {
         val owner = sessionManager.currentUser.uid
-        return apiClient.fetchAccountDetails().onSuccess { value ->
-            if (activeAccount(owner)) sessionManager.writeAux(owner, "account_details", org.json.JSONObject().apply {
-                put("email", value.email ?: org.json.JSONObject.NULL)
-                put("phone", value.phone ?: org.json.JSONObject.NULL)
-                put("birthday", value.birthdayMdd ?: org.json.JSONObject.NULL)
-                put("fetchedAt", System.currentTimeMillis())
-            }.toString())
+        val birthdayAtStart = _currentUser.value.birthdayMdd
+        return apiClient.fetchAccountDetails().map { value ->
+            if (!activeAccount(owner)) return@map value
+            val current = _currentUser.value.birthdayMdd
+            val birthday = if (current != birthdayAtStart) current else value.birthdayMdd ?: current
+            if (birthday != null) publishBirthday(owner, birthday)
+            value.copy(birthdayMdd = birthday).also { writeGeneralAccount(owner, it) }
         }
     }
 
@@ -2930,7 +2957,31 @@ class LocketViewModel(
 
     suspend fun requestGeneralPhoneCode(phone: String) = apiClient.requestEditedPhoneCode(phone)
     suspend fun changeGeneralPhone(phone: String, code: String) = apiClient.verifyEditedPhone(phone, code)
-    suspend fun changeGeneralBirthday(month: Int, day: Int) = apiClient.changeBirthday(month, day)
+    suspend fun changeGeneralBirthday(month: Int, day: Int): Result<Unit> {
+        val owner = _currentUser.value.uid
+        if (!activeAccount(owner)) return Result.failure(IllegalStateException("Chưa đăng nhập"))
+        val result = apiClient.changeBirthday(month, day)
+        if (!activeAccount(owner)) return Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
+        if (result.isSuccess) publishBirthday(owner, month * 100 + day)
+        return result
+    }
+
+    private val ownBirthdayLock = Mutex()
+    private var ownBirthdayRetry: Pair<String, Long>? = null
+
+    internal suspend fun ensureCalendarOwnBirthday(owner: String) = ownBirthdayLock.withLock {
+        if (!activeAccount(owner) || _currentUser.value.birthdayMdd != null) return@withLock
+        cachedGeneralAccount()?.birthdayMdd?.takeIf { decodeBirthday(it) != null }?.let {
+            publishBirthday(owner, it)
+            return@withLock
+        }
+        val now = System.currentTimeMillis()
+        if (ownBirthdayRetry?.let { it.first == owner && it.second > now } == true) return@withLock
+        val result = apiClient.fetchOwnBirthday(owner)
+        if (!activeAccount(owner)) return@withLock
+        ownBirthdayRetry = owner to (System.currentTimeMillis() + if (result.isSuccess) 3_600_000L else 300_000L)
+        if (_currentUser.value.birthdayMdd == null) result.getOrNull()?.let { publishBirthday(owner, it) }
+    }
 
     private var ownAvatarJob: Job? = null
     private var ownAvatarJobSource: Pair<AvatarProfiles.Account, String>? = null
@@ -2962,7 +3013,7 @@ class LocketViewModel(
         val ids = friendIds.distinct().sorted()
         val now = System.currentTimeMillis()
         val cached = runCatching {
-            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays"), BirthdaySnapshot::class.java)
+            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays_v2"), BirthdaySnapshot::class.java)
         }.getOrNull()
         return cached?.takeIf { it.ids == ids && it.expiresAt in (now + 1)..(now + 3_600_000L) }?.values.orEmpty()
     }
@@ -2974,19 +3025,19 @@ class LocketViewModel(
         if (!activeAccount(owner) || ids.isEmpty()) return@withLock empty(now + 3_600_000L)
         if (ids != _friends.value.map { it.uid }.distinct().sorted()) return@withLock empty(now + 300_000L)
         val cached = runCatching {
-            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays"), BirthdaySnapshot::class.java)
+            auxGson.fromJson(sessionManager.readAux(owner, "calendar_birthdays_v2"), BirthdaySnapshot::class.java)
         }.getOrNull()
         if (cached != null && cached.ids == ids && cached.expiresAt in (now + 1)..(now + 3_600_000L)) {
             return@withLock cached
         }
-        sessionManager.writeAux(owner, "calendar_birthdays", null)
+        sessionManager.writeAux(owner, "calendar_birthdays_v2", null)
         val fetched = apiClient.fetchSharedBirthdays(owner, ids)
         if (!activeAccount(owner) || ids != _friends.value.map { it.uid }.distinct().sorted()) {
             return@withLock empty(System.currentTimeMillis() + 300_000L)
         }
         val values = fetched.getOrNull() ?: return@withLock empty(System.currentTimeMillis() + 300_000L)
         BirthdaySnapshot(ids, values, System.currentTimeMillis() + 3_600_000L).also {
-            sessionManager.writeAux(owner, "calendar_birthdays", auxGson.toJson(it))
+            sessionManager.writeAux(owner, "calendar_birthdays_v2", auxGson.toJson(it))
         }
     }
 
@@ -2994,14 +3045,10 @@ class LocketViewModel(
         val owner = _currentUser.value.uid
         if (!activeAccount(owner)) { onError("Chưa đăng nhập"); return }
         viewModelScope.launch {
-            val result = apiClient.updateBirthday(owner, mdd)
+            val result = changeGeneralBirthday(mdd / 100, mdd % 100)
             if (!activeAccount(owner)) return@launch
-            if (result.isSuccess) {
-                val user = _currentUser.value.copy(birthdayMdd = mdd)
-                _currentUser.value = user
-                sessionManager.currentUser = user
-                onSuccess()
-            } else onError(result.exceptionOrNull()?.message ?: "Không thể lưu sinh nhật")
+            if (result.isSuccess) onSuccess()
+            else onError(result.exceptionOrNull()?.message ?: "Không thể lưu sinh nhật")
         }
     }
 
@@ -3014,11 +3061,13 @@ class LocketViewModel(
                 onDone()
                 return@launch
             }
+            val birthdayAtStart = _currentUser.value.birthdayMdd
             apiClient.fetchUserProfile(uid).onSuccess { user ->
                 if (activeAccount(uid)) {
-                    _currentUser.value = user
-                    sessionManager.currentUser = user
-                    refreshOwnAvatar(user, forceAvatar)
+                    val merged = mergeProfileBirthday(user, birthdayAtStart)
+                    _currentUser.value = merged
+                    sessionManager.currentUser = merged
+                    refreshOwnAvatar(merged, forceAvatar)
                 }
             }
             onDone()

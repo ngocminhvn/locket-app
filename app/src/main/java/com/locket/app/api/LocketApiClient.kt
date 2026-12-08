@@ -15,6 +15,7 @@ import com.locket.app.model.RecommendedFriend
 import com.locket.app.model.Moment
 import com.locket.app.model.User
 import com.locket.app.model.parseBirthday
+import com.locket.app.model.parseFirestoreBirthday
 import com.locket.app.model.decodeBirthday
 import com.locket.app.rust.RustLocketCore
 import com.locket.app.storage.AvatarProfiles
@@ -530,7 +531,8 @@ class LocketApiClient(
                     displayName = displayName,
                     email = extractString(fields, "email"),
                     profilePictureUrl = profileAvatar(fields, firestore = true) ?: previousOwnAvatar,
-                    badge = extractString(fields, "badge").ifBlank { "gold" }
+                    badge = extractString(fields, "badge").ifBlank { "gold" },
+                    birthdayMdd = if (userUid == getUid()) parseFirestoreBirthday(fields) else null
                 )
                 Result.success(user)
             } else {
@@ -577,9 +579,7 @@ class LocketApiClient(
             client.newCall(profileRequest).execute().use { response ->
                 if (response.isSuccessful) {
                     val fields = asObj(gson.fromJson(response.body?.string(), JsonObject::class.java), "fields")
-                    val birthdayFields = asObj(asObj(asObj(fields, "birthday"), "mapValue"), "fields")
-                    val encoded = asObj(birthdayFields, "encoded_mdd")
-                    birthday = optString(encoded, "integerValue").ifBlank { optString(encoded, "stringValue") }.toIntOrNull()
+                    birthday = parseFirestoreBirthday(fields)
                     if (phone == null) phone = extractString(fields, "phone").ifBlank { extractString(fields, "phone_number") }.ifBlank { null }
                     if (email == null) email = extractString(fields, "email").ifBlank { null }
                 }
@@ -729,6 +729,24 @@ class LocketApiClient(
         catch (e: Exception) { Result.failure(e) }
     }
 
+    suspend fun fetchOwnBirthday(owner: String): Result<Int?> = withContext(Dispatchers.IO) {
+        try {
+            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+            val token = checkNotNull(getToken())
+            val request = Request.Builder().url("$FIRESTORE_BASE_URL/users/$owner")
+                .addHeader("Authorization", "Bearer $token").get().build()
+            val birthday = client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "Không tải được ngày sinh" }
+                val fields = asObj(gson.fromJson(response.body?.string(), JsonObject::class.java), "fields")
+                    ?: error("Thiếu dữ liệu hồ sơ")
+                parseFirestoreBirthday(fields)
+            }
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            Result.success(birthday)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun changeBirthday(month: Int, day: Int): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             check(ensureFreshToken()) { "Chưa đăng nhập" }
@@ -736,10 +754,16 @@ class LocketApiClient(
             val payload = JsonObject().apply { add("data", JsonObject().apply {
                 add("birthday", JsonObject().apply { addProperty("encoded_mdd", month * 100 + day) })
             }) }
-            val response = callEndpoint("changeProfileInfo", payload)
-            check(response != null && ((response.get("status")?.asInt ?: 0) in 200..299 ||
-                response.get("success")?.takeIf { it.isJsonPrimitive }?.asBoolean == true ||
-                asObj(response, "data")?.get("success")?.takeIf { it.isJsonPrimitive }?.asBoolean == true)) {
+            val owner = getUid()?.takeIf(String::isNotBlank) ?: error("Chưa đăng nhập")
+            val response = callEndpoint("changeProfileInfo", payload, expectedOwner = owner)
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val data = asObj(response, "data")
+            val status = response?.get("status")?.takeUnless { it.isJsonNull }?.asInt
+            val flags = listOfNotNull(response?.get("success"), data?.get("success"))
+                .filterNot { it.isJsonNull }.map { it.asBoolean }
+            check(response != null && callableSuccess(response) &&
+                (status == null || status in 200..299) && flags.none { !it } &&
+                (status?.let { it in 200..299 } == true || flags.any { it })) {
                 callableError(response, "Không đổi được sinh nhật")
             }
             Result.success(Unit)
@@ -778,21 +802,32 @@ class LocketApiClient(
                 val payload = JsonObject().apply {
                     add("data", JsonObject().apply { add("user_uids", gson.toJsonTree(batch)) })
                 }
-                val data = callEndpoint("fetchUsers", payload)?.get("data")
-                val rows = when {
-                    data?.isJsonArray == true -> data.asJsonArray
-                    data?.isJsonObject == true -> listOf("users", "data").firstNotNullOfOrNull { key ->
-                        data.asJsonObject.get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+                val response = callEndpoint("fetchUsers", payload, expectedOwner = owner)
+                check(response != null && callableSuccess(response)) { "Không thể tải sinh nhật bạn bè" }
+                fun findRows(value: JsonElement?, depth: Int = 0): JsonArray? = when {
+                    depth > 3 -> null
+                    value?.isJsonArray == true -> value.asJsonArray
+                    value?.isJsonObject == true -> listOf("users", "data").firstNotNullOfOrNull { key ->
+                        findRows(value.asJsonObject.get(key), depth + 1)
                     }
                     else -> null
-                } ?: error("Không thể tải sinh nhật bạn bè")
+                }
+                val rows = findRows(response.get("data")) ?: error("Không thể tải sinh nhật bạn bè")
+                var matched = 0
+                var shared = 0
+                val previousCount = result.size
                 for (row in rows) {
                     if (!row.isJsonObject) continue
                     val user = row.asJsonObject
-                    val uid = optString(user, "uid")
+                    val uid = optString(user, "uid").ifBlank { optString(user, "user_uid") }
                     if (uid !in batch) continue
+                    matched++
+                    val visible = user.get("available_birthday")
+                    if (visible?.isJsonPrimitive == true && visible.asJsonPrimitive.isBoolean && visible.asBoolean) shared++
                     parseBirthday(user, requireShared = true)?.let { result[uid] = it }
                 }
+                android.util.Log.d("LocketBirthday", "fetchUsers: requested=${batch.size}, matched=$matched, shared=$shared, valid=${result.size - previousCount}")
+                check(matched > 0) { "Không nhận được hồ sơ bạn bè" }
             }
             check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
             Result.success(result)

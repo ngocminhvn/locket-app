@@ -38,8 +38,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     var draft by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var codeSent by remember { mutableStateOf(false) }
-    var month by remember { mutableStateOf("") }
-    var day by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -64,9 +62,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
             "phone" -> details?.phone.orEmpty()
             else -> ""
         }
-        val birthday = details?.birthdayMdd
-        month = birthday?.let { (it / 100).toString() }.orEmpty()
-        day = birthday?.let { (it % 100).toString() }.orEmpty()
     }
     fun shown(value: String?): String = value?.takeIf { it.isNotBlank() }
         ?: if (details == null && loading) "Đang tải..." else if (details == null && readError != null) "Không tải được" else "Chưa có thông tin"
@@ -74,7 +69,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     GeneralRow(Icons.Default.AccountBox, "Đổi tên", displayName.takeIf { it.isNotBlank() }, onEditName)
     GeneralRow(Icons.Default.Phone, "Thay đổi số điện thoại", shown(details?.phone)) { open("phone") }
     GeneralRow(Icons.Default.Email, "Thay đổi địa chỉ email", shown(details?.email)) { open("email") }
-    val birthdayLabel = details?.birthdayMdd?.let {
+    val birthdayLabel = (user.birthdayMdd ?: details?.birthdayMdd)?.let {
         runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
     }?.let { "${it.dayOfMonth}/${it.monthValue}" }
     GeneralRow(Icons.Default.Cake, "Ngày sinh", shown(birthdayLabel)) { open("birthday") }
@@ -82,17 +77,20 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
         com.locket.app.ui.components.FailureDetails(readError.orEmpty(), onRetry = if (loading) null else {{ scope.launch { refresh() }; Unit }})
     }
 
-    editing?.let { kind ->
+    if (editing == "birthday") {
+        BirthdayEditDialog(user.birthdayMdd ?: details?.birthdayMdd, viewModel, onDismiss = { editing = null })
+    }
+    editing?.takeUnless { it == "birthday" }?.let { kind ->
         val title = when (kind) {
             "email" -> "Thay đổi địa chỉ email"
             "phone" -> "Thay đổi số điện thoại"
-            else -> "Chỉnh sửa sinh nhật"
+            else -> ""
         }
         val valid = when (kind) {
             "email" -> Patterns.EMAIL_ADDRESS.matcher(draft.trim()).matches() && draft.trim() != details?.email
             "phone" -> Regex("""\+[1-9]\d{7,14}""").matches(draft.trim()) && draft.trim() != details?.phone &&
                 (!codeSent || Regex("""\d{4,8}""").matches(code))
-            else -> runCatching { MonthDay.of(month.toInt(), day.toInt()) }.isSuccess
+            else -> false
         }
         AlertDialog(
             onDismissRequest = { if (!busy) editing = null },
@@ -100,21 +98,12 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
             title = { Text(title, color = Color.White) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (kind == "birthday") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LocketInputField(month, { month = it.filter(Char::isDigit).take(2) }, label = { Text("Tháng") },
-                                modifier = Modifier.weight(1f), enabled = !busy, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                            LocketInputField(day, { day = it.filter(Char::isDigit).take(2) }, label = { Text("Ngày") },
-                                modifier = Modifier.weight(1f), enabled = !busy, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        }
-                    } else {
                         LocketInputField(draft, { draft = it }, label = { Text(if (kind == "email") "Email mới" else "Số điện thoại (+84...)") },
                             enabled = !busy && !codeSent, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = if (kind == "email") KeyboardType.Email else KeyboardType.Phone))
                         if (kind == "phone" && codeSent) LocketInputField(code, { code = it.filter(Char::isDigit).take(8) },
                             label = { Text("Mã xác nhận SMS") }, enabled = !busy, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    }
                     if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     error?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 13.sp) }
                 }
@@ -130,7 +119,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                                 kind == "email" -> viewModel.changeGeneralEmail(draft.trim())
                                 sendingCode -> viewModel.requestGeneralPhoneCode(draft.trim())
                                 kind == "phone" -> viewModel.changeGeneralPhone(draft.trim(), code)
-                                else -> viewModel.changeGeneralBirthday(month.toInt(), day.toInt())
+                                else -> Result.failure(IllegalStateException("Thao tác không hợp lệ"))
                             }
                             result.onSuccess {
                                 if (sendingCode) codeSent = true

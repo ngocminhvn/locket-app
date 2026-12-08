@@ -92,13 +92,13 @@ fun HistoryScreen(
     var sharedBirthdays by remember(currentUser.uid, birthdayIds) {
         mutableStateOf(viewModel.cachedCalendarBirthdays(currentUser.uid, birthdayIds))
     }
+    LaunchedEffect(currentUser.uid, canLoad) {
+        if (canLoad && currentUser.uid.isNotBlank()) viewModel.ensureCalendarOwnBirthday(currentUser.uid)
+    }
     LaunchedEffect(currentUser.uid, birthdayIds, canLoad) {
         if (!canLoad || currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
-        while (true) {
-            val snapshot = viewModel.calendarBirthdays(currentUser.uid, birthdayIds)
-            sharedBirthdays = snapshot.values
-            delay((snapshot.expiresAt - System.currentTimeMillis()).coerceAtLeast(1000L))
-        }
+        // Refresh on opening the calendar or a friend-list change; no repeating timer.
+        sharedBirthdays = viewModel.calendarBirthdays(currentUser.uid, birthdayIds).values
     }
     val birthdays = remember(currentUser, friends, sharedBirthdays) {
         buildList {

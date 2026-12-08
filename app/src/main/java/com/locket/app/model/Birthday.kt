@@ -17,3 +17,10 @@ internal fun parseBirthday(user: JsonObject, requireShared: Boolean): Int? = run
     if (!value.isJsonPrimitive) return@runCatching null
     value.asString.toIntOrNull()?.takeIf { decodeBirthday(it) != null }
 }.getOrNull()
+
+internal fun parseFirestoreBirthday(fields: JsonObject?): Int? = runCatching {
+    val value = fields?.getAsJsonObject("birthday")?.getAsJsonObject("mapValue")
+        ?.getAsJsonObject("fields")?.getAsJsonObject("encoded_mdd") ?: return@runCatching null
+    (value.get("integerValue") ?: value.get("stringValue"))?.asString?.toIntOrNull()
+        ?.takeIf { decodeBirthday(it) != null }
+}.getOrNull()

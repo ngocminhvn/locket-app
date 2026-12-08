@@ -7,6 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.locket.app.model.decodeBirthday
 import com.locket.app.ui.LocketViewModel
+import com.locket.app.ui.theme.LocketModalBg
+import com.locket.app.ui.theme.LocketYellow
+import androidx.compose.ui.graphics.Color
 
 @Composable
 internal fun BirthdayEditDialog(existing: Int?, viewModel: LocketViewModel, onDismiss: () -> Unit) {
@@ -20,10 +23,11 @@ internal fun BirthdayEditDialog(existing: Int?, viewModel: LocketViewModel, onDi
     val days = java.time.Month.of(month).maxLength()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Sinh nhật của bạn") },
+        containerColor = LocketModalBg,
+        title = { Text("Sinh nhật của bạn", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Chọn ngày và tháng sinh. Locket có thể chia sẻ ngày này với bạn bè tùy cài đặt tài khoản.")
+                Text("Chọn ngày và tháng sinh của bạn.", color = Color.White.copy(alpha = 0.7f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
                         OutlinedButton(onClick = { dayOpen = true }, enabled = !saving) { Text("Ngày $day") }
@@ -50,7 +54,7 @@ internal fun BirthdayEditDialog(existing: Int?, viewModel: LocketViewModel, onDi
             }
         },
         confirmButton = {
-            TextButton(enabled = !saving, onClick = {
+            Button(enabled = !saving, colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black), onClick = {
                 saving = true
                 error = null
                 viewModel.updateBirthday(month * 100 + day, onSuccess = onDismiss, onError = { saving = false; error = it })
