@@ -12,11 +12,25 @@ import com.locket.app.ui.theme.LocketBlack
 import com.wexpa.liquidglass.GlassTabBarStyle
 import com.wexpa.liquidglass.Glass
 import com.wexpa.liquidglass.GlassInteraction
+import com.wexpa.liquidglass.GlassStyle
 
-// One optical preset for the entire bottom navigation group.
-private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
-    height = 54.dp, contentPadding = 4.dp, pillInset = 4.dp
+// Keep the upstream selector geometry and gestures, but render a sharp,
+ // tinted backdrop instead of frosted/refracting glass.
+private fun GlassStyle.sharpTint() = copy(
+    blurRadius = 0.dp, backdropBlur = 0.dp, backdropSigma = 0.dp,
+    wideKernel = 0.dp, fineShare = 1f, rawBlur = 0.dp, rawShare = 0f,
+    softDetail = 1f, refractionBand = 0.dp, refractionDepth = 0.dp,
+    heldLens = 0f, heldMagnification = 0f, dispersion = 0f,
+    mirror = 0f, rimMirror = 0f, capFold = 0f, edgeFold = 0f,
+    foldAtCorners = 0f, legibility = 0f, adaptivity = 0f
 )
+private val navigationStyle = GlassTabBarStyle.Calm(true).let { style ->
+    style.copy(
+        height = 54.dp, contentPadding = 4.dp, pillInset = 4.dp,
+        bar = style.bar.sharpTint(), pill = style.pill.sharpTint(),
+        lens = style.lens.sharpTint(), deformItemsWithBar = false
+    )
+}
 
 // Use exactly the central bar's optical material and directional lighting.
 // Auxiliary actions get a restrained touch glow, without moving their bounds
