@@ -1149,7 +1149,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                 color = Color(0xFF202023),
                 contentColor = Color.White
             ) {
-                Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Column(Modifier.fillMaxWidth().height(dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Box(Modifier.fillMaxWidth().height(54.dp)) {
                         IconButton(enabled = !loading, onClick = { refresh++ },
                             modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
@@ -1175,7 +1175,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             textAlign = TextAlign.Center)
                     }
                     if (posts.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 12.dp),
+                        Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center) {
                             when {
                                 loading -> CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.dp)
@@ -1188,7 +1188,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                     } else {
                         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocketYellow)
                         if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState,
+                        LazyColumn(Modifier.weight(1f), state = rollcallListState,
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
                             items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
