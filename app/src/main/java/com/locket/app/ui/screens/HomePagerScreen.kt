@@ -461,10 +461,11 @@ internal fun HomePagerScreen(
                     else if (selectedFriend?.uid == currentUser.uid) "Bạn"
                     else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                 showDropdownArrow = !cameraChrome,
-                showLeadingAction = cameraChrome,
+                showLeadingAction = true,
                 avatarUrl = currentUser.profilePictureUrl,
                 onSpeakerClick = {
-                    if (cameraSelected && cameraSwipeEnabled && !cameraReviewVisible &&
+                    if (tabActive && !zoomLocked && !showFriendFilter && !showShare &&
+                        (!cameraSelected || (cameraSwipeEnabled && !cameraReviewVisible)) &&
                         !pagerState.isScrollInProgress && currentUser.uid.isNotBlank()) rollcallOpen = true
                 },
                 onTitleClick = { if (cameraChrome) onOpenFriends() else setFriendFilter(!showFriendFilter) },
@@ -474,7 +475,7 @@ internal fun HomePagerScreen(
                 showAvatar = !sharedProfileAvatar,
                 transitionProgress = { verticalChromeProgress },
                 leadingContainerProgress = { 1f },
-                leadingIconProgress = { verticalChromeProgress }
+                leadingIconProgress = { 1f }
             )
         }
 
