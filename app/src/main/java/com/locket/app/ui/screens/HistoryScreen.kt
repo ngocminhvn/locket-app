@@ -208,14 +208,11 @@ fun HistoryScreen(
             .fillMaxSize()
             .background(ambient.brush())
     ) {
-        // Match Conversations: reserve the fixed header viewport, but let
-        // content scroll behind the shared bottom glass navigation.
         LazyColumn(
-            modifier = Modifier.fillMaxSize()
-                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp),
+            modifier = Modifier.fillMaxSize(),
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+            contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
         ) {
             // Month Cards
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
@@ -283,17 +280,7 @@ fun HistoryScreen(
             }
         }
 
-        // The shared scaffold supplies the header for the main pager.
-        if (!sharedProfileAvatar) {
-            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)
-                .statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
-                Text("Kỷ niệm", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                    autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-                LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
-                    Modifier.align(Alignment.CenterEnd))
-            }
-        }
+        ScrollUnderTabHeader("Kỷ niệm", ambient.top, currentUser.profilePictureUrl, onOpenProfile, sharedProfileAvatar)
 
         rewindMonth?.let { month ->
             val playlist = rewindMoments
@@ -1133,4 +1120,29 @@ private fun rememberCalendarPhotoRequest(url: String): ImageRequest {
     val context = androidx.compose.ui.platform.LocalContext.current
     val size = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
     return remember(context, url, size) { photoRequest(context, url, size).build() }
+}
+
+/** The original Memories scroll-under header geometry, also used by Conversations. */
+internal val ScrollUnderTabHeaderTopPadding = 96.dp
+
+@Composable
+internal fun BoxScope.ScrollUnderTabHeader(
+    title: String,
+    topRampColor: Color,
+    avatarUrl: String,
+    onOpenProfile: () -> Unit,
+    sharedProfileAvatar: Boolean
+) {
+    // Always draw the page-local ramp; the persistent scaffold draws the
+    // shared title and avatar above it when running inside the main pager.
+    Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+        .background(Brush.verticalGradient(listOf(topRampColor, topRampColor.copy(alpha = 0.88f), Color.Transparent)))
+        .statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
+        if (!sharedProfileAvatar) {
+            Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+            LocketProfileAvatar(avatarUrl, onOpenProfile, Modifier.align(Alignment.CenterEnd))
+        }
+    }
 }
