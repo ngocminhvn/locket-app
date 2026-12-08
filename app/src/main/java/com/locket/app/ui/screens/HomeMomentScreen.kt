@@ -110,46 +110,10 @@ fun HomeMomentScreen(
             onActionsRequestConsumed()
         }
     }
-    var zoom by remember(currentMoment?.id) { mutableFloatStateOf(1f) }
-    var pan by remember(currentMoment?.id) { mutableStateOf(Offset.Zero) }
-    val zoomCallback by rememberUpdatedState(onZoomChange)
-    var pinching by remember(currentMoment?.id) { mutableStateOf(false) }
-    val zoomScope = rememberCoroutineScope()
-    var zoomReturn by remember(currentMoment?.id) { mutableStateOf<Job?>(null) }
-    DisposableEffect(currentMoment?.id) {
-        onDispose { zoomReturn?.cancel() }
-    }
-    fun returnZoom() {
-        zoomReturn?.cancel()
-        val startZoom = zoom
-        val startPan = pan
-        if (startZoom <= 1f && startPan == Offset.Zero) {
-            pinching = false
-            zoomCallback(false)
-            return
-        }
-        zoomReturn = zoomScope.launch {
-            animate(0f, 1f, animationSpec = tween(150, easing = FastOutSlowInEasing)) { progress, _ ->
-                zoom = startZoom + (1f - startZoom) * progress
-                pan = startPan * (1f - progress)
-            }
-            zoom = 1f
-            pan = Offset.Zero
-            pinching = false
-            zoomCallback(false)
-        }
-    }
-    LaunchedEffect(isActive, currentMoment?.id) {
-        if (!isActive) {
-            zoomReturn?.cancel()
-            if (pinching) zoomCallback(false)
-            zoom = 1f
-            pan = Offset.Zero
-            pinching = false
-            menuAction = null
-        }
-    }
-    androidx.activity.compose.BackHandler(isActive && pinching) { returnZoom() }
+    val photoZoom = rememberPhotoZoom(currentMoment?.id, isActive, onZoomChange)
+    val pinching = photoZoom.active
+    LaunchedEffect(isActive) { if (!isActive) menuAction = null }
+    androidx.activity.compose.BackHandler(isActive && pinching) { photoZoom.release() }
 
     Box(
         modifier = Modifier
@@ -172,10 +136,10 @@ fun HomeMomentScreen(
                     .clip(RoundedCornerShape(46.dp))
                     .background(Color(0xFF1E1E1E))
                     .combinedClickable(
-                        onLongClick = { if (currentMoment != null && !pinching && zoom <= 1f) menuAction = "menu" },
+                        onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
                         onClick = {
-                        if (pinching || zoom > 1f) {
-                            returnZoom()
+                        if (pinching) {
+                            photoZoom.release()
                             return@combinedClickable
                         }
                         // Bam 1 lan vao moment = tra loi bang anh: mo camera, nguoi nhan
@@ -204,44 +168,8 @@ fun HomeMomentScreen(
                         },
                         contentDescription = "Moment",
                         modifier = Modifier.fillMaxSize()
-                            .then(if (videoUrl.isNullOrBlank()) Modifier.pointerInput(currentMoment.id, isActive) {
-                                if (!isActive) return@pointerInput
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    var transforming = false
-                                    try {
-                                        do {
-                                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            val pressed = event.changes.count { it.pressed }
-                                            if (pressed >= 2) {
-                                                if (!transforming) {
-                                                    transforming = true
-                                                    zoomReturn?.cancel()
-                                                    pinching = true
-                                                    zoomCallback(true)
-                                                }
-                                                val factor = event.calculateZoom()
-                                                val next = (zoom * (if (factor.isFinite() && factor > 0f) factor else 1f)).coerceIn(1f, 4f)
-                                                val limitX = size.width * (next - 1f) / 2f
-                                                val limitY = size.height * (next - 1f) / 2f
-                                                val center = Offset(size.width / 2f, size.height / 2f)
-                                                val centroid = event.calculateCentroid(useCurrent = false)
-                                                val pivot = if (centroid.x.isFinite() && centroid.y.isFinite()) centroid - center else Offset.Zero
-                                                val ratio = next / zoom
-                                                val moved = pivot + (pan - pivot) * ratio + event.calculatePan()
-                                                pan = Offset(moved.x.coerceIn(-limitX, limitX), moved.y.coerceIn(-limitY, limitY))
-                                                zoom = next
-                                                event.changes.forEach { it.consume() }
-                                            } else if (transforming) event.changes.forEach { it.consume() }
-                                        } while (event.changes.any { it.pressed })
-                                    } finally {
-                                        if (transforming) returnZoom()
-                                    }
-                                }
-                            }.graphicsLayer {
-                                scaleX = zoom; scaleY = zoom
-                                translationX = pan.x; translationY = pan.y
-                            } else Modifier),
+                            .then(photoZoom.gestureModifier(isActive && videoUrl.isNullOrBlank()))
+                            .then(if (isActive && videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
                         contentScale = ContentScale.Crop,
                         onLoading = { imageLoading = true },
                         onSuccess = { imageLoading = false },
