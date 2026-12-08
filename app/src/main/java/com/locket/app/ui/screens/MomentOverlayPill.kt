@@ -32,6 +32,11 @@ import kotlin.math.sin
 
 // Shared by picker chips, inline editing and rendered caption pills.
 internal val CaptionPillHeight = 36.dp
+
+@Composable
+internal fun CaptionClockIcon(size: androidx.compose.ui.unit.TextUnit = 22.sp) {
+    Text("🕒", fontSize = size, lineHeight = size, maxLines = 1)
+}
 internal val CaptionReviewStarSize = 26.dp
 internal val CaptionReviewHorizontalPadding = 10.dp
 internal val CaptionReviewColor = Color(0xFFFFC107)
@@ -142,7 +147,7 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
         if (symbol != null) {
             val vector = when (symbol) {
                 CaptionSymbol.LOCATION -> Icons.Default.LocationOn
-                CaptionSymbol.CLOCK -> Icons.Default.AccessTime
+                CaptionSymbol.CLOCK -> null
                 CaptionSymbol.FLAME -> Icons.Default.LocalFireDepartment
                 CaptionSymbol.SUN -> Icons.Default.WbSunny
                 CaptionSymbol.MOON -> Icons.Default.NightsStay
@@ -160,7 +165,8 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
                 CaptionSymbol.SUN -> Color(0xFFFFC107)
                 else -> iconColor
             }
-            Icon(vector, null, modifier = Modifier.size(22.dp), tint = tint)
+            if (vector == null) CaptionClockIcon()
+            else Icon(vector, null, modifier = Modifier.size(22.dp), tint = tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
             "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(22.dp),
