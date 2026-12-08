@@ -251,13 +251,14 @@ fun CameraScreen(
 
     // State for captured or selected photo review
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var galleryCrop by remember { mutableStateOf<GalleryCropSource?>(null) }
     // Keep original camera JPEG bytes separate from the cropped review/upload bitmap.
     var capturedOriginalJpeg by remember { mutableStateOf<ByteArray?>(null) }
     var capturedUploadOriginal by remember { mutableStateOf<ByteArray?>(null) }
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
-    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
+    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen || galleryCrop != null
     val cameraPaused = cameraCovered || capturedBitmap != null
     var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
     val creativeMode = if (creativeTemplate == null) CreativeCaptureMode.NORMAL else CreativeCaptureMode.BOOTH
@@ -303,7 +304,7 @@ fun CameraScreen(
         }
     }
     androidx.activity.compose.BackHandler(enabled = creativeBusy) { creativeJob?.cancel() }
-    val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null
+    val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null && galleryCrop == null
     SideEffect {
         onSwipeEnabledChange(canSwipe)
         onReviewVisibleChange(capturedBitmap != null)
@@ -1169,7 +1170,7 @@ fun CameraScreen(
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
-        if (uri != null && screenActive && !processingVideo && capturedBitmap == null) {
+        if (uri != null && screenActive && !processingVideo && capturedBitmap == null && galleryCrop == null) {
             processingVideo = true
             scope.launch {
                 var imported: File? = null
@@ -1223,11 +1224,14 @@ fun CameraScreen(
                     } ?: error("Không đọc được ảnh hoặc video")
                     if (screenActive) {
                         clearCapture()
-                        if (cameraPreferences.showPhotoInfo) captureDetails = if (imported != null) "Video từ thư viện" else "Ảnh từ thư viện"
-                        capturedVideo = imported
-                        capturedUploadOriginal = uploadOriginal.takeIf { imported == null }
-                        imported = null
-                        capturedBitmap = bitmap
+                        if (imported == null) {
+                            galleryCrop = GalleryCropSource(bitmap, uploadOriginal)
+                        } else {
+                            if (cameraPreferences.showPhotoInfo) captureDetails = "Video từ thư viện"
+                            capturedVideo = imported
+                            imported = null
+                            capturedBitmap = bitmap
+                        }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -1239,6 +1243,20 @@ fun CameraScreen(
                 }
             }
         }
+    }
+
+    galleryCrop?.let { source ->
+        GalleryPhotoCropDialog(source,
+            onDismiss = { galleryCrop = null },
+            onConfirm = { selected ->
+                if (screenActive) {
+                    clearCapture()
+                    capturedUploadOriginal = selected.original
+                    if (cameraPreferences.showPhotoInfo) captureDetails = "Ảnh từ thư viện"
+                    capturedBitmap = selected.bitmap
+                }
+                galleryCrop = null
+            })
     }
 
     val review = capturedBitmap?.let { bitmap ->
