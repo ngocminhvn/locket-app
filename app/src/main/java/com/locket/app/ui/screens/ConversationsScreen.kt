@@ -93,11 +93,12 @@ fun ConversationsScreen(
         }
     }
 
-    val ambient = rememberAmbientPalette(null, AmbientMode.CONVERSATION)
+    val sharedAmbient = LocalMainAmbient.current
+    val ambient = sharedAmbient ?: rememberAmbientPalette(null, AmbientMode.CONVERSATION)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ambient.brush())
+            .then(if (sharedAmbient == null) Modifier.background(ambient.brush()) else Modifier)
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
