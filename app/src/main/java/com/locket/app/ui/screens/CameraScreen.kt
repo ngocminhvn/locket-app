@@ -1372,7 +1372,7 @@ fun CameraScreen(
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
-    Box(
+    PhotoZoomHost(
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged { cameraLayoutSize = it }
