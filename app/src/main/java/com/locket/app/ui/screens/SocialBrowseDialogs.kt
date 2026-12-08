@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.Edit
@@ -1088,55 +1089,42 @@ internal fun GroupsBrowseDialog(
 @Composable
 internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>,
     initialPostUid: String? = null, onDismiss: () -> Unit) {
-    val today = LocalDate.now()
-    var requestedDate by remember(owner) { mutableStateOf(today) }
-    var displayDate by remember(owner) { mutableStateOf(today) }
-    var initialLookup by remember(owner, initialPostUid) { mutableStateOf(true) }
-    var pendingPost by remember(owner, initialPostUid) { mutableStateOf(initialPostUid) }
-    var targetMissing by remember(owner, initialPostUid) { mutableStateOf(false) }
+    val (today, _) = rememberHistoryDate()
+    val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+    val week = weekStart.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val year = weekStart.get(WeekFields.ISO.weekBasedYear())
+    val weekLabel = remember(weekStart) {
+        val format = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
+        "Tuần này · ${weekStart.format(format)} – ${weekStart.plusDays(6).format(format)}"
+    }
+    var pendingPost by remember(owner, initialPostUid, weekStart) { mutableStateOf(initialPostUid) }
+    var targetMissing by remember(owner, initialPostUid, weekStart) { mutableStateOf(false) }
     val rollcallListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var refresh by remember(owner) { mutableIntStateOf(0) }
-    var posts by remember(owner) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var error by remember(owner) { mutableStateOf<String?>(null) }
-    var loading by remember(owner) { mutableStateOf(true) }
+    var refresh by remember(owner, weekStart) { mutableIntStateOf(0) }
+    var posts by remember(owner, weekStart) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var error by remember(owner, weekStart) { mutableStateOf<String?>(null) }
+    var loading by remember(owner, weekStart) { mutableStateOf(true) }
     val names = remember(friends) { friends.associateBy { it.uid } }
-    val week = displayDate.get(WeekFields.ISO.weekOfWeekBasedYear())
-    val year = displayDate.get(WeekFields.ISO.weekBasedYear())
-    LaunchedEffect(owner, requestedDate, refresh, initialPostUid) {
+
+    LaunchedEffect(owner, weekStart, refresh, initialPostUid) {
         loading = true
         error = null
-        // Keep the current week's cards visible during a same-week refresh.
-        // A different week must never display the previous week's posts.
-        if (displayDate != requestedDate) posts = emptyList()
-        displayDate = requestedDate
-        // The server recorded Nov 30, 2026 as week 48, not ISO 49.
-        // ISO is only a candidate request key; the server formula is unverified.
-        // Probe the previous candidate once on initial empty success, never on
-        // manual navigation, and display the actual requested server week.
-        suspend fun fetch(candidate: LocalDate): List<JsonObject> {
-            val candidateWeek = candidate.get(WeekFields.ISO.weekOfWeekBasedYear())
-            val candidateYear = candidate.get(WeekFields.ISO.weekBasedYear())
+        try {
+            // Only request the current calendar week. Never probe or display previous weeks.
             val args = JsonObject().apply {
-                addProperty("week_of_year", candidateWeek)
-                addProperty("year", candidateYear)
+                addProperty("week_of_year", week)
+                addProperty("year", year)
                 addProperty("source", "feed")
             }
-            val rows = viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner).getOrThrow().rows("posts")
-            return rows.filter { row -> row.string("week_of_year")?.toIntOrNull()?.let { it == candidateWeek } != false }
-        }
-        try {
-            var found = fetch(requestedDate)
-            if (initialLookup && (found.isEmpty() || (pendingPost != null && found.none { it.string("uid") == pendingPost }))) {
-                val previous = requestedDate.minusWeeks(1)
-                val earlier = fetch(previous)
-                if (earlier.isNotEmpty() && (found.isEmpty() || earlier.any { it.string("uid") == pendingPost })) {
-                    displayDate = previous
-                    found = earlier
-                }
+            val rows = viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner)
+                .getOrThrow().rows("posts")
+            posts = rows.filter { row ->
+                val rowWeek = row.long("week_of_year") ?: row.string("week_of_year")?.toLongOrNull()
+                val rowYear = row.long("year") ?: row.string("year")?.toLongOrNull()
+                (rowWeek == null || rowWeek == week.toLong()) &&
+                    (rowYear == null || rowYear == year.toLong())
             }
-            initialLookup = false
-            posts = found
-            targetMissing = pendingPost != null && found.none { it.string("uid") == pendingPost }
+            targetMissing = pendingPost != null && posts.none { it.string("uid") == pendingPost }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Không tải được Rollcall" }
         finally { loading = false }
@@ -1150,46 +1138,65 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             targetMissing = false
         }
     }
+
     Dialog(onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).widthIn(max = 520.dp),
-            shape = RoundedCornerShape(32.dp),
-            color = LocketModalBg,
-            tonalElevation = 4.dp
-        ) {
-            Column(Modifier.fillMaxWidth().heightIn(max = 680.dp).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.KeyboardArrowDown, "Đóng Rollcall")
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            val dialogHeight = minOf(maxHeight * 0.86f, 680.dp)
+            Surface(
+                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = Color(0xFF202023),
+                contentColor = Color.White
+            ) {
+                Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Box(Modifier.fillMaxWidth().height(54.dp)) {
+                        IconButton(enabled = !loading, onClick = { refresh++ },
+                            modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+                            Icon(Icons.Default.Refresh, "Tải lại Rollcall",
+                                tint = Color.White.copy(alpha = if (loading) 0.35f else 0.9f),
+                                modifier = Modifier.size(24.dp))
+                        }
+                        Column(Modifier.align(Alignment.Center).padding(horizontal = 46.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Rollcall", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Text(weekLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
+                            Icon(Icons.Default.Close, "Đóng Rollcall",
+                                tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
                     }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Rollcall", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text("Tuần $week/$year", style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    if (targetMissing && !loading && posts.isNotEmpty()) {
+                        Text("Bài từ thông báo không có trong tuần này.", color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            textAlign = TextAlign.Center)
                     }
-                    IconButton(enabled = !loading, onClick = {
-                        requestedDate = displayDate
-                        refresh++
-                    }) { Icon(Icons.Default.Refresh, "Tải lại") }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(enabled = !loading && displayDate.year >= 2024,
-                        onClick = { requestedDate = displayDate.minusWeeks(1); refresh++ }) { Text("Tuần trước") }
-                    TextButton(enabled = !loading && displayDate.plusWeeks(1) <= today,
-                        onClick = { requestedDate = displayDate.plusWeeks(1); refresh++ }) { Text("Tuần sau") }
-                }
-                if (targetMissing && !loading) Text("Chưa tìm thấy bài từ thông báo trong tuần này hoặc tuần trước. Có thể chọn tuần khác.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                SocialStatus(loading && posts.isEmpty(), error, posts.isEmpty(), "Chưa có bài Rollcall trong tuần này")
-                if (posts.isNotEmpty()) {
-                    LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState, verticalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
-                        items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
-                            val uid = post.string("user").orEmpty()
-                            val friend = names[uid]
-                            val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
-                            RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
+                    if (posts.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 100.dp).padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center) {
+                            when {
+                                loading -> CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.dp)
+                                error != null -> com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                else -> Text("Chưa có Rollcall trong tuần này",
+                                    color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                    } else {
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocketYellow)
+                        if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                        LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
+                            items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
+                                val uid = post.string("user_id") ?: post.string("user").orEmpty()
+                                val friend = names[uid]
+                                val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
+                                RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
+                            }
                         }
                     }
                 }
