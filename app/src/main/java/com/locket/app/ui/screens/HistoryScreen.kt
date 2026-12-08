@@ -888,23 +888,19 @@ fun MemoryDetailDialog(
     var share by remember(active.id) { mutableStateOf(false) }
     var delete by remember(active.id) { mutableStateOf(false) }
     var deleting by remember(active.id) { mutableStateOf(false) }
-    var zoom by remember(active.id) { mutableFloatStateOf(1f) }
-    var pan by remember(active.id) { mutableStateOf(Offset.Zero) }
+    val photoZoom = rememberPhotoZoom(active.id, mediaActive)
+    val zoomActive = photoZoom.active
     var thumbDragging by remember { mutableStateOf(false) }
     val moving = pager.isScrollInProgress || thumbDragging || kotlin.math.abs(pager.currentPageOffsetFraction) > 0.001f
-    LaunchedEffect(active.id) {
-        zoom = 1f
-        pan = Offset.Zero
-    }
     LaunchedEffect(pager.currentPage, photos.size, hasMore, loadingOlder, historyError, mediaActive) {
         if (mediaActive && hasMore && !loadingOlder && historyError == null && pager.currentPage >= (photos.size - 5).coerceAtLeast(0)) onLoadOlder()
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (zoomActive) photoZoom.release() else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+        PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
             if (active.thumbnailUrl.isNotBlank()) MemoryBackdrop(active.thumbnailUrl)
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth
@@ -951,7 +947,7 @@ fun MemoryDetailDialog(
                         pageSpacing = 16.dp,
                         beyondViewportPageCount = 1,
                         key = { photos[it].id },
-                        userScrollEnabled = zoom <= 1f && !share && !delete && !thumbDragging) { page ->
+                        userScrollEnabled = !zoomActive && !share && !delete && !thumbDragging) { page ->
                         val photo = photos[page]
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(photoSize).graphicsLayer {
@@ -963,29 +959,8 @@ fun MemoryDetailDialog(
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
                                 MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx).build() }, photo.caption,
                                     Modifier.fillMaxSize()
-                                        .then(if (selected && photo.videoUrl.isNullOrBlank()) Modifier.pointerInput(photo.id) {
-                                            awaitEachGesture {
-                                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                                var ownsGesture = false
-                                                do {
-                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                                    val fingers = event.changes.count { it.pressed }
-                                                    if (fingers >= 2 || zoom > 1f) ownsGesture = true
-                                                    if (ownsGesture && fingers > 0) {
-                                                        val next = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
-                                                        val limitX = size.width * (next - 1f) / 2f
-                                                        val limitY = size.height * (next - 1f) / 2f
-                                                        val moved = pan + event.calculatePan()
-                                                        pan = Offset(moved.x.coerceIn(-limitX, limitX), moved.y.coerceIn(-limitY, limitY))
-                                                        zoom = next
-                                                        event.changes.forEach { it.consume() }
-                                                    }
-                                                } while (event.changes.any { it.pressed })
-                                            }
-                                        }.graphicsLayer {
-                                            scaleX = zoom; scaleY = zoom
-                                            translationX = pan.x; translationY = pan.y
-                                        } else Modifier),
+                                        .then(photoZoom.gestureModifier(selected && mediaActive && photo.videoUrl.isNullOrBlank()))
+                                        .then(if (selected && mediaActive && photo.videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
                                     contentScale = ContentScale.Crop,
                                     onLoading = { posterLoading = true },
                                     onSuccess = { posterLoading = false },
@@ -993,7 +968,7 @@ fun MemoryDetailDialog(
                                 if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
                                     MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur)
                                 }
-                                if (!moving && (zoom <= 1f || !selected)) {
+                                if (!moving && (!zoomActive || !selected)) {
                                     val photoTime = remember(photo.timestampSeconds) {
                                         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(photo.timestampSeconds * 1000))
                                     }
@@ -1009,11 +984,6 @@ fun MemoryDetailDialog(
                                         }
                                     }
                                 }
-                                if (selected && zoom > 1f) {
-                                    Text("1×", color = Color.White, modifier = Modifier.align(Alignment.TopStart).padding(12.dp)
-                                        .clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                                        .clickable { zoom = 1f; pan = Offset.Zero }.padding(8.dp))
-                                }
                             }
                         }
                     }
@@ -1021,7 +991,7 @@ fun MemoryDetailDialog(
                     Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (canShowActivity) {
                         // Keep the slot fixed during swipes and zooms; never show another photo's viewers.
-                        if (!moving && zoom <= 1f && !share && !delete) {
+                        if (!moving && !zoomActive && !share && !delete) {
                             key(active.id) { OwnMomentActivityBar(viewModel, active) }
                         } else Spacer(Modifier.height(56.dp))
                     }
@@ -1042,7 +1012,7 @@ fun MemoryDetailDialog(
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
-                        enabled = photos.size > 1 && zoom <= 1f && !share && !delete,
+                        enabled = photos.size > 1 && !zoomActive && !share && !delete,
                         onDragStarted = {
                             pager.stopScroll()
                             thumbDragging = true
@@ -1078,7 +1048,7 @@ fun MemoryDetailDialog(
                                 MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
                                         .clickable(enabled = !share && !delete) {
-                                            zoom = 1f; pan = Offset.Zero
+                                            photoZoom.reset()
                                             scope.launch { pager.animateScrollToPage(index) }
                                         }, contentScale = ContentScale.Crop)
                             }
