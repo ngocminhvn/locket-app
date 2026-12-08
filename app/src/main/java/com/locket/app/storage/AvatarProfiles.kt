@@ -51,7 +51,10 @@ internal class AvatarProfiles(private val session: SessionManager) {
         val old = entry(account, uid)
         if (old != null && old.checkedAt > startedAt) return@synchronized
         save(account, uid, Entry(url, startedAt))
-        if (old?.url != url) revision.value++
+        if (old?.url != url) {
+            if (old != null) AvatarImages.invalidate(account, uid)
+            revision.value++
+        }
     }
 
     fun onLogout() = synchronized(session) {

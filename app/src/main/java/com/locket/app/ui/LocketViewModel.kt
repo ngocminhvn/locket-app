@@ -492,6 +492,7 @@ class LocketViewModel(
 
     private val foregroundPrefetchJobs = mutableSetOf<Job>()
     private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
+    private val avatarPrefetchSlots = kotlinx.coroutines.sync.Semaphore(6)
     private val prefetchInFlight = mutableSetOf<coil.memory.MemoryCache.Key>()
 
     // The screen owns the moving window. STOP, logout and deletion also cancel outstanding I/O.
@@ -573,13 +574,13 @@ class LocketViewModel(
         val key = request.memoryCacheKey ?: return
         if (!prefetchInFlight.add(key)) return
         try {
-            prefetchSlots.acquire()
+            avatarPrefetchSlots.acquire()
             try {
                 if (foreground && profiles.isActive(account)) {
                     AvatarImages.retain(account, friend.uid, source, sizePx, app.imageLoader.execute(request))
                 }
             } finally {
-                prefetchSlots.release()
+                avatarPrefetchSlots.release()
             }
         } finally {
             prefetchInFlight.remove(key)
@@ -607,7 +608,7 @@ class LocketViewModel(
                 val sizePx = AvatarImages.bucketPx(64f, app.resources.displayMetrics.density)
                 val queue = friends.filter { it.uid != account.uid }.distinctBy { it.uid }.iterator()
                 kotlinx.coroutines.coroutineScope {
-                    repeat(3) {
+                    repeat(6) {
                         launch {
                             while (foreground && profiles.isActive(account) && queue.hasNext()) {
                                 preloadAvatar(account, queue.next(), sizePx)
@@ -1179,6 +1180,7 @@ class LocketViewModel(
         if (foreground == active) return
         foreground = active
         if (active) {
+            prefetchAllFriendAvatars(_friends.value)
             startFeedListener()
             startSocialListeners()
             if (_isLoggedIn.value) {

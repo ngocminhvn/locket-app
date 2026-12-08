@@ -34,9 +34,15 @@ internal object AvatarImages {
         ceil((if (displayDp <= 64f) 64f else maxOf(128f, displayDp)) * density)
             .toInt().coerceAtLeast(1)
 
-    private fun diskKey(account: AvatarProfiles.Account, url: String) = "avatar:${account.uid}:$url"
-    private fun memoryKey(account: AvatarProfiles.Account, model: Any, size: Int) =
-        "avatar:${account.uid}:$size:$model"
+    // Friend avatars are keyed by uid, never by URL: the same friend arrives
+    // with different signed URL strings from different endpoints, and a
+    // URL-keyed disk cache missed (network fetch) on every screen change and
+    // every cold start. A genuinely changed avatar invalidates these keys
+    // from AvatarProfiles.record. Own avatar keeps model-keyed caching.
+    private fun diskKey(account: AvatarProfiles.Account, uid: String) =
+        "avatar:${account.uid}:$uid"
+    private fun memoryKey(account: AvatarProfiles.Account, uid: String, size: Int) =
+        "avatar:${account.uid}:$uid:$size"
 
     fun request(
         context: Context,
@@ -63,8 +69,13 @@ internal object AvatarImages {
             .crossfade(false)
             .networkCachePolicy(if (network) CachePolicy.ENABLED else CachePolicy.DISABLED)
             .apply {
-                if (model != null) memoryCacheKey(memoryKey(account, model, size))
-                if (model is String) diskCacheKey(diskKey(account, model))
+                if (own) {
+                    if (model != null) memoryCacheKey("avatar:${account.uid}:own:$size:$model")
+                    if (model is String) diskCacheKey("avatar:${account.uid}:own:$model")
+                } else if (model is String) {
+                    memoryCacheKey(memoryKey(account, uid, size))
+                    diskCacheKey(diskKey(account, uid))
+                }
                 tag(RequestTag::class.java, RequestTag(account, uid, source))
             }
             .build()
@@ -104,6 +115,20 @@ internal object AvatarImages {
 
     fun clearRetained() = retained.evictAll()
 
+    /** Drop every cached copy of one friend avatar after its URL changes. */
+    fun invalidate(account: AvatarProfiles.Account, uid: String) {
+        val prefix = "avatar:${account.uid}:${account.generation}:$uid:"
+        retained.snapshot().keys.filter { it.startsWith(prefix) }
+            .forEach { retained.remove(it) }
+        val loader = LocketApplication.instance.imageLoader
+        loader.diskCache?.remove(diskKey(account, uid))
+        // Bucket sizes are 64dp and 128dp at the device density; clear a
+        // generous range of exact keys rather than tracking which were used.
+        for (size in 48..512 step 16) {
+            loader.memoryCache?.remove(coil.memory.MemoryCache.Key(memoryKey(account, uid, size)))
+        }
+    }
+
     /** Coil 2.7 checks memory/disk independently in each request on simultaneous misses. */
     class SingleFlight(private val profiles: AvatarProfiles) : Interceptor {
         private class Flight {
@@ -121,8 +146,7 @@ internal object AvatarImages {
         override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
             val request = chain.request
             val tag = request.tags.tag(RequestTag::class.java) ?: return chain.proceed(request)
-            fun valid() = profiles.isActive(tag.account) &&
-                profiles.source(tag.account, tag.uid, tag.source.url).url == tag.source.url
+            fun valid() = profiles.isActive(tag.account)
             fun stale() = ErrorResult(null, request, IllegalStateException("Inactive avatar request"))
             if (!valid()) return stale()
             val key = request.diskCacheKey?.takeIf { request.data is String }
