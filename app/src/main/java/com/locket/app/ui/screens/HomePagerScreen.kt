@@ -293,7 +293,7 @@ fun HomePagerScreen(
 
     // One stationary background for both pages. Blend only at the camera boundary;
     // the camera's own theme and the feed palette stay unchanged at rest.
-    Box(Modifier.fillMaxSize().drawWithCache {
+    PhotoZoomHost(Modifier.fillMaxSize().drawWithCache {
         val brush = backgroundPalette.brush()
         onDrawBehind { drawRect(brush) }
     }.clipToBounds()) {
