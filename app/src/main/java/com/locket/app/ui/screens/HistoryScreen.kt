@@ -188,7 +188,6 @@ fun HistoryScreen(
     // The Memories reference uses a consistent warm journal palette, even for empty months.
     // Keep it local to History; the feed and full-screen photo viewer retain their ambient tint.
     val ambient = AmbientPalette(Color(0xFF251E16), Color(0xFF2D251A), Color(0xFF251D14))
-    val topRampColor = ambient.top
     val cellPx = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
     LaunchedEffect(oldestVisibleMonth, index, cellPx) {
         val monthIndex = calendarMonths.indexOf(oldestVisibleMonth)
@@ -211,11 +210,14 @@ fun HistoryScreen(
             .fillMaxSize()
             .background(ambient.brush())
     ) {
+        // Match Conversations: reserve the fixed header viewport, but let
+        // content scroll behind the shared bottom glass navigation.
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize()
+                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 76.dp),
             state = listState,
             horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(top = 96.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+            contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
         ) {
             // Month Cards
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
@@ -284,15 +286,16 @@ fun HistoryScreen(
             }
         }
 
-        // Fixed header stays visible while the months scroll underneath.
-        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)
-            .background(Brush.verticalGradient(listOf(topRampColor, topRampColor.copy(alpha = 0.88f), Color.Transparent)))
-            .statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
-            if (!sharedProfileAvatar) Text("Kỷ niệm", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
-            if (!sharedProfileAvatar) LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
-                Modifier.align(Alignment.CenterEnd))
+        // The shared scaffold supplies the header for the main pager.
+        if (!sharedProfileAvatar) {
+            Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                .statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp).height(46.dp)) {
+                Text("Kỷ niệm", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                    autoSize = compactLabelSize(21.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
+                LocketProfileAvatar(currentUser.profilePictureUrl, onOpenProfile,
+                    Modifier.align(Alignment.CenterEnd))
+            }
         }
 
         rewindMonth?.let { month ->
