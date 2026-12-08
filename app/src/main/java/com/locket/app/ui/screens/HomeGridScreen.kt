@@ -82,77 +82,73 @@ fun HomeGridScreen(
             .fillMaxSize()
             .then(if (sharedAmbient == null) Modifier.background(LocketBlack) else Modifier)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        // Match Memories and Conversations: content scrolls behind the stationary header.
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            state = gridState,
+            contentPadding = PaddingValues(
+                start = 2.dp, end = 2.dp, top = ScrollUnderTabHeaderTopPadding,
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Space reserved for LocketScaffold's stationary top bar.
-            Spacer(Modifier.statusBarsPadding().height(66.dp))
+            itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
+                val imageContext = androidx.compose.ui.platform.LocalContext.current
+                val imageRequest = remember(imageContext, moment.thumbnailUrl, cellPx) {
+                    photoRequest(imageContext, moment.thumbnailUrl, cellPx).build()
+                }
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(1.0f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(LocketJournalDayBg)
+                        .clickable { onMomentClick(index, moment.id) }
+                ) {
+                    MediaAsyncImage(
+                        model = imageRequest,
+                        contentDescription = moment.caption,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
 
-            // 3-Column Moments Grid with Live Moments
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                state = gridState,
-                contentPadding = PaddingValues(
-                    start = 2.dp, end = 2.dp, top = 26.dp,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 76.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
-                    val imageContext = androidx.compose.ui.platform.LocalContext.current
-                    val imageRequest = remember(imageContext, moment.thumbnailUrl, cellPx) {
-                        photoRequest(imageContext, moment.thumbnailUrl, cellPx).build()
-                    }
+            // Item cuoi luoi: dang tai thi xoay vong, loi thi nut thu lai.
+            // Het lich su (hasMore == false) thi khong hien gi them.
+            if (historyLoading || historyError != null) {
+                // 'item' khong co trong foundation 1.7 (BOM 2024.09.02) nen
+                // dung items(count = 1) thay the.
+                items(1, key = { "history-loading-footer" }, span = { GridItemSpan(3) }) {
                     Box(
                         modifier = Modifier
-                            .aspectRatio(1.0f)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(LocketJournalDayBg)
-                            .clickable { onMomentClick(index, moment.id) }
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        MediaAsyncImage(
-                            model = imageRequest,
-                            contentDescription = moment.caption,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
-                }
-
-                // Item cuoi luoi: dang tai thi xoay vong, loi thi nut thu lai.
-                // Het lich su (hasMore == false) thi khong hien gi them.
-                if (historyLoading || historyError != null) {
-                    // 'item' khong co trong foundation 1.7 (BOM 2024.09.02) nen
-                    // dung items(count = 1) thay the.
-                    items(1, key = { "history-loading-footer" }, span = { GridItemSpan(3) }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (historyLoading) {
-                                CircularProgressIndicator(
-                                    color = LocketYellow,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    com.locket.app.ui.components.FailureDetails(historyError ?: "Không tải được ảnh cũ",
-                                        color = LocketTextDim, fontSize = 14.sp, onRetry = { viewModel.loadOlderMoments() })
-                                }
+                        if (historyLoading) {
+                            CircularProgressIndicator(
+                                color = LocketYellow,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        } else {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                com.locket.app.ui.components.FailureDetails(historyError ?: "Không tải được ảnh cũ",
+                                    color = LocketTextDim, fontSize = 14.sp, onRetry = { viewModel.loadOlderMoments() })
                             }
                         }
                     }
                 }
             }
-
         }
 
+        ScrollUnderTabHeader(
+            title = "",
+            topRampColor = sharedAmbient?.top ?: LocketBlack,
+            avatarUrl = "",
+            onOpenProfile = {},
+            sharedProfileAvatar = true
+        )
     }
 }
