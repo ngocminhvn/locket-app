@@ -5,6 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.ContentCopy
@@ -111,12 +115,12 @@ fun ChatDetailScreen(
     // Da cuon xuong duoi 1 lan sau khi mo chat chua (chan tu tai tin cu
     // ngay khi vua mo).
     var chatSettled by remember(friend.uid) { mutableStateOf(false) }
+    var chatOpened by remember(friend.uid) { mutableStateOf(false) }
 
     val messages by viewModel.chatMessages.collectAsState()
     val pending by viewModel.pendingChat.collectAsState()
     val pendingHere = pending.filter { it.receiver == friend.uid && messages.none { message -> message.clientToken == it.token } }
     val isChatLoading by viewModel.isChatLoading.collectAsState()
-    val isLoadingOlderChat by viewModel.isLoadingOlderChat.collectAsState()
     val activeConversationId by viewModel.activeConversationId.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val myUid = currentUser.uid
@@ -165,6 +169,15 @@ fun ChatDetailScreen(
         (messages.asReversed().map { ChatDisplayRow(message = it) } +
             pendingHere.asReversed().map { ChatDisplayRow(pending = it) })
             .sortedByDescending { it.timestamp }
+    }
+    // Fade in the first available batch once; live updates and older pages keep
+    // the existing list visible, with no loading row or repeated animation.
+    val hasChatRows = chatRows.isNotEmpty()
+    val messageAlpha = remember(friend.uid) { Animatable(if (hasChatRows) 1f else 0f) }
+    LaunchedEffect(friend.uid, hasChatRows) {
+        if (hasChatRows && messageAlpha.value < 1f) {
+            messageAlpha.animateTo(1f, tween(durationMillis = 140, easing = LinearOutSlowInEasing))
+        }
     }
     // Rows are newest-first, so the chronologically previous message is the
     // next row. A time header sits on the first message of each new day.
@@ -246,6 +259,7 @@ fun ChatDetailScreen(
     // Mo man chat: tim cuoc tro chuyen that theo uid ban, tai tin that.
     DisposableEffect(friend.uid) {
         viewModel.openChat(friend.uid)
+        chatOpened = true
         onDispose { viewModel.closeChat() }
     }
 
@@ -306,31 +320,26 @@ fun ChatDetailScreen(
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             // Message Stream: tin nhan that tu server (cache Room + sync)
-            if (isChatLoading && messages.isEmpty() && pendingHere.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = LocketYellow)
-                }
-            } else if (messages.isEmpty() && pendingHere.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Chưa có tin nhắn nào",
-                        color = LocketTextDim,
-                        fontSize = 15.sp
-                    )
+            if (!hasChatRows) {
+                if (chatOpened && !isChatLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Chưa có tin nhắn nào",
+                            color = LocketTextDim,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer { alpha = messageAlpha.value }
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
                     contentPadding = PaddingValues(top = topPadding, bottom = 8.dp),
@@ -478,24 +487,6 @@ fun ChatDetailScreen(
                                     val state = if (receipt?.sendReadReceipt == false) 0 else chatReceiptStatus(msg.createdAtMs, receipt?.otherLastReadAtMs, receipt?.otherLastDeliveredAtMs)
                                     ChatSendStatus(when (state) { 2 -> "Đã xem"; 1 -> "Đã nhận"; else -> "Đã gửi" })
                                 }
-                            }
-                        }
-                    }
-                    // Dang tai them tin cu: vong loading nho o dau danh sach
-                    // (chi them item nay khi dang tai, khong doi index tin).
-                    if (isLoadingOlderChat) {
-                        item(key = "loading-older") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                CircularProgressIndicator(
-                                    color = LocketYellow,
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp
-                                )
                             }
                         }
                     }
