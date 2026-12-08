@@ -14,7 +14,7 @@ internal object AvatarFallback {
     private val letterPattern = Regex("\\p{L}")
 
     // Count user-visible Unicode grapheme clusters, not UTF-16 code units.
-    // Preserve original case, script, combining marks and joiners.
+    // Uppercase initials without changing the original name, script or marks.
     fun initials(name: String): String {
         val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
         val words = wordPattern.findAll(normalized)
@@ -23,8 +23,8 @@ internal object AvatarFallback {
                 .take(2).toList() }
             .filter { it.isNotEmpty() }.take(2).toList()
         return when {
-            words.size >= 2 -> words.joinToString("") { it.first() }
-            words.size == 1 -> words.first().take(2).joinToString("")
+            words.size >= 2 -> words.joinToString("") { it.first().uppercase(java.util.Locale.ROOT) }
+            words.size == 1 -> words.first().take(2).joinToString("") { it.uppercase(java.util.Locale.ROOT) }
             else -> "?"
         }
     }

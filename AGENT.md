@@ -129,7 +129,7 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 - Preserve image aspect ratios, caption styling, animation timing, keyboard behavior, selection state and scroll anchors. Avoid whole-screen recomposition from frame-by-frame motion; defer rapidly changing progress to drawing/graphics layers.
 - Sunghyun Sans is the reference for UI typography and spacing. Preserve its nominal sizes, line-height ratios and layouts across the other selectable fonts. Fit compact labels to available width with bounded sizing, not global font shrinking or forced wrapping; allow long user content and explanatory text to wrap naturally. Verify all four fonts with Vietnamese diacritics and system font scaling on narrow screens.
 - Use real semantic color pairs for foreground/background. Error banners must use a readable opaque surface, explicit matching text/icon colors, readable expanded diagnostic text and contrast-aware actions. Preserve retry, copy and swipe-up dismissal; redact sensitive data.
-- Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, preserve intended capitalization, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
+- Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, uppercase initials without changing the displayed name or losing diacritics, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
 - Do not hardcode personal names or sample records into production UI.
 
 ## 8. Cache, realtime, background work and widgets
