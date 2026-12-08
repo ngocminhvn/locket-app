@@ -502,6 +502,7 @@ class MainActivity : ComponentActivity() {
                                 { (1f - 2f * kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - 1f)).coerceIn(0f, 1f) }
                             }
                             val profile by viewModel.currentUser.collectAsState()
+                            var mainAmbient by remember(profile.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                             val friends by viewModel.friends.collectAsState()
                             var rollcallOpen by remember(profile.uid) { mutableStateOf(false) }
                             LaunchedEffect(notificationRollcallOpen, profile.uid) {
@@ -703,7 +704,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                             HorizontalPager(
                                 state = pager,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().background(mainAmbient.brush()),
                                 beyondViewportPageCount = 1,
                                 userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
@@ -717,7 +718,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides mediaActive
+                                    com.locket.app.ui.components.LocalTabMediaActive provides mediaActive,
+                                    LocalMainAmbient provides mainAmbient
                                 ) {
                                     when (page) {
                                         0 -> tabStateHolder.SaveableStateProvider("history") {
@@ -777,6 +779,7 @@ class MainActivity : ComponentActivity() {
                                                         onSharedFriendFilterChange = { homeFilterOpen = it },
                                                         tabTransitionProgress = homeChromeProgress,
                                                         onVerticalChromeProgress = { homeVerticalProgress = it },
+                                                        onAmbientChange = { mainAmbient = it },
                                                         onSettledMoment = {
                                                             lastViewedMomentId = it
                                                             if (it == widgetTargetId) widgetTargetId = null
