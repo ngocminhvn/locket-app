@@ -707,11 +707,18 @@ internal fun GroupsBrowseDialog(
         val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val serverMuted = group.bool("muted") ?: false
         val isMuted = serverMuted
+        val sheetBackground = avatarAmbient ?: Color(0xFF0E0E10)
+        // Opaque tonal surfaces derived from the existing Home/Moment color.
+        val sheetSurface = lerp(sheetBackground, Color.White, 0.07f)
+        val sheetAvatar = lerp(sheetBackground, Color.White, 0.13f)
+        val sheetRing = lerp(sheetBackground, Color.White, 0.17f)
+        val sheetHandle = lerp(sheetBackground, Color.White, 0.24f)
+        val sheetMuted = lerp(sheetBackground, Color.White, 0.50f)
 
         ModalBottomSheet(
             onDismissRequest = { back() },
             sheetState = infoSheetState,
-            containerColor = Color(0xFF0E0E10),
+            containerColor = sheetBackground,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             dragHandle = {
                 Box(
@@ -720,10 +727,11 @@ internal fun GroupsBrowseDialog(
                         .width(36.dp)
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0xFF48484A))
+                        .background(sheetHandle)
                 )
             }
         ) {
+            CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetAvatar) {
             com.locket.app.ui.components.FailureHost(priority = 20)
             LazyColumn(
                 modifier = Modifier
@@ -745,7 +753,7 @@ internal fun GroupsBrowseDialog(
                             friendsByUid = names,
                             ownerUid = owner,
                             modifier = Modifier.size(104.dp),
-                            containerColor = groupAvatarBackground
+                            containerColor = sheetSurface
                         )
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(
@@ -803,7 +811,7 @@ internal fun GroupsBrowseDialog(
                         ) {
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 drawCircle(
-                                    color = Color(0xFF555558),
+                                    color = sheetHandle,
                                     style = Stroke(
                                         width = 1.5.dp.toPx(),
                                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
@@ -813,7 +821,7 @@ internal fun GroupsBrowseDialog(
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = "Mời",
-                                tint = Color.White,
+                                tint = sheetMuted,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -828,7 +836,7 @@ internal fun GroupsBrowseDialog(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Người mới có thể xem các tin nhắn trước đó",
-                                color = Color(0xFF8E8E93),
+                                color = sheetMuted,
                                 fontSize = 13.sp,
                                 lineHeight = 17.sp
                             )
@@ -844,6 +852,8 @@ internal fun GroupsBrowseDialog(
                         name = name(uid),
                         avatarUrl = memberAvatar,
                         uid = uid,
+                        ringColor = sheetRing,
+                        actionColor = sheetSurface,
                         onMoreClick = { memberMenuUid = uid }
                     )
                 }
@@ -855,7 +865,7 @@ internal fun GroupsBrowseDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(24.dp))
-                            .background(Color(0xFF1C1C1E))
+                            .background(sheetSurface)
                             .padding(horizontal = 18.dp, vertical = 8.dp)
                     ) {
                         Row(
@@ -888,15 +898,15 @@ internal fun GroupsBrowseDialog(
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF3A3A3C),
+                                    checkedTrackColor = lerp(sheetBackground, Color.White, 0.35f),
                                     uncheckedThumbColor = Color.White,
-                                    uncheckedTrackColor = Color(0xFF2C2C2E),
+                                    uncheckedTrackColor = sheetRing,
                                     uncheckedBorderColor = Color.Transparent
                                 )
                             )
                         }
                         if (mutePending) {
-                            Text("Đang cập nhật…", color = Color(0xFF8E8E93), fontSize = 12.sp,
+                            Text("Đang cập nhật…", color = sheetMuted, fontSize = 12.sp,
                                 modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         Row(
@@ -924,6 +934,7 @@ internal fun GroupsBrowseDialog(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                 }
+            }
             }
         }
     }

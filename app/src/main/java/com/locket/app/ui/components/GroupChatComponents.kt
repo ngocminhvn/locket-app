@@ -414,7 +414,9 @@ internal fun GroupInfoMemberRow(
     avatarUrl: String,
     uid: String,
     onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ringColor: Color = Color(0xFF2C2C2E),
+    actionColor: Color = Color(0xFF242426)
 ) {
     Row(
         modifier = modifier
@@ -425,7 +427,7 @@ internal fun GroupInfoMemberRow(
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .border(1.5.dp, Color(0xFF2C2C2E), CircleShape)
+                .border(1.5.dp, ringColor, CircleShape)
                 .padding(2.dp)
                 .clip(CircleShape)
                 .background(LocalAvatarFallbackBackground.current ?: LocketAvatarBg),
@@ -453,7 +455,7 @@ internal fun GroupInfoMemberRow(
             modifier = Modifier
                 .size(36.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF242426))
+                .background(actionColor)
                 .clickable(onClick = onMoreClick),
             contentAlignment = Alignment.Center
         ) {
