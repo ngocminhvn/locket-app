@@ -573,7 +573,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                         if (video != null && !finished) {
                             MomentVideo(video, Modifier.fillMaxSize(), autoPlay = playing && foreground, playbackSpeed = speed,
                                 onFinished = { if (playing && foreground) next() },
-                                onFailure = { failed = true; playing = false })
+                                onFailure = { failed = true; playing = false }, captionBlur = active.overlay?.blur)
                         }
                         if (failed) Text("Không tải được nội dung", color = Color.White, modifier = Modifier.align(Alignment.Center))
                         if (active.overlay != null || active.caption.isNotBlank())
@@ -995,7 +995,7 @@ fun MemoryDetailDialog(
                                     onSuccess = { posterLoading = false },
                                     onError = { posterLoading = false })
                                 if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
-                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize())
+                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur)
                                 }
                                 if (!moving && (zoom <= 1f || !selected)) {
                                     val photoTime = remember(photo.timestampSeconds) {

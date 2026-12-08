@@ -249,7 +249,7 @@ fun HomeMomentScreen(
                         onError = { imageLoading = false }
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {
-                        MomentVideo(videoUrl, Modifier.fillMaxSize())
+                        MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur)
                     }
 
                     if (!pinching) MomentCaption(currentMoment, Modifier.align(Alignment.BottomCenter)

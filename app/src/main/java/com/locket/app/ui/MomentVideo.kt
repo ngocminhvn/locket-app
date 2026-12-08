@@ -44,6 +44,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
+import com.locket.app.ui.screens.captionMaterialBackground
 
 /** Shared, bounded progressive video cache. Prefetch writes the same cache as playback. */
 @OptIn(UnstableApi::class)
@@ -112,7 +113,8 @@ private object VideoSoundPreference {
 @OptIn(UnstableApi::class)
 @Composable
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
-    onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f) {
+    onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f,
+    captionBlur: String? = null) {
     val latestFinished by rememberUpdatedState(onFinished)
     val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
@@ -181,18 +183,18 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
             if (rendered && !failed) IconButton(
                 onClick = { VideoSoundPreference.toggle(context) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(48.dp)
             ) {
                 Box(
                     modifier = Modifier.size(32.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                        .background(captionMaterialBackground(captionBlur), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
                         contentDescription = if (muted) "Bật tiếng" else "Tắt tiếng",
                         tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

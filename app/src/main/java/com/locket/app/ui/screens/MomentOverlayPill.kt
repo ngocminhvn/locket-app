@@ -37,6 +37,13 @@ internal val CaptionReviewHorizontalPadding = 10.dp
 internal val CaptionReviewColor = Color(0xFFFFC107)
 internal val CaptionReviewBackground = Color(0xB3000000)
 
+// Neutral translucent material shared by text captions and video sound controls.
+internal fun captionMaterialBackground(blur: String?): Color = when (blur) {
+    "regular" -> Color(0xCC333333)
+    "ultra_thin" -> Color(0x66333333)
+    else -> Color.Black.copy(alpha = 0.40f)
+}
+
 @Composable
 internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
@@ -95,12 +102,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val surface = modifier.clip(shape).then(
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
-        else Modifier.background(colors.firstOrNull() ?: when (data?.blur) {
-            // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
-            "regular" -> Color(0xCC333333)
-            "ultra_thin" -> Color(0x66333333)
-            else -> Color.Black.copy(alpha = 0.40f)
-        })
+        else Modifier.background(colors.firstOrNull() ?: captionMaterialBackground(data?.blur))
     )
     if (review && rating > 0f) {
         Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
