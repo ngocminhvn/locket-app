@@ -120,7 +120,7 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                 }
                 return@withLock
             }
-            var old = saved()
+            var old = saved().takeIf { prefs.getString("$key:url", null) == url }
             synchronized(session) {
                 if (!active()) return@withLock
                 _snapshot.value = Snapshot(owner, url, old, old == null && url.startsWith("https://"))
@@ -129,13 +129,12 @@ internal class OwnAvatarStore(private val context: Context, private val session:
             val now = android.os.SystemClock.elapsedRealtime()
             if (!force && old != null && owner == lastCheckedOwner && url == lastCheckedUrl &&
                 now - lastCheckedAt < TimeUnit.MINUTES.toMillis(15)) return@withLock
-            val sameUrl = old != null && prefs.getString("$key:url", null) == url
             val verifiedAt = prefs.getLong("$key:verifiedAt", 0L)
             val age = System.currentTimeMillis() - verifiedAt
-            if (!force && sameUrl && verifiedAt > 0 && age in 0 until TimeUnit.MINUTES.toMillis(15)) return@withLock
+            if (!force && old != null && verifiedAt > 0 && age in 0 until TimeUnit.MINUTES.toMillis(15)) return@withLock
             try {
                 val request = Request.Builder().url(url).header("Cache-Control", "no-cache").apply {
-                    if (sameUrl && !force) {
+                    if (old != null && !force) {
                         prefs.getString("$key:etag", null)?.let { header("If-None-Match", it) }
                         prefs.getString("$key:modified", null)?.let { header("If-Modified-Since", it) }
                     }
@@ -195,7 +194,7 @@ internal class OwnAvatarStore(private val context: Context, private val session:
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) {
-                // Keep the previous genuine image when offline or the response is invalid.
+                // Keep the verified file for this exact URL if refresh fails.
             } finally {
                 synchronized(session) {
                     if (active()) _snapshot.value = Snapshot(owner, url, old, false)

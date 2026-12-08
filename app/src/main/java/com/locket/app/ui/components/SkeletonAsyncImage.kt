@@ -1,5 +1,6 @@
 package com.locket.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
@@ -8,6 +9,8 @@ import com.locket.app.model.AvatarFallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.painter.ColorPainter
 import kotlinx.coroutines.delay
@@ -31,6 +34,7 @@ import com.locket.app.storage.AvatarImages
 import com.locket.app.storage.AvatarProfiles
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import coil.request.ImageRequest
 import com.locket.app.LocketApplication
 
 /**
@@ -101,6 +105,55 @@ internal fun SkeletonAsyncImage(
     )
 }
 
+/** Retained tabs keep their layout and drawn image without starting new requests. */
+internal val LocalTabMediaActive = staticCompositionLocalOf { true }
+
+@Composable
+internal fun MediaAsyncImage(
+    model: Any?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    identity: Any? = (model as? ImageRequest)?.memoryCacheKey ?: model,
+    onLoading: ((AsyncImagePainter.State.Loading) -> Unit)? = null,
+    onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
+    onError: ((AsyncImagePainter.State.Error) -> Unit)? = null
+) {
+    val app = LocalContext.current.applicationContext as LocketApplication
+    val account = app.avatarProfiles.account()
+    key(account, identity) {
+        var displayed by remember { mutableStateOf<Painter?>(null) }
+        if (LocalTabMediaActive.current && model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = contentScale,
+                transform = { state ->
+                    when (state) {
+                        is AsyncImagePainter.State.Loading -> state.copy(painter = displayed)
+                        is AsyncImagePainter.State.Error -> state.copy(painter = displayed)
+                        else -> state
+                    }
+                },
+                onState = { state ->
+                    when (state) {
+                        is AsyncImagePainter.State.Loading -> onLoading?.invoke(state)
+                        is AsyncImagePainter.State.Success -> {
+                            displayed = state.painter
+                            onSuccess?.invoke(state)
+                        }
+                        is AsyncImagePainter.State.Error -> onError?.invoke(state)
+                        else -> Unit
+                    }
+                }
+            )
+        } else {
+            displayed?.let { Image(it, contentDescription, modifier, contentScale = contentScale) }
+        }
+    }
+}
+
 /** The caller keeps its existing layout and chooses the large bucket for avatars above 64 dp. */
 @Composable
 internal fun AvatarAsyncImage(
@@ -132,7 +185,10 @@ internal fun AvatarAsyncImage(
     } else null
     val sizePx = AvatarImages.bucketPx(displayDp, LocalDensity.current.density)
     val request = remember(context, account, uid, source, ownSnapshot, sizePx) {
-        account?.takeIf { source.url.isNotBlank() }?.let {
+        val waitingForFile = ownSnapshot?.let {
+            it.owner == account?.uid && it.requestedUrl == source.url && it.loading && it.file == null
+        } == true
+        account?.takeIf { source.url.isNotBlank() && !waitingForFile }?.let {
             AvatarImages.request(context, it, uid, source, sizePx)
         }
     }
@@ -150,10 +206,12 @@ internal fun AvatarAsyncImage(
             canvas.restoreToCount(save)
         }
     }) {
-        if (request != null) {
-            key(account, uid, source.url) {
-                AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = contentScale)
-            }
-        }
+        MediaAsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = contentScale,
+            identity = Triple(uid, source.url, sizePx)
+        )
     }
 }

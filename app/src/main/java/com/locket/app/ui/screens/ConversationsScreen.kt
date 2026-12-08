@@ -46,8 +46,10 @@ fun ConversationsScreen(
     sharedNewChatOpen: Boolean? = null,
     onSharedNewChatChange: (Boolean) -> Unit = {},
     notificationGroupId: String? = null,
+    tabActive: Boolean = true,
     onNotificationGroupConsumed: () -> Unit = {}
 ) {
+    val canLoad = tabActive && com.locket.app.ui.components.LocalTabMediaActive.current
     val liveConversations by viewModel.conversations.collectAsState()
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
@@ -57,14 +59,14 @@ fun ConversationsScreen(
     val cachedGroupRows by viewModel.groupRows.collectAsState()
     val unreadGroups by viewModel.unreadGroupIds.collectAsState()
     val groupRows = cachedGroupRows.orEmpty()
-    val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows)
+    val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows, active = canLoad)
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
         if (sharedNewChatOpen != null) onSharedNewChatChange(open) else localNewChatOpen = open
     }
 
-    LaunchedEffect(notificationGroupId, currentUser.uid) {
-        if (!notificationGroupId.isNullOrBlank() && currentUser.uid.isNotBlank()) {
+    LaunchedEffect(notificationGroupId, currentUser.uid, canLoad) {
+        if (canLoad && !notificationGroupId.isNullOrBlank() && currentUser.uid.isNotBlank()) {
             setNewChatOpen(false)
             selectedGroupId = notificationGroupId
             onNotificationGroupConsumed()
@@ -158,7 +160,8 @@ fun ConversationsScreen(
             }
 
             val avatarPx = with(LocalDensity.current) { AvatarImages.bucketPx(49f, density) }
-            LaunchedEffect(conversationListState, unifiedEntries, avatarPx) {
+            LaunchedEffect(conversationListState, unifiedEntries, avatarPx, canLoad) {
+                if (!canLoad) return@LaunchedEffect
                 snapshotFlow { conversationListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
                     .collectLatest { last ->
                         if (last != null) viewModel.prefetchVisibleAvatars(
@@ -309,7 +312,7 @@ fun ConversationsScreen(
             )
         }
 
-        if (selectedGroupId != null || showNewChatDialog) {
+        if (tabActive && (selectedGroupId != null || showNewChatDialog)) {
             GroupsBrowseDialog(
                 viewModel = viewModel,
                 owner = currentUser.uid,

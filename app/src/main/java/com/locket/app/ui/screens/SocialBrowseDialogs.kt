@@ -66,7 +66,7 @@ import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.ui.components.GroupInfoMemberRow
 import com.locket.app.ui.components.GroupMemberPickerSheet
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.theme.LocketAvatarBg
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
@@ -1229,7 +1229,7 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
                 }
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
                     .background(LocketAvatarBg), beyondViewportPageCount = 1) { page ->
-                    SkeletonAsyncImage(photos[page], "Ảnh ${page + 1} của $name",
+                    MediaAsyncImage(photos[page], "Ảnh ${page + 1} của $name",
                         Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
                 Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White,

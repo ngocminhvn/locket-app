@@ -23,7 +23,8 @@ internal fun rememberGroupMemberProfiles(
     owner: String,
     friends: List<Friend>,
     groups: List<JsonObject>,
-    historicalUids: Set<String> = emptySet()
+    historicalUids: Set<String> = emptySet(),
+    active: Boolean = true
 ): Map<String, Friend> {
     val uids = remember(groups, historicalUids, owner) {
         (groups.flatMap { row ->
@@ -41,8 +42,8 @@ internal fun rememberGroupMemberProfiles(
         }.associateBy { it.uid }
     }
     val cached by viewModel.groupMemberProfiles.collectAsState()
-    LaunchedEffect(owner, uids, live) {
-        if (owner.isNotBlank() && uids.isNotEmpty()) viewModel.resolveGroupMemberProfiles(owner, uids)
+    LaunchedEffect(owner, uids, live, active) {
+        if (active && owner.isNotBlank() && uids.isNotEmpty()) viewModel.resolveGroupMemberProfiles(owner, uids)
     }
     return remember(cached, live, uids) { cached.filterKeys { it in uids } + live }
 }

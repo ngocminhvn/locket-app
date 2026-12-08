@@ -17,9 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
 import coil.request.SuccessResult
+import com.locket.app.ui.components.LocalTabMediaActive
+import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.sampleMomentColors
 import kotlinx.coroutines.CancellationException
@@ -54,15 +54,11 @@ internal enum class AmbientMode(val strength: Float, val durationMs: Int, val ea
 private val paletteCache = LruCache<String, AmbientPalette>(128)
 private val paletteLoad = Mutex()
 
-private suspend fun loadAmbientPalette(context: android.content.Context, url: String, cacheOnly: Boolean): AmbientPalette? =
+private suspend fun loadAmbientPalette(context: android.content.Context, url: String): AmbientPalette? =
     paletteCache.get(url) ?: paletteLoad.withLock {
         paletteCache.get(url) ?: try {
             val result = withContext(Dispatchers.IO) {
-                val request = ImageRequest.Builder(context).data(url)
-                    .size(64).allowHardware(false).crossfade(false)
-                    .memoryCachePolicy(CachePolicy.DISABLED)
-                    .networkCachePolicy(if (cacheOnly) CachePolicy.DISABLED else CachePolicy.ENABLED)
-                    .build()
+                val request = photoRequest(context, url, 64).build()
                 context.imageLoader.execute(request) as? SuccessResult
             }
             withContext(Dispatchers.Default) {
@@ -75,12 +71,6 @@ private suspend fun loadAmbientPalette(context: android.content.Context, url: St
         }
     }
 
-internal suspend fun prefetchAmbientPalettes(context: android.content.Context, urls: List<String>) {
-    for (url in urls.filter { it.isNotBlank() }.distinct().take(2)) {
-        loadAmbientPalette(context, url, cacheOnly = true)
-    }
-}
-
 /**
  * Shared three-tone ambient gradient. Sample overlapping horizontal regions
  * of a thumbnail so the gradient follows the photo rather than a fixed theme.
@@ -89,12 +79,14 @@ internal suspend fun prefetchAmbientPalettes(context: android.content.Context, u
 @Composable
 internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
+    val active = LocalTabMediaActive.current
     var palette by remember { mutableStateOf(url?.let { paletteCache.get(it) } ?: neutral) }
-    LaunchedEffect(context, url) {
+    LaunchedEffect(context, url, active) {
+        if (!active) return@LaunchedEffect
         if (url.isNullOrBlank()) {
             palette = neutral
         } else {
-            val next = loadAmbientPalette(context, url, cacheOnly = false)
+            val next = loadAmbientPalette(context, url)
             if (next != null) palette = next
         }
     }

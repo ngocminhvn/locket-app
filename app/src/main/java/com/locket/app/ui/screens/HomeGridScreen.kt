@@ -18,7 +18,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,7 +26,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.LocketViewModel
 
 @Composable
@@ -41,9 +40,24 @@ fun HomeGridScreen(
     val historyHasMore by viewModel.historyHasMore.collectAsState()
     val historyError by viewModel.historyError.collectAsState()
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
-    LaunchedEffect(gridState, moments, cellPx) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }.collectLatest { last ->
-            viewModel.prefetchThumbnailWindow(moments.drop((last + 1).coerceAtLeast(0)).take(9).map { it.thumbnailUrl }, cellPx)
+    val mediaActive = com.locket.app.ui.components.LocalTabMediaActive.current
+    LaunchedEffect(gridState, moments, cellPx, mediaActive) {
+        if (!mediaActive) return@LaunchedEffect
+        var previous = gridState.firstVisibleItemIndex
+        var forward = true
+        snapshotFlow {
+            val items = gridState.layoutInfo.visibleItemsInfo
+            (items.firstOrNull()?.index ?: 0) to (items.lastOrNull()?.index ?: -1)
+        }.collectLatest { (first, last) ->
+            if (last < 0) return@collectLatest
+            if (first != previous) forward = first > previous
+            previous = first
+            val aheadCount = if (forward) 4 else 3
+            val behindCount = if (forward) 3 else 4
+            val ahead = (last + 1)..(last + aheadCount)
+            val behind = (first - 1) downTo (first - behindCount)
+            val order = if (forward) ahead + behind else behind + ahead
+            viewModel.prefetchThumbnailWindow(order.mapNotNull { moments.getOrNull(it)?.thumbnailUrl }, cellPx)
         }
     }
 
@@ -56,8 +70,8 @@ fun HomeGridScreen(
             moments.isNotEmpty() && lastVisible >= (moments.size - 9).coerceAtLeast(0)
         }
     }
-    LaunchedEffect(nearEnd, historyLoading, historyHasMore, historyError) {
-        if (nearEnd && historyHasMore && !historyLoading && historyError == null) {
+    LaunchedEffect(nearEnd, historyLoading, historyHasMore, historyError, mediaActive) {
+        if (mediaActive && nearEnd && historyHasMore && !historyLoading && historyError == null) {
             viewModel.loadOlderMoments()
         }
     }
@@ -98,9 +112,9 @@ fun HomeGridScreen(
                             .aspectRatio(1.0f)
                             .clip(RoundedCornerShape(18.dp))
                             .background(LocketJournalDayBg)
-                            .clickable { viewModel.prefetchThumbnails(listOf(moment.thumbnailUrl)); onMomentClick(index, moment.id) }
+                            .clickable { onMomentClick(index, moment.id) }
                     ) {
-                        SkeletonAsyncImage(
+                        MediaAsyncImage(
                             model = imageRequest,
                             contentDescription = moment.caption,
                             modifier = Modifier.fillMaxSize(),

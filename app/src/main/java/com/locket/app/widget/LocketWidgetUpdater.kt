@@ -11,7 +11,7 @@ import android.view.View
 import android.widget.RemoteViews
 import coil.imageLoader
 import coil.request.CachePolicy
-import coil.request.ImageRequest
+import com.locket.app.ui.components.photoRequest
 import com.locket.app.MainActivity
 import com.locket.app.R
 import com.locket.app.model.Moment
@@ -608,14 +608,8 @@ object LocketWidgetUpdater {
             // Dung ImageLoader singleton cua app (LocketApplication):
             // disk cache 250 MB da cau hinh san, anh load tu disk khi mo lai.
             val loader = context.imageLoader
-            val request = ImageRequest.Builder(context)
-                .data(url)
-                .allowHardware(false)
-                // Reuse decoded widget-size images through Coil's bounded LRU.
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .scale(coil.size.Scale.FILL)
+            val request = photoRequest(context, url, size)
                 .networkCachePolicy(if (network) CachePolicy.ENABLED else CachePolicy.DISABLED)
-                .size(size, size)
                 .build()
             val result = loader.execute(request)
             (result.drawable as? BitmapDrawable)?.bitmap

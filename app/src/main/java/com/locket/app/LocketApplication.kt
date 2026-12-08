@@ -2,6 +2,7 @@ package com.locket.app
 
 import android.app.Application
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.os.Bundle
 import coil.memory.MemoryCache
@@ -116,7 +117,13 @@ class LocketApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
             .memoryCache {
-                val backing = MemoryCache.Builder(this).build()
+                val manager = getSystemService(ActivityManager::class.java)
+                val memoryFraction = when {
+                    manager == null || manager.isLowRamDevice -> 0.12
+                    manager.memoryClass < 256 -> 0.20
+                    else -> 0.25
+                }
+                val backing = MemoryCache.Builder(this).maxSizePercent(memoryFraction).build()
                 synchronized(photoMemoryLock) { photoMemoryCache = backing }
                 object : MemoryCache by backing {
                     override fun set(key: MemoryCache.Key, value: MemoryCache.Value) {

@@ -8,8 +8,8 @@ import org.json.JSONObject
 /** Account-scoped profile metadata. Coil owns all cached friend image bytes. */
 internal class AvatarProfiles(private val session: SessionManager) {
     data class Account(val uid: String, val generation: Long)
-    data class Source(val url: String, val previous: String = "")
-    private data class Entry(val url: String?, val good: String, val checkedAt: Long)
+    data class Source(val url: String)
+    private data class Entry(val url: String?, val checkedAt: Long)
     private val entries = mutableMapOf<Pair<Account, String>, Entry>()
     private val revision = MutableStateFlow(0L)
 
@@ -25,7 +25,7 @@ internal class AvatarProfiles(private val session: SessionManager) {
             runCatching {
                 val json = JSONObject(raw)
                 Entry(json.optString("url").takeUnless { json.isNull("url") },
-                    json.optString("good"), json.optLong("checkedAt"))
+                    json.optLong("checkedAt"))
             }.getOrNull()?.also { entries[account to uid] = it }
         }
 
@@ -33,8 +33,7 @@ internal class AvatarProfiles(private val session: SessionManager) {
         if (!isActive(account)) return@synchronized Source("")
         if (uid == account.uid) return@synchronized Source(session.currentUser.profilePictureUrl)
         val known = if (uid.isBlank()) null else entry(account, uid)
-        val url = known?.url ?: fallback
-        Source(url, known?.good.orEmpty().takeIf { url.isNotBlank() && it != url }.orEmpty())
+        Source(known?.url ?: fallback)
     }
 
     fun observe(account: Account, uid: String, fallback: String) =
@@ -51,16 +50,8 @@ internal class AvatarProfiles(private val session: SessionManager) {
         if (!isActive(account) || uid.isBlank() || uid == account.uid) return@synchronized
         val old = entry(account, uid)
         if (old != null && old.checkedAt > startedAt) return@synchronized
-        val good = if (url.isBlank()) "" else old?.good.orEmpty()
-        save(account, uid, Entry(url, good, startedAt))
-        if (old?.url != url || old.good != good) revision.value++
-    }
-
-    fun confirm(account: Account, uid: String, url: String) = synchronized(session) {
-        if (!isActive(account) || uid.isBlank() || uid == account.uid) return@synchronized
-        val old = entry(account, uid)
-        if (old?.good == url || (old?.url != null && old.url != url)) return@synchronized
-        save(account, uid, Entry(old?.url, url, old?.checkedAt ?: 0))
+        save(account, uid, Entry(url, startedAt))
+        if (old?.url != url) revision.value++
     }
 
     fun onLogout() = synchronized(session) {
@@ -72,7 +63,6 @@ internal class AvatarProfiles(private val session: SessionManager) {
         entries[account to uid] = entry
         session.writeAux(account.uid, "avatar:$uid", JSONObject().apply {
             put("url", entry.url ?: JSONObject.NULL)
-            put("good", entry.good)
             put("checkedAt", entry.checkedAt)
         }.toString())
     }

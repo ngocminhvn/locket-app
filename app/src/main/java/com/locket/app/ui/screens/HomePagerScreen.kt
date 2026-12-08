@@ -41,6 +41,12 @@ import androidx.compose.ui.unit.dp
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.model.Friend
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.locket.app.ui.momentPrefetchWindow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlin.math.abs
@@ -60,6 +66,7 @@ fun HomePagerScreen(
     onOpenProfile: () -> Unit,
     onTabSwipeEnabledChange: (Boolean) -> Unit = {},
     tabActive: Boolean = true,
+    tabVisible: Boolean = tabActive,
     onNavigationState: (Boolean, Boolean) -> Unit = { _, _ -> },
     cameraRequest: Int = 0,
     shareRequest: Int = 0,
@@ -77,7 +84,7 @@ fun HomePagerScreen(
     val friends by viewModel.friends.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
-    if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
+    if (tabActive && rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
     val feedLoading by viewModel.feedLoading.collectAsState()
     val historyLoading by viewModel.historyLoading.collectAsState()
     val latestError by viewModel.feedError.collectAsState()
@@ -187,8 +194,8 @@ fun HomePagerScreen(
     val showChrome = !(cameraSelected && cameraReviewVisible) && !zoomLocked
     var handledCameraRequest by remember { mutableIntStateOf(cameraRequest) }
     var handledShareRequest by remember { mutableIntStateOf(shareRequest) }
-    LaunchedEffect(cameraRequest) {
-        if (cameraRequest != handledCameraRequest) {
+    LaunchedEffect(cameraRequest, tabActive) {
+        if (tabActive && cameraRequest != handledCameraRequest) {
             handledCameraRequest = cameraRequest
             if (showChrome && !cameraReviewVisible) {
                 viewModel.setReplyToFriend(null)
@@ -203,7 +210,7 @@ fun HomePagerScreen(
         }
     }
     LaunchedEffect(pagerState.settledPage) { zoomLocked = false; showShare = false }
-    BackHandler(enabled = showFriendFilter) { setFriendFilter(false) }
+    BackHandler(enabled = tabActive && showFriendFilter) { setFriendFilter(false) }
     val chromeProgressCallback by rememberUpdatedState(onVerticalChromeProgress)
     LaunchedEffect(tabActive, pagerState) {
         if (tabActive) snapshotFlow { verticalChromeProgress }.collect { chromeProgressCallback(it) }
@@ -239,38 +246,23 @@ fun HomePagerScreen(
             ?.let { viewModel.markMomentViewed(it.id) }
     }
 
-    // Prefetch anh cua cac moment ke tiep truoc khi user vuot toi, de anh
-    // da nam trong disk cache cua Coil luc can hien (xem LocketViewModel).
-    // page 1 = moments[0]; page 0 (camera) thi prefetch tu moment moi nhat.
-    LaunchedEffect(tabActive, pagerState, moments) {
-        if (!tabActive) {
-            viewModel.cancelMomentPrefetch()
-            return@LaunchedEffect
-        }
-        var previous = pagerState.currentPage
-        snapshotFlow { pagerState.currentPage to pagerState.targetPage }
-            .collect { (current, target) ->
-                val forward = if (target != current) target > current else current >= previous
-                viewModel.prefetchUpcomingMoments(moments, current - 1, count = 8,
-                    forward = forward, targetIndex = target - 1)
-                previous = current
-            }
-    }
-
-    LaunchedEffect(tabActive, pagerState, moments) {
-        if (!tabActive) return@LaunchedEffect
-        var previous = pagerState.settledPage
-        snapshotFlow { pagerState.currentPage to pagerState.targetPage }.collectLatest { (current, target) ->
-            if (current == 0 && target == 0) {
-                previous = 0
-                return@collectLatest
-            }
-            val direction = if (target != current) target - current else current - previous
-            val step = if (direction < 0) -1 else 1
-            previous = current
-            val anchor = if (target != current) target else current + step
-            prefetchAmbientPalettes(context.applicationContext,
-                listOf(anchor, anchor + step).mapNotNull { moments.getOrNull(it - 1)?.thumbnailUrl })
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestMoments by rememberUpdatedState(moments)
+    val photoWidth = context.resources.displayMetrics.widthPixels
+    LaunchedEffect(tabActive, tabVisible, lifecycle, pagerState, photoWidth) {
+        if (!tabActive || !tabVisible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = pagerState.currentPage
+            var forward = true
+            snapshotFlow { Triple(pagerState.currentPage, pagerState.targetPage, latestMoments) }
+                .map { (current, target, currentMoments) ->
+                    val direction = if (target != current) target - current else current - previous
+                    if (direction != 0) forward = direction > 0
+                    previous = current
+                    momentPrefetchWindow(currentMoments, current - 1, target - 1, forward)
+                }
+                .distinctUntilChanged()
+                .collectLatest { viewModel.prefetchMomentWindow(it, photoWidth) }
         }
     }
 
@@ -346,7 +338,7 @@ fun HomePagerScreen(
             // CameraX until the camera page is visible or approaching.
             val cameraOnScreen = pagerState.currentPage == 0 || pagerState.targetPage == 0 ||
                 (pagerState.settledPage == 0 && pagerState.isScrollInProgress)
-            if (pagerState.currentPage <= 1 || pagerState.targetPage == 0 || !cameraSwipeEnabled) CameraScreen(
+            if (tabVisible && (pagerState.currentPage <= 1 || pagerState.targetPage == 0 || !cameraSwipeEnabled)) CameraScreen(
                 viewModel = viewModel,
                 onNavigate = { destination ->
                     when (destination) {
@@ -371,12 +363,6 @@ fun HomePagerScreen(
             )
         } else if (page > moments.size) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (loading && moments.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(horizontal = 1.dp)
-                        .clipToBounds()) {
-                        MomentLoadingSkeleton(Modifier.fillMaxSize())
-                    }
-                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (loading) {
                         if (moments.isEmpty()) {
@@ -399,7 +385,7 @@ fun HomePagerScreen(
         } else {
             val pageMoment = moments.getOrNull(page - 1)
             val selected = pageMoment != null && pageMoment.id == activeMoment?.id &&
-                pagerState.settledPage == page && !pagerState.isScrollInProgress && tabActive
+                pagerState.settledPage == page && !pagerState.isScrollInProgress && tabActive && tabVisible
             HomeMomentScreen(
                 viewModel = viewModel,
                 currentMoment = pageMoment,

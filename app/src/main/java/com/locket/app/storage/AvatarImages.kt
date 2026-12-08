@@ -25,7 +25,7 @@ import kotlin.math.ceil
 
 internal object AvatarImages {
     private data class RequestTag(
-        val account: AvatarProfiles.Account, val uid: String, val source: AvatarProfiles.Source, val size: Int
+        val account: AvatarProfiles.Account, val uid: String, val source: AvatarProfiles.Source
     )
 
     fun bucketPx(displayDp: Float, density: Float): Int =
@@ -63,7 +63,7 @@ internal object AvatarImages {
             .apply {
                 if (model != null) memoryCacheKey(memoryKey(account, model, size))
                 if (model is String) diskCacheKey(diskKey(account, model))
-                tag(RequestTag::class.java, RequestTag(account, uid, source, size))
+                tag(RequestTag::class.java, RequestTag(account, uid, source))
             }
             .build()
     }
@@ -107,20 +107,7 @@ internal object AvatarImages {
                     }
                 }
             }
-            if (!valid()) return stale()
-            if (result is SuccessResult) {
-                if (key != null) profiles.confirm(tag.account, tag.uid, tag.source.url)
-                return result
-            }
-            val previous = tag.source.previous
-            if (key == null || previous.isBlank()) return result
-            val fallback = chain.proceed(request.newBuilder()
-                .data(previous)
-                .diskCacheKey(diskKey(tag.account, previous))
-                .memoryCacheKey(memoryKey(tag.account, previous, tag.size))
-                .networkCachePolicy(CachePolicy.DISABLED)
-                .build())
-            return if (valid() && fallback is SuccessResult) fallback else result
+            return if (valid()) result else stale()
         }
 
         @OptIn(ExperimentalCoilApi::class)

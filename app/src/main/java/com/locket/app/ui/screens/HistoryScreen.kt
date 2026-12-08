@@ -1,8 +1,9 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.LocalTabMediaActive
+import com.locket.app.ui.momentPrefetchWindow
 import androidx.compose.foundation.background
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -63,7 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
 import com.locket.app.model.decodeBirthday
 import kotlinx.coroutines.delay
@@ -84,6 +85,7 @@ fun HistoryScreen(
     tabActive: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val canLoad = tabActive && LocalTabMediaActive.current
     val sharedIndex by viewModel.momentIndex.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val friends by viewModel.friends.collectAsState()
@@ -91,8 +93,8 @@ fun HistoryScreen(
     var sharedBirthdays by remember(currentUser.uid, birthdayIds) {
         mutableStateOf(viewModel.cachedCalendarBirthdays(currentUser.uid, birthdayIds))
     }
-    LaunchedEffect(currentUser.uid, birthdayIds, tabActive) {
-        if (!tabActive || currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(currentUser.uid, birthdayIds, canLoad) {
+        if (!canLoad || currentUser.uid.isBlank() || birthdayIds.isEmpty()) return@LaunchedEffect
         while (true) {
             val snapshot = viewModel.calendarBirthdays(currentUser.uid, birthdayIds)
             sharedBirthdays = snapshot.values
@@ -111,9 +113,9 @@ fun HistoryScreen(
             }
         }.groupBy { it.date.monthValue }
     }
-    val todayAndZone = rememberHistoryDate()
+    val todayAndZone = rememberHistoryDate(tabActive)
     val (today, zone) = todayAndZone
-    LaunchedEffect(zone) { viewModel.updateMomentIndexZone(zone) }
+    LaunchedEffect(zone, tabActive) { if (tabActive) viewModel.updateMomentIndexZone(zone) }
     val index = remember(sharedIndex, currentUser.uid) { HistoryIndex(sharedIndex, currentUser.uid) }
     val moments = index.moments
     val uploadPreviews by viewModel.uploadPreviews.collectAsState()
@@ -131,9 +133,10 @@ fun HistoryScreen(
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
     var rewindAttempt by remember(currentUser.uid, rewindMonth) { mutableIntStateOf(0) }
     var rewindOptions by remember(currentUser.uid, rewindMonth) { mutableStateOf<RewindOptions?>(null) }
-    LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, tabActive) {
+    LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, tabActive, canLoad) {
         val month = rewindMonth ?: return@LaunchedEffect
         if (!tabActive) { rewindMonth = null; return@LaunchedEffect }
+        if (!canLoad) return@LaunchedEffect
         rewindMoments = null
         rewindError = null
         try {
@@ -168,7 +171,7 @@ fun HistoryScreen(
         if (tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
             currentUser.uid.isNotBlank() && serverHasMore && !historyLoading && historyError == null) {
             delay(350)
-            viewModel.loadOwnHistory(prefetch = false, countOnly = true)
+            viewModel.loadOwnHistory(countOnly = true)
         }
     }
     val streakState by remember(viewModel, currentUser.uid, today, zone) {
@@ -176,12 +179,6 @@ fun HistoryScreen(
     }.collectAsState(LocketViewModel.OwnStreakDisplay(0, false))
     val streak = streakState.count
     val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsState()
-    val transition = rememberInfiniteTransition(label = "memoryShimmer")
-    val shimmer by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1250, easing = LinearEasing), RepeatMode.Restart),
-        label = "memoryShimmerProgress"
-    )
     val visibleOldest = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
     val oldestVisibleMonth = visibleOldest?.let { key -> calendarMonths.firstOrNull { "${it.year}-${it.month}" == key } }
         ?: calendarMonths.last()
@@ -189,13 +186,14 @@ fun HistoryScreen(
     // Keep it local to History; the feed and full-screen photo viewer retain their ambient tint.
     val ambient = AmbientPalette(Color(0xFF251E16), Color(0xFF2D251A), Color(0xFF251D14))
     val cellPx = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
-    LaunchedEffect(oldestVisibleMonth, index, cellPx) {
+    LaunchedEffect(oldestVisibleMonth, index, cellPx, canLoad) {
+        if (!canLoad) return@LaunchedEffect
         val monthIndex = calendarMonths.indexOf(oldestVisibleMonth)
         val months = calendarMonths.subList((monthIndex - 1).coerceAtLeast(0), (monthIndex + 2).coerceAtMost(calendarMonths.size))
-        val urls = months.flatMap { month ->
+        val urls = months.asReversed().asSequence().flatMap { month ->
             (1..month.daysCount).mapNotNull { day -> index.moment(month.year, month.month, day)?.thumbnailUrl }
         }
-        viewModel.prefetchThumbnailWindow(urls, cellPx)
+        viewModel.prefetchThumbnailWindow(urls.distinct().take(7).toList(), cellPx)
     }
     val neededTs = remember(oldestVisibleMonth, zone) { monthStart(oldestVisibleMonth, zone) }
     val needsMore = tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && viewModel.isLoggedIn && historyHasMore && historyError == null &&
@@ -231,7 +229,6 @@ fun HistoryScreen(
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     isLoading = monthLoading,
-                    shimmer = shimmer,
                     onMomentClick = { viewingMoment = it },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
@@ -314,7 +311,7 @@ fun HistoryScreen(
         }
 
         // Memory Full-Screen Viewer Dialog
-        viewingMoment?.let { moment ->
+        viewingMoment?.takeIf { tabActive }?.let { moment ->
             MemoryDetailDialog(
                 viewModel = viewModel,
                 moment = moment,
@@ -327,7 +324,6 @@ fun HistoryScreen(
                 loadingOlder = historyLoading,
                 historyError = historyError,
                 onLoadOlder = { viewModel.loadOwnHistory() },
-                onPrefetch = { items, index, size -> viewModel.prefetchMemoryMoments(items, index, size) },
                 onDelete = { target, globally, done ->
                     viewModel.deleteMoment(target, globally, onSuccess = {
                         done()
@@ -364,7 +360,7 @@ internal fun PendingMomentPreviews(
                 val request = remember(image) { ImageRequest.Builder(context).data(image)
                     .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                     .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() }
-                coil.compose.AsyncImage(model = request, contentDescription = row.caption.ifBlank { "Ảnh đang gửi" },
+                MediaAsyncImage(model = request, contentDescription = row.caption.ifBlank { "Ảnh đang gửi" },
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF251E16)),
                     contentScale = ContentScale.Crop)
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center,
@@ -567,7 +563,12 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                 Box(Modifier.size(side).clip(RoundedCornerShape(32.dp)).background(Color(0xFF202020))) {
                     key(active.id) {
                         if (active.thumbnailUrl.isNotBlank()) {
-                            SkeletonAsyncImage(active.thumbnailUrl, active.caption, Modifier.fillMaxSize(),
+                            val context = androidx.compose.ui.platform.LocalContext.current
+                            val size = context.resources.displayMetrics.widthPixels
+                            val request = remember(context, active.thumbnailUrl, size) {
+                                photoRequest(context, active.thumbnailUrl, size).build()
+                            }
+                            MediaAsyncImage(request, active.caption, Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                                 onLoading = { ready = false; failed = false },
                                 onSuccess = { ready = true; failed = false },
@@ -681,7 +682,6 @@ private fun MonthCardDynamic(
     birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
     isLoading: Boolean = false,
-    shimmer: Float = 0f,
     onMomentClick: (Moment) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
@@ -733,7 +733,7 @@ private fun MonthCardDynamic(
                         Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                             when {
                                 !valid -> Unit
-                                ownMoment != null -> SkeletonAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl), null,
+                                ownMoment != null -> MediaAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl), null,
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(dayColor)
                                         .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
                                 isToday -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
@@ -741,13 +741,7 @@ private fun MonthCardDynamic(
                                     .clickable(onClick = onTodayAddClick), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
-                                isLoading && !future -> {
-                                    val phase = (shimmer * 2f - (row * 7 + col) / 35f).coerceIn(0f, 1f)
-                                    val intensity = (1f - kotlin.math.abs(phase * 2f - 1f)) * 0.55f
-                                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
-                                        .background(androidx.compose.ui.graphics.lerp(cardColor, dayColor, intensity)))
-                                }
-                                future -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
+                                isLoading || future -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
                                 holiday != null -> Text(holiday, fontSize = 20.sp)
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
@@ -822,7 +816,7 @@ private fun monthStart(month: CalendarMonthData, zone: java.time.ZoneId): Long =
     java.time.LocalDate.of(month.year, month.month, 1).atStartOfDay(zone).toEpochSecond()
 
 @Composable
-internal fun rememberHistoryDate(): Pair<java.time.LocalDate, java.time.ZoneId> {
+internal fun rememberHistoryDate(active: Boolean = true): Pair<java.time.LocalDate, java.time.ZoneId> {
     val context = androidx.compose.ui.platform.LocalContext.current
     fun currentDate(): Pair<java.time.LocalDate, java.time.ZoneId> {
         val zone = java.time.ZoneId.systemDefault()
@@ -830,7 +824,8 @@ internal fun rememberHistoryDate(): Pair<java.time.LocalDate, java.time.ZoneId> 
     }
     var date by remember { mutableStateOf(currentDate()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    androidx.compose.runtime.DisposableEffect(context, lifecycle) {
+    if (active) androidx.compose.runtime.DisposableEffect(context, lifecycle) {
+        date = currentDate()
         val lifecycleObserver = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) date = currentDate()
         }
@@ -880,7 +875,6 @@ fun MemoryDetailDialog(
     loadingOlder: Boolean = false,
     historyError: String? = null,
     onLoadOlder: () -> Unit = {},
-    onPrefetch: (List<Moment>, Int, Int) -> Unit = { _, _, _ -> },
     onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null
 ) {
     val photos = remember(moment, historyMoments) { historyPhotos(historyMoments, moment) }
@@ -893,8 +887,9 @@ fun MemoryDetailDialog(
     val canShowActivity = showViewCount && currentUser.uid.isNotBlank() && active.userUid == currentUser.uid
     // Request just the settled moment; the existing Home activity component
     // reuses the same per-moment viewer cache and refreshes on opening.
-    LaunchedEffect(active.id, canShowActivity) {
-        if (canShowActivity && viewModel.momentViewers.value[active.id] == null) {
+    val mediaActive = LocalTabMediaActive.current
+    LaunchedEffect(active.id, canShowActivity, mediaActive) {
+        if (mediaActive && canShowActivity && viewModel.momentViewers.value[active.id] == null) {
             viewModel.refreshMomentViews(active)
         }
     }
@@ -915,8 +910,8 @@ fun MemoryDetailDialog(
         zoom = 1f
         pan = Offset.Zero
     }
-    LaunchedEffect(pager.currentPage, photos.size, hasMore, loadingOlder, historyError) {
-        if (hasMore && !loadingOlder && historyError == null && pager.currentPage >= (photos.size - 5).coerceAtLeast(0)) onLoadOlder()
+    LaunchedEffect(pager.currentPage, photos.size, hasMore, loadingOlder, historyError, mediaActive) {
+        if (mediaActive && hasMore && !loadingOlder && historyError == null && pager.currentPage >= (photos.size - 5).coerceAtLeast(0)) onLoadOlder()
     }
 
     Dialog(
@@ -933,7 +928,19 @@ fun MemoryDetailDialog(
                 val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { photoSize.roundToPx().coerceAtLeast(1) }
                 val thumbnailPx = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.roundToPx() }
                 val imageContext = androidx.compose.ui.platform.LocalContext.current
-                LaunchedEffect(active.id, photos.size, imagePx) { onPrefetch(photos, pager.settledPage, imagePx) }
+                var previousPage by remember(pager) { mutableIntStateOf(pager.currentPage) }
+                var forward by remember(pager) { mutableStateOf(true) }
+                val current = pager.currentPage
+                val target = pager.targetPage
+                val direction = if (target != current) target - current else current - previousPage
+                val window = momentPrefetchWindow(photos, current, target, if (direction == 0) forward else direction > 0)
+                SideEffect {
+                    if (direction != 0) forward = direction > 0
+                    previousPage = current
+                }
+                LaunchedEffect(window, imagePx, mediaActive) {
+                    if (mediaActive) viewModel.prefetchMomentWindow(window, imagePx)
+                }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp).height(58.dp)) {
                     IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -968,7 +975,7 @@ fun MemoryDetailDialog(
                                 .background(Color(0xFF1E1E20))) {
                                 val selected = page == pager.settledPage
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
-                                SkeletonAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx).build() }, photo.caption,
+                                MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx).build() }, photo.caption,
                                     Modifier.fillMaxSize()
                                         .then(if (selected && photo.videoUrl.isNullOrBlank()) Modifier.pointerInput(photo.id) {
                                             awaitEachGesture {
@@ -1082,7 +1089,7 @@ fun MemoryDetailDialog(
                             }
                             Box(Modifier.offset(x = slotWidth * position).size(60.dp),
                                 contentAlignment = Alignment.Center) {
-                                SkeletonAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx).build() }, "Ảnh kỷ niệm",
+                                MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
                                         .clickable(enabled = !share && !delete) {
                                             zoom = 1f; pan = Offset.Zero

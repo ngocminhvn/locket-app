@@ -53,7 +53,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.Friend
 import com.locket.app.model.Moment
@@ -199,7 +198,7 @@ fun HomeMomentScreen(
                     val videoUrl = currentMoment.videoUrl
                     var imageLoading by remember(currentMoment.thumbnailUrl) { mutableStateOf(true) }
                     val imagePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
-                    SkeletonAsyncImage(
+                    MediaAsyncImage(
                         model = remember(currentMoment.thumbnailUrl, imagePx) {
                             photoRequest(context, currentMoment.thumbnailUrl, imagePx).build()
                         },
@@ -619,20 +618,6 @@ private fun MomentReplyDialog(
             }
         }
     }
-}
-
-
-@Composable
-internal fun MomentLoadingSkeleton(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "moment-loading")
-    val alpha by transition.animateFloat(
-        initialValue = 0.25f, targetValue = 0.65f,
-        animationSpec = infiniteRepeatable(tween(850), RepeatMode.Reverse),
-        label = "skeleton-alpha"
-    )
-    Box(modifier.background(Brush.linearGradient(listOf(
-        Color(0xFF202022), Color(0xFF48484A).copy(alpha = alpha), Color(0xFF202022)
-    ))))
 }
 
 

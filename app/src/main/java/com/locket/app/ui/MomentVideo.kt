@@ -23,6 +23,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
@@ -33,16 +34,19 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheWriter
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import com.locket.app.ui.screens.captionMaterialBackground
 
@@ -51,7 +55,7 @@ import com.locket.app.ui.screens.captionMaterialBackground
 internal object MomentVideoCache {
     private const val MAX_BYTES = 128L * 1024 * 1024
     private const val PREFETCH_BYTES = 4L * 1024 * 1024
-    private val worker = Executors.newFixedThreadPool(2)
+    private val worker = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private var cache: SimpleCache? = null
 
     @Synchronized
@@ -69,22 +73,57 @@ internal object MomentVideoCache {
         if (url.isNotBlank()) cache?.removeResource(url)
     }
 
-    suspend fun prefetch(context: Context, url: String) = suspendCancellableCoroutine<Unit> { continuation ->
-        if (url.isBlank()) { continuation.resume(Unit); return@suspendCancellableCoroutine }
-        val writerRef = java.util.concurrent.atomic.AtomicReference<CacheWriter?>()
-        val task = worker.submit {
-            try {
-                if (!continuation.isActive) return@submit
-                val source = factory(context).createDataSource()
-                val spec = DataSpec.Builder().setUri(url).setLength(PREFETCH_BYTES).build()
-                val writer = CacheWriter(source, spec, null, null)
-                writerRef.set(writer)
-                if (continuation.isActive) writer.cache() else writer.cancel()
-            } catch (_: Exception) {
-                // Playback can still fetch directly if prefetch fails or reaches EOF.
-            } finally { if (continuation.isActive) continuation.resume(Unit) }
+    suspend fun prefetch(context: Context, url: String) {
+        if (url.isBlank()) return
+        val claimed = AtomicBoolean()
+        val finished = CompletableDeferred<Unit>()
+        try {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val task = try {
+                    worker.submit {
+                        if (!claimed.compareAndSet(false, true)) return@submit
+                        try {
+                            if (!continuation.isActive) return@submit
+                            val source = factory(context).createDataSource()
+                            val shared = checkNotNull(cache)
+                            val length = ContentMetadata.getContentLength(shared.getContentMetadata(url))
+                            val bytes = if (length >= 0) minOf(length, PREFETCH_BYTES) else PREFETCH_BYTES
+                            if (bytes == 0L || shared.isCached(url, 0L, bytes) || !continuation.isActive) return@submit
+
+                            // CacheWriter can reopen an unbounded request when its range fails.
+                            val spec = DataSpec.Builder().setUri(url).setLength(bytes).build()
+                            try {
+                                source.open(spec)
+                                val buffer = ByteArray(64 * 1024)
+                                var remaining = bytes
+                                while (continuation.isActive && remaining > 0) {
+                                    val read = source.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                                    if (read == C.RESULT_END_OF_INPUT) break
+                                    remaining -= read
+                                }
+                            } finally {
+                                source.close()
+                            }
+                        } catch (_: Exception) {
+                            // Playback can still fetch directly if prefetch fails.
+                        } finally {
+                            finished.complete(Unit)
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    }
+                } catch (error: java.util.concurrent.RejectedExecutionException) {
+                    finished.complete(Unit)
+                    throw error
+                }
+                continuation.invokeOnCancellation {
+                    task.cancel(true)
+                    if (claimed.compareAndSet(false, true)) finished.complete(Unit)
+                }
+            }
+        } finally {
+            // The caller keeps its shared prefetch slot until the data source closes.
+            withContext(NonCancellable) { finished.await() }
         }
-        continuation.invokeOnCancellation { writerRef.get()?.cancel(); task.cancel(true) }
     }
 }
 

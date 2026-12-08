@@ -1,6 +1,7 @@
 package com.locket.app.ui
 
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.isPhotoMemoryKeyFor
 import android.graphics.Bitmap
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -287,7 +288,7 @@ class LocketViewModel(
 
     // Independent cursor: calendar queries own posts only and never advance
     // the friends-feed pagination cursor.
-    fun loadOwnHistory(verifyRecent: Boolean = false, prefetch: Boolean = true, countOnly: Boolean = false) {
+    fun loadOwnHistory(verifyRecent: Boolean = false, countOnly: Boolean = false) {
         if (!_isLoggedIn.value || _ownHistoryLoading.value ||
             (if (verifyRecent || countOnly) !serverOwnHasMore else !_ownHistoryHasMore.value)) return
         _ownHistoryLoading.value = true
@@ -313,7 +314,6 @@ class LocketViewModel(
                         mergeMoments(account, own, outdated = outdated)
                     }
                     if (!activeAccount(account)) return@track
-                    if (prefetch && !countOnly) prefetchThumbnails(own.take(8).map { it.thumbnailUrl })
                     val next = page.nextPageToken
                     if (next == null && page.partial) error("Phản hồi lịch sử chưa đầy đủ")
                     if (next != null && next == ownHistoryCursor) error("Máy chủ trả lại cùng con trỏ")
@@ -358,13 +358,6 @@ class LocketViewModel(
     val historyHasMore = _historyHasMore.asStateFlow()
     private val _historyError = MutableStateFlow<String?>(null)
     val historyError = _historyError.asStateFlow()
-
-    // URL thumbnail da enqueue prefetch trong phien (tranh goi trung).
-    // Chi truy cap tu main thread (LaunchedEffect + viewModelScope mac dinh
-    // chay tren Main) nen khong can dong bo them.
-    private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
-    private val prefetchedThumbnails = linkedSetOf<String>() // in-flight only
-    private var momentPrefetchJob: Job? = null
 
     private val viewedMomentUids = ArrayDeque<String>()
     private val momentViewsInFlight = mutableSetOf<Pair<String, String>>()
@@ -497,151 +490,85 @@ class LocketViewModel(
     private fun todayYyyymmdd(): String =
         SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
 
-    /**
-     * Prefetch thumbnail vao disk cache cua Coil truoc khi user vuot toi.
-     * Ly do: anh chi bat dau tai khi page duoc compose (pager giu page ke),
-     * nen khong prefetch thi vuot toi moi tai tu mang -> cho ~0,5s tren
-     * mang cham. Prefetch chi tai thumbnail tinh; moment video cung chi
-     * prefetch thumbnail, KHONG tai file video. AsyncImage sau do doc tu
-     * cache nen hien ngay (neu anh da kip tai ve truoc).
-     */
-    private val thumbnailJobs = mutableSetOf<Job>()
     private val foregroundPrefetchJobs = mutableSetOf<Job>()
+    private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
+    private val prefetchInFlight = mutableSetOf<coil.memory.MemoryCache.Key>()
 
-    // Screen-owned collectors survive STOP/START; only their current I/O scope
-    // is cancelled. The next visible scroll window can warm images again.
+    // The screen owns the moving window. STOP, logout and deletion also cancel outstanding I/O.
     private suspend fun withForegroundPrefetch(block: suspend CoroutineScope.() -> Unit) {
         if (!foreground) return
         try {
             kotlinx.coroutines.coroutineScope {
                 val job = checkNotNull(coroutineContext[Job])
                 foregroundPrefetchJobs.add(job)
-                try { if (foreground) block() }
-                finally { foregroundPrefetchJobs.remove(job) }
+                try { block() } finally { foregroundPrefetchJobs.remove(job) }
             }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
-            if (foreground) throw e
         }
     }
 
-    fun prefetchThumbnails(urls: List<String>, sizePx: Int = LocketApplication.instance.resources.displayMetrics.widthPixels) {
-        if (!foreground) return
-        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            prefetchThumbnailWindow(urls, sizePx)
-        }
-        thumbnailJobs.add(job)
-        job.invokeOnCompletion { thumbnailJobs.remove(job) }
-        job.start()
+    private fun cancelPrefetch() {
+        foregroundPrefetchJobs.toList().forEach { it.cancel() }
     }
 
-    /** A screen-owned, cancellable window rather than a queue for every scroll position. */
-    internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) = withForegroundPrefetch {
-        val owner = sessionManager.currentUser.uid
-        val size = sizePx.coerceAtLeast(1)
-        val candidates = urls.distinct().filter { it.isNotBlank() && it != sessionManager.currentUser.profilePictureUrl }
-        for (batch in candidates.chunked(3)) {
-            if (!foreground || !activeAccount(owner)) return@withForegroundPrefetch
-            kotlinx.coroutines.coroutineScope {
-                batch.map { url ->
-                    async {
-                        val key = "$size:$url"
-                        if (!prefetchedThumbnails.add(key)) return@async
-                        try { preloadImage(url, size) }
-                        finally { prefetchedThumbnails.remove(key) }
-                    }
-                }.forEach { it.await() }
-            }
-        }
-    }
-
-    private fun cancelThumbnailJobs() {
-        thumbnailJobs.toList().forEach { it.cancel() }
-    }
-
-    private suspend fun preloadImage(url: String, size: Int, urgent: Boolean = false): Boolean {
-        if (!foreground || url.isBlank() || url in deletedMediaUrls) return false
+    private suspend fun preload(request: coil.request.ImageRequest) {
         val app = LocketApplication.instance
-        suspend fun fetch(): Boolean {
-            if (!foreground) return false
-            val request = photoRequest(app, url, size).build()
-            return app.imageLoader.execute(request) is coil.request.SuccessResult
-        }
-        return try {
-            if (urgent) fetch() else {
-                prefetchSlots.acquire()
-                try { fetch() } finally { prefetchSlots.release() }
+        val key = request.memoryCacheKey ?: return
+        if (!prefetchInFlight.add(key)) return
+        try {
+            prefetchSlots.acquire()
+            try {
+                if (foreground && app.imageLoader.memoryCache?.get(key) == null) {
+                    app.imageLoader.execute(request)
+                }
+            } finally {
+                prefetchSlots.release()
             }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { false }
+        } finally {
+            prefetchInFlight.remove(key)
+        }
     }
 
-    /** Warm only the next few avatars; the scrolling caller owns cancellation. */
+    internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) =
+        prefetchMomentWindow(MomentPrefetchWindow(urls, null), sizePx)
+
+    internal suspend fun prefetchMomentWindow(window: MomentPrefetchWindow, sizePx: Int) = withForegroundPrefetch {
+        val app = LocketApplication.instance
+        val owner = sessionManager.currentUser.uid
+        val queue = window.photos.asSequence().filter(String::isNotBlank).distinct()
+            .take(9).iterator()
+        // Workers take the next item as soon as a slot frees up. No batch barrier.
+        kotlinx.coroutines.coroutineScope {
+            repeat(3) {
+                launch {
+                    while (foreground && activeAccount(owner) && queue.hasNext()) {
+                        val url = queue.next()
+                        if (url !in deletedMediaUrls) preload(photoRequest(app, url, sizePx).build())
+                    }
+                }
+            }
+        }
+        val video = window.video ?: return@withForegroundPrefetch
+        kotlinx.coroutines.delay(350L)
+        prefetchSlots.acquire()
+        try {
+            if (foreground && activeAccount(owner) && video !in deletedMediaUrls) MomentVideoCache.prefetch(app, video)
+        } finally {
+            prefetchSlots.release()
+        }
+    }
+
     internal suspend fun prefetchVisibleAvatars(friends: List<Friend>, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
         val profiles = app.avatarProfiles
         val account = profiles.account() ?: return@withForegroundPrefetch
-        val seen = mutableSetOf<String>()
         for (friend in friends.take(4)) {
-            if (!foreground || !activeAccount(account.uid) || !profiles.isActive(account)) return@withForegroundPrefetch
+            if (!foreground || !profiles.isActive(account)) return@withForegroundPrefetch
             if (friend.uid == account.uid) continue
             val source = profiles.source(account, friend.uid, friend.avatarUrl)
-            if (source.url.isBlank() || !seen.add(source.url)) continue
-            prefetchSlots.acquire()
-            try {
-                if (!foreground || !activeAccount(account.uid)) return@withForegroundPrefetch
-                app.imageLoader.execute(AvatarImages.request(app, account, friend.uid, source, sizePx))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // A failed warm-up must not stop the scrolling collector.
-            } finally {
-                prefetchSlots.release()
-            }
+            if (source.url.isNotBlank()) preload(AvatarImages.request(app, account, friend.uid, source, sizePx))
         }
-    }
-
-    fun cancelMomentPrefetch() {
-        momentPrefetchJob?.cancel()
-        momentPrefetchJob = null
-    }
-
-    /** Current/target photo first; keep 8 ahead and 3 behind. Video waits for photos. */
-    fun prefetchUpcomingMoments(moments: List<Moment>, currentIndex: Int, count: Int = 8,
-                                forward: Boolean = true, targetIndex: Int = currentIndex,
-                                sizePx: Int = LocketApplication.instance.resources.displayMetrics.widthPixels) {
-        cancelMomentPrefetch()
-        if (!foreground || moments.isEmpty()) return
-        val app = LocketApplication.instance
-        val size = sizePx.coerceAtLeast(1)
-        val plan = momentPrefetchPlan(moments.size, currentIndex, targetIndex, count, forward)
-        val urgent = plan.urgent.map { moments[it].thumbnailUrl }.distinct()
-        val nearby = plan.nearby.map { moments[it].thumbnailUrl }
-            .filter { it.isNotBlank() && it !in urgent }.distinct()
-        momentPrefetchJob = viewModelScope.launch {
-            val ready = urgent.map { preloadImage(it, size, urgent = true) }.all { it }
-            kotlinx.coroutines.coroutineScope {
-                // Ordered batches, bounded by the shared image semaphore.
-                nearby.chunked(3).forEach { batch ->
-                    batch.map { url -> async { preloadImage(url, size) } }.forEach { it.await() }
-                }
-            }
-            if (!ready) return@launch
-            // Avoid competing with an image the user is still waiting for; only one video at a time.
-            kotlinx.coroutines.delay(350L)
-            val videos = (-3..3).filter { it != 0 }.mapNotNull {
-                moments.getOrNull(targetIndex + it)?.videoUrl?.takeIf(String::isNotBlank)
-            }.distinct()
-            for (url in videos) {
-                if (!foreground) return@launch
-                if (url !in deletedMediaUrls) MomentVideoCache.prefetch(app, url)
-            }
-        }
-    }
-
-    fun prefetchMemoryMoments(moments: List<Moment>, currentIndex: Int, sizePx: Int) {
-        // Use the same decoded size as the detail viewer, rather than preloading at two sizes.
-        prefetchUpcomingMoments(moments, currentIndex, count = 3, sizePx = sizePx)
     }
 
     private suspend fun knownMomentNames(incoming: List<Moment>): List<Moment> {
@@ -807,10 +734,6 @@ class LocketViewModel(
                     mergeMoments(account, resolved, outdated = outdated)
                     if (!activeAccount(account)) return@track
                     enrichMomentNames(account, resolved)
-                    // Dot anh cu vua ve chinh la cac trang ke tiep user sap vuot
-                    // toi (dang gan cuoi danh sach) -> prefetch thumbnail ngay de
-                    // anh kip vao cache truoc khi user vuot toi.
-                    prefetchThumbnails(incoming.take(5).map { it.thumbnailUrl })
                     val next = page.nextPageToken
                     if (next == null && page.partial) {
                         _historyError.value = "Phản hồi lịch sử chưa đầy đủ"
@@ -1227,9 +1150,7 @@ class LocketViewModel(
             friendsLive = false; conversationsLive = false
             _feedRealtime.value = false
             _chatRealtime.value = false
-            cancelMomentPrefetch()
-            cancelThumbnailJobs()
-            foregroundPrefetchJobs.toList().forEach { it.cancel() }
+            cancelPrefetch()
         }
     }
 
@@ -1244,8 +1165,6 @@ class LocketViewModel(
         val resolved = if (records.isEmpty()) emptyList() else knownMomentNames(records)
         mergeMoments(account, resolved, tombstones, outdated, live)
         if (!activeAccount(account)) return
-        // The active pager already warms its moving window.
-        if (momentPrefetchJob?.isActive != true) prefetchThumbnails(resolved.take(8).map { it.thumbnailUrl })
         enrichMomentNames(account, resolved)
     }
 
@@ -1606,7 +1525,7 @@ class LocketViewModel(
                         refreshFeedNow(account)
                         if (activeAccount(account) && historyCursor == null && _historyHasMore.value && _historyError.value == null) loadOlderMoments()
                         if (activeAccount(account) && ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && serverOwnHasMore) {
-                            loadOwnHistory(verifyRecent = true, prefetch = false, countOnly = true)
+                            loadOwnHistory(verifyRecent = true, countOnly = true)
                         }
                     }
                     launch {
@@ -2791,8 +2710,7 @@ class LocketViewModel(
                 historyReads.invalidate(emptyList(), setOf(moment.id))
                 val urls = listOfNotNull(moment.thumbnailUrl, moment.videoUrl).filter { it.isNotBlank() }.toSet()
                 deletedMediaUrls.addAll(urls)
-                cancelThumbnailJobs()
-                cancelMomentPrefetch()
+                cancelPrefetch()
                 _momentViewCounts.update { it - moment.id }
                 _momentViewers.update { it - moment.id }
                 _momentViewCursors.update { it - moment.id }
@@ -2831,7 +2749,7 @@ class LocketViewModel(
                         runCatching {
                             loader.memoryCache?.let { memory ->
                                 memory.keys.filter { key -> key.key == thumbnail ||
-                                    (key.key.startsWith("locket:photo:") && key.key.endsWith(":$thumbnail"))
+                                    isPhotoMemoryKeyFor(key.key, thumbnail)
                                 }.forEach { memory.remove(it) }
                             }
                             loader.diskCache?.remove(thumbnail)
@@ -3282,9 +3200,7 @@ class LocketViewModel(
         chatSends.cancel()
         chatSends = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[Job])
         apiClient.clearUserNameCache()
-        cancelThumbnailJobs()
-        cancelMomentPrefetch()
-        foregroundPrefetchJobs.toList().forEach { it.cancel() }
+        cancelPrefetch()
         viewedMomentUids.clear()
         momentViewsInFlight.clear()
         receiptAccount = null
@@ -3406,9 +3322,6 @@ class LocketViewModel(
                 cacheReady.complete(Unit)
             }
             if (_isLoggedIn.value) {
-                try { prefetchUpcomingMoments(_moments.value, -1) }
-                catch (e: Exception) { android.util.Log.w("LocketStartup", "Startup prefetch failed", e) }
-                catch (e: LinkageError) { android.util.Log.w("LocketStartup", "Optional video prefetch unavailable", e) }
                 restoreMomentUploads()
                 syncAllData()
             }

@@ -658,6 +658,7 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 viewModel.setReplyToFriend(null)
                                                 viewModel.selectFriend(null)
+                                                homeCameraRequest++
                                                 currentScreen = "camera"
                                             }
                                         },
@@ -703,85 +704,101 @@ class MainActivity : ComponentActivity() {
                             HorizontalPager(
                                 state = pager,
                                 modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 0,
+                                beyondViewportPageCount = 1,
                                 userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                when (page) {
-                                    0 -> tabStateHolder.SaveableStateProvider("history") {
-                                        HistoryScreen(viewModel = viewModel,
-                                            onNavigate = { currentScreen = it },
-                                            onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
-                                            tabActive = pager.settledPage == 0)
+                                val tabActive = page == pager.settledPage
+                                val tabVisible by remember(pager, page) {
+                                    derivedStateOf {
+                                        kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
                                     }
-                                    1 -> {
-                                        // Only bind the camera when its page is actually being displayed.
-                                        // Prefetched but invisible pages must not keep the hardware open.
-                                        if (isGrid) {
-                                            HomeGridScreen(
-                                                viewModel = viewModel,
-                                                gridState = homeGridState,
-                                                onMomentClick = { index, id ->
-                                                    lastViewedMomentId = id
-                                                    widgetTargetId = null
-                                                    selectedGridIndex = index
-                                                    homeNavFeed = true
-                                                    homeNavVisible = true
-                                                    homeVerticalProgress = 1f
-                                                    homeFilterOpen = false
-                                                    currentScreen = "feed"
+                                }
+                                val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    com.locket.app.ui.components.LocalTabMediaActive provides mediaActive
+                                ) {
+                                    when (page) {
+                                        0 -> tabStateHolder.SaveableStateProvider("history") {
+                                            HistoryScreen(viewModel = viewModel,
+                                                onNavigate = {
+                                                    if (it == "camera") homeCameraRequest++
+                                                    currentScreen = it
+                                                },
+                                                onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
+                                                tabActive = tabActive)
+                                        }
+                                        1 -> {
+                                            // Only bind the camera when its page is actually being displayed.
+                                            // Prefetched but invisible pages must not keep the hardware open.
+                                            if (isGrid) {
+                                                HomeGridScreen(
+                                                    viewModel = viewModel,
+                                                    gridState = homeGridState,
+                                                    onMomentClick = { index, id ->
+                                                        lastViewedMomentId = id
+                                                        widgetTargetId = null
+                                                        selectedGridIndex = index
+                                                        homeNavFeed = true
+                                                        homeNavVisible = true
+                                                        homeVerticalProgress = 1f
+                                                        homeFilterOpen = false
+                                                        currentScreen = "feed"
+                                                    }
+                                                )
+                                            } else {
+                                                key(widgetHomeGeneration) {
+                                                    HomePagerScreen(
+                                                        viewModel = viewModel,
+                                                        startOnCamera = currentScreen != "feed",
+                                                        initialMomentIndex = selectedGridIndex,
+                                                        initialMomentId = widgetTargetId,
+                                                        onNavigate = { destination ->
+                                                            if (destination == "profile") showProfileScreen = true
+                                                            else currentScreen = destination
+                                                        },
+                                                        onOpenFriends = { showFriendsScreen = true },
+                                                        onOpenProfile = { showProfileScreen = true },
+                                                        onTabSwipeEnabledChange = { enabled ->
+                                                            if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
+                                                        },
+                                                        tabActive = tabActive,
+                                                        tabVisible = mediaActive,
+                                                        onNavigationState = { visible, feed ->
+                                                            homeNavVisible = visible
+                                                            homeNavFeed = feed
+                                                        },
+                                                        cameraRequest = homeCameraRequest,
+                                                        pauseCamera = rollcallOpen,
+                                                        shareRequest = homeShareRequest,
+                                                        sharedProfileAvatar = true,
+                                                        sharedFriendFilterOpen = homeFilterOpen,
+                                                        onSharedFriendFilterChange = { homeFilterOpen = it },
+                                                        tabTransitionProgress = homeChromeProgress,
+                                                        onVerticalChromeProgress = { homeVerticalProgress = it },
+                                                        onSettledMoment = {
+                                                            lastViewedMomentId = it
+                                                            if (it == widgetTargetId) widgetTargetId = null
+                                                        }
+                                                    )
                                                 }
-                                            )
-                                        } else if (pager.currentPage == 1 || pager.settledPage == 1 || pager.targetPage == 1) {
-                                            key(widgetHomeGeneration) {
-                                            HomePagerScreen(
-                                                viewModel = viewModel,
-                                                startOnCamera = currentScreen != "feed",
-                                                initialMomentIndex = selectedGridIndex,
-                                                initialMomentId = widgetTargetId,
-                                                onNavigate = { destination ->
-                                                    if (destination == "profile") showProfileScreen = true
-                                                    else currentScreen = destination
-                                                },
-                                                onOpenFriends = { showFriendsScreen = true },
-                                                onOpenProfile = { showProfileScreen = true },
-                                                onTabSwipeEnabledChange = { enabled ->
-                                                    if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
-                                                },
-                                                tabActive = pager.settledPage == 1,
-                                                onNavigationState = { visible, feed ->
-                                                    homeNavVisible = visible
-                                                    homeNavFeed = feed
-                                                },
-                                                cameraRequest = homeCameraRequest,
-                                                pauseCamera = rollcallOpen,
-                                                shareRequest = homeShareRequest,
-                                                sharedProfileAvatar = true,
-                                                sharedFriendFilterOpen = homeFilterOpen,
-                                                onSharedFriendFilterChange = { homeFilterOpen = it },
-                                                tabTransitionProgress = homeChromeProgress,
-                                                onVerticalChromeProgress = { homeVerticalProgress = it },
-                                                onSettledMoment = {
-                                                    lastViewedMomentId = it
-                                                    if (it == widgetTargetId) widgetTargetId = null
-                                                }
-                                            )
                                             }
                                         }
-                                    }
-                                    2 -> tabStateHolder.SaveableStateProvider("chat") {
-                                        ConversationsScreen(viewModel = viewModel,
-                                            onNavigate = { currentScreen = it },
-                                            onOpenChatDetail = { friend ->
-                                                activeChatFriend = friend
-                                                currentScreen = "chat_detail"
-                                            },
-                                            onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
-                                            sharedNewChatOpen = newChatOpen,
-                                            onSharedNewChatChange = { newChatOpen = it },
-                                            notificationGroupId = notificationGroupTarget,
-                                            onNotificationGroupConsumed = { notificationGroupTarget = null })
+                                        2 -> tabStateHolder.SaveableStateProvider("chat") {
+                                            ConversationsScreen(viewModel = viewModel,
+                                                onNavigate = { currentScreen = it },
+                                                onOpenChatDetail = { friend ->
+                                                    activeChatFriend = friend
+                                                    currentScreen = "chat_detail"
+                                                },
+                                                onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
+                                                sharedNewChatOpen = newChatOpen,
+                                                onSharedNewChatChange = { newChatOpen = it },
+                                                notificationGroupId = notificationGroupTarget,
+                                                tabActive = tabActive,
+                                                onNotificationGroupConsumed = { notificationGroupTarget = null })
+                                        }
                                     }
                                 }
                             }

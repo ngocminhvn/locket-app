@@ -65,7 +65,7 @@ internal fun GroupAvatar(
         contentAlignment = Alignment.Center
     ) {
         if (imageUrl?.startsWith("https://") == true) {
-            SkeletonAsyncImage(
+            MediaAsyncImage(
                 model = imageUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),

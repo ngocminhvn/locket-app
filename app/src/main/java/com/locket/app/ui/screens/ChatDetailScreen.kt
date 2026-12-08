@@ -64,7 +64,8 @@ import com.locket.app.ui.components.ChatComposer
 import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
 import androidx.compose.ui.draw.clipToBounds
-import com.locket.app.ui.components.SkeletonAsyncImage
+import com.locket.app.ui.components.MediaAsyncImage
+import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.Friend
@@ -350,7 +351,7 @@ fun ChatDetailScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             onReactionClick = { openMessageMenu(msg) }
                                         ) {
-                                            Box(
+                                            BoxWithConstraints(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .aspectRatio(1.0f)
@@ -362,8 +363,14 @@ fun ChatDetailScreen(
                                                         onLongClick = { openMessageMenu(msg) }
                                                     )
                                             ) {
-                                                SkeletonAsyncImage(
-                                                    model = msg.thumbnailUrl,
+                                                val url = msg.thumbnailUrl
+                                                val imagePx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth }
+                                                    ?: context.resources.displayMetrics.widthPixels
+                                                val request = remember(context, url, imagePx) {
+                                                    photoRequest(context, url, imagePx).build()
+                                                }
+                                                MediaAsyncImage(
+                                                    model = request,
                                                     contentDescription = null,
                                                     modifier = Modifier.fillMaxSize(),
                                                     contentScale = ContentScale.Crop
