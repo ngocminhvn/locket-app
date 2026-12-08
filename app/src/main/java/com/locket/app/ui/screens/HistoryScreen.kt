@@ -181,9 +181,8 @@ fun HistoryScreen(
     val visibleOldest = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
     val oldestVisibleMonth = visibleOldest?.let { key -> calendarMonths.firstOrNull { "${it.year}-${it.month}" == key } }
         ?: calendarMonths.last()
-    // The Memories reference uses a consistent warm journal palette, even for empty months.
-    // Keep it local to History; the feed and full-screen photo viewer retain their ambient tint.
-    val ambient = AmbientPalette(Color(0xFF251E16), Color(0xFF2D251A), Color(0xFF251D14))
+    val sharedAmbient = LocalMainAmbient.current
+    val ambient = sharedAmbient ?: AmbientPalette(Color(0xFF251E16), Color(0xFF2D251A), Color(0xFF251D14))
     val cellPx = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
     LaunchedEffect(oldestVisibleMonth, index, cellPx, canLoad) {
         if (!canLoad) return@LaunchedEffect
@@ -205,7 +204,7 @@ fun HistoryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ambient.brush())
+            .then(if (sharedAmbient == null) Modifier.background(ambient.brush()) else Modifier)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -254,7 +253,7 @@ fun HistoryScreen(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF372D23))
+                        .background(Color.White.copy(alpha = 0.07f))
                         .padding(horizontal = 14.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -341,7 +340,7 @@ internal fun PendingMomentPreviews(
             val failed = row.status == LocketViewModel.UploadPreviewStatus.FAILED
             val confirmed = row.status == LocketViewModel.UploadPreviewStatus.CONFIRMED
             Column(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF372D23)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                .background(Color.White.copy(alpha = 0.07f)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val image = if (confirmed) row.remoteUrl else row.thumbnail
                 val request = remember(image) { ImageRequest.Builder(context).data(image)
                     .diskCachePolicy(coil.request.CachePolicy.DISABLED)
@@ -673,10 +672,10 @@ private fun MonthCardDynamic(
     onRewindPlay: (() -> Unit)? = null,
     rewindEnabled: Boolean = true
 ) {
-    val cardColor = Color(0xFF372E27)
-    val headerColor = Color(0xFF473E35)
-    val dayColor = Color(0xFF4B423B)
-    val dotColor = Color(0xFF4B423B)
+    val cardColor = Color.White.copy(alpha = 0.07f)
+    val headerColor = Color.White.copy(alpha = 0.08f)
+    val dayColor = Color.White.copy(alpha = 0.09f)
+    val dotColor = dayColor
     val todayColor = Color(0xFFFFDE83)
     val isCurrentMonth = today.year == monthData.year && today.monthValue == monthData.month
     val todayDay = today.dayOfMonth
@@ -723,7 +722,7 @@ private fun MonthCardDynamic(
                                     Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(dayColor)
                                         .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
                                 isToday -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF5A4A30)).border(3.dp, todayColor, RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFFFDE83).copy(alpha = 0.12f)).border(3.dp, todayColor, RoundedCornerShape(10.dp))
                                     .clickable(onClick = onTodayAddClick), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
@@ -769,7 +768,7 @@ private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boole
     val first = people.first()
     Box(modifier) {
         Box(Modifier.size(if (compact) 22.dp else 34.dp)
-            .clip(birthdayBadgeShape).background(Color(0xFF6B5744))
+            .clip(birthdayBadgeShape).background(Color.White.copy(alpha = 0.20f))
             .border(1.5.dp, Color(0xFFFFDE83), birthdayBadgeShape)
             .clickable(onClickLabel = "Xem sinh nhật") { expanded = true }, contentAlignment = Alignment.Center) {
             if (first.own) Text("🎂", fontSize = if (compact) 12.sp else 20.sp)
