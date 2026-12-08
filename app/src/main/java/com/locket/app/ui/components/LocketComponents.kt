@@ -342,13 +342,13 @@ fun FeedBottomBar(
             ) { index, isSelected ->
                 val tint = if (isSelected) Color.White else inactive
                 when (index) {
-                    0 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        ReferenceIcon(ReferenceGlyph.Calendar,
-                            if (newMoments > 0) "Kỷ niệm, ${if (newMoments > 99) "99+" else newMoments.toString()} khoảnh khắc mới" else "Kỷ niệm",
-                            tint, Modifier.size(24.dp))
+                    0 -> ReferenceIcon(ReferenceGlyph.Calendar, "Kỷ niệm", tint, Modifier.size(24.dp))
+                    1 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                        ReferenceIcon(ReferenceGlyph.Home,
+                            if (newMoments > 0) "Trang chủ, ${if (newMoments > 99) "99+" else newMoments.toString()} khoảnh khắc mới" else "Trang chủ",
+                            tint, Modifier.size(25.dp))
                         NavigationCountBadge(newMoments, Modifier.align(Alignment.TopEnd))
                     }
-                    1 -> ReferenceIcon(ReferenceGlyph.Home, "Trang chủ", tint, Modifier.size(25.dp))
                     2 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         ReferenceIcon(ReferenceGlyph.Chat,
                             if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",

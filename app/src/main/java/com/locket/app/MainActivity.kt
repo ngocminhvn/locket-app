@@ -271,7 +271,7 @@ class MainActivity : ComponentActivity() {
                 // A different account or friend filter starts with a fresh position.
                 val gridOwner by viewModel.currentUser.collectAsState()
                 val momentBadges = (application as LocketApplication).momentBadgeStore
-                var lastSettledTab by remember(isLoggedIn, gridOwner.uid) { mutableIntStateOf(-1) }
+                var lastFeedActive by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(false) }
                 LaunchedEffect(isLoggedIn, gridOwner.uid) {
                     if (isLoggedIn) momentBadges.open(gridOwner.uid)
                 }
@@ -547,16 +547,19 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            val settledTab = pager.settledPage.takeIf { !pager.isScrollInProgress && it == mainTab }
+                            // Original clears the missed count on entering the moment
+                            // feed (its History), not the memories/calendar tab.
+                            val feedActive = currentScreen == "feed" || isGrid ||
+                                (homeNavFeed && pager.settledPage == 1)
                             val lifecycleState by lifecycle.currentStateFlow.collectAsState()
-                            LaunchedEffect(settledTab, profile.uid, lifecycleState) {
-                                if (settledTab != null && settledTab != lastSettledTab && profile.uid.isNotBlank() &&
+                            LaunchedEffect(feedActive, profile.uid, lifecycleState) {
+                                if (feedActive && !lastFeedActive && profile.uid.isNotBlank() &&
                                     lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-                                    lastSettledTab = settledTab
-                                    if (settledTab == 0) {
-                                        momentBadges.acknowledge(profile.uid)
-                                        com.locket.app.widget.LocketWidgetUpdater.updateAll(applicationContext)
-                                    }
+                                    momentBadges.acknowledge(profile.uid)
+                                    com.locket.app.widget.LocketWidgetUpdater.updateAll(applicationContext)
+                                    lastFeedActive = true
+                                } else if (!feedActive) {
+                                    lastFeedActive = false
                                 }
                             }
                             val homeSettled = pager.settledPage == 1
