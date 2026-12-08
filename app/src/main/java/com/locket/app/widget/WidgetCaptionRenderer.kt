@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 9
+    const val RENDER_VERSION = 10
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -95,12 +95,7 @@ internal object WidgetCaptionRenderer {
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
-        // The sample's long text card is translucent, not a pixelated resampling of the photo.
-        if (photo != null && photoSide > 0f && !multiline && (!styledCaption || colors.isEmpty())) {
-            val captionHeight = height * captionScale
-            val top = photoSide - bottom - (maxOf(avatarSize, captionHeight) + captionHeight) / 2f
-            drawBackdrop(canvas, photo, photoSide, left, top, width, height, captionScale, cornerRadius)
-        }
+        // Draw only the translucent pill; never resample/blur the photo under it.
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 review -> 0xB3000000.toInt()
@@ -186,39 +181,6 @@ internal object WidgetCaptionRenderer {
             canvas.restoreToCount(save)
         }
         return bitmap
-    }
-
-    /** Sample the same center-cropped photo under the pill; blur only the sampled backdrop.
-     *  A tiny intermediate bitmap provides inexpensive soft filtering on older Android versions.
-     */
-    private fun drawBackdrop(
-        canvas: Canvas, photo: Bitmap, photoSide: Float, left: Float, top: Float,
-        width: Float, height: Float, widgetScale: Float, cornerRadius: Float
-    ) {
-        val cropSide = minOf(photo.width, photo.height).toFloat()
-        val originX = (photo.width - cropSide) / 2f
-        val originY = (photo.height - cropSide) / 2f
-        val factor = cropSide / photoSide
-        val x0 = (originX + left * factor).toInt().coerceIn(0, photo.width - 1)
-        val y0 = (originY + top * factor).toInt().coerceIn(0, photo.height - 1)
-        val x1 = (originX + (left + width * widgetScale) * factor).toInt().coerceIn(x0 + 1, photo.width)
-        val y1 = (originY + (top + height * widgetScale) * factor).toInt().coerceIn(y0 + 1, photo.height)
-        val tiny = Bitmap.createBitmap(
-            (width / 3.5f).toInt().coerceAtLeast(1),
-            (height / 3.5f).toInt().coerceAtLeast(1),
-            Bitmap.Config.ARGB_8888
-        )
-        val filter = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        Canvas(tiny).drawBitmap(photo, android.graphics.Rect(x0, y0, x1, y1),
-            RectF(0f, 0f, tiny.width.toFloat(), tiny.height.toFloat()), filter)
-        val save = canvas.save()
-        val clip = Path().apply {
-            addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW)
-        }
-        canvas.clipPath(clip)
-        canvas.drawBitmap(tiny, null, RectF(0f, 0f, width, height), filter)
-        canvas.restoreToCount(save)
-        tiny.recycle()
     }
 
 }
