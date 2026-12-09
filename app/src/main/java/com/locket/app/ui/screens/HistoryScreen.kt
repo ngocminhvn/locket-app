@@ -63,8 +63,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
@@ -798,8 +801,8 @@ private fun MonthCardDynamic(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(selectedEvent.emoji, fontSize = 19.sp, maxLines = 1)
-                                            Text(selectedEvent.title, color = Color.White, fontSize = 13.sp,
+                                            Text(eventInfo.emoji, fontSize = 19.sp, maxLines = 1)
+                                            Text(eventInfo.title, color = Color.White, fontSize = 13.sp,
                                                 fontWeight = FontWeight.SemiBold, maxLines = 2,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
