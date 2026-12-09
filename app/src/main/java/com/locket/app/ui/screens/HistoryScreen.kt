@@ -900,7 +900,10 @@ fun MemoryDetailDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
-            if (active.thumbnailUrl.isNotBlank()) MemoryBackdrop(active.thumbnailUrl)
+            val momentPalette = rememberAmbientPalette(active.thumbnailUrl, AmbientMode.MEMORY)
+            if (active.thumbnailUrl.isNotBlank()) {
+                Box(Modifier.fillMaxSize().background(momentPalette.brush()))
+            }
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth
                 // Reserve space for the activity chip above the filmstrip on compact displays.
@@ -981,7 +984,7 @@ fun MemoryDetailDialog(
                     if (canShowActivity) {
                         // Keep the slot fixed during swipes and zooms; never show another photo's viewers.
                         if (!moving && !zoomActive && !share && !delete) {
-                            key(active.id) { OwnMomentActivityBar(viewModel, active) }
+                            key(active.id) { OwnMomentActivityBar(viewModel, active, momentPalette) }
                         } else Spacer(Modifier.height(56.dp))
                     }
                 }
