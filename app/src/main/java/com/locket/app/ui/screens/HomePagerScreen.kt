@@ -372,13 +372,8 @@ internal fun HomePagerScreen(
                             // Keep the familiar square moment geometry on a cold start.
                             // No fabricated thumbnail; replace the placeholder with real Room/network data.
                             Box(Modifier.fillMaxWidth().aspectRatio(1f)
-                                .background(LocketJournalDayBg, RoundedCornerShape(44.dp)),
-                                contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = com.locket.app.ui.theme.LocketYellow,
-                                    modifier = Modifier.size(30.dp), strokeWidth = 2.dp)
-                            }
-                        } else CircularProgressIndicator(color = com.locket.app.ui.theme.LocketYellow)
-                        Text(if (moments.isEmpty()) "Đang tải khoảnh khắc..." else "Đang tải ảnh cũ...", color = Color.White)
+                                .background(LocketJournalDayBg, RoundedCornerShape(44.dp)))
+                        }
                     } else if (error != null) com.locket.app.ui.components.FailureDetails(error, color = Color.White, onRetry = { if (moments.isEmpty() && !ownSelected) viewModel.refreshFeed() else loadFilteredHistory() })
                 else Text(if (hasMore) "Vuốt để tải ảnh cũ" else "Chưa có khoảnh khắc nào", color = Color.White)
                     if (moments.isNotEmpty()) TextButton(onClick = { scope.launch { pagerState.scrollToPage(1) } }) { Text("Về ảnh mới nhất") }
