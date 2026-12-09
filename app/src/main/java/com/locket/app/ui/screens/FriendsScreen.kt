@@ -230,13 +230,6 @@ fun FriendsScreen(
                                 },
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        if (isSearching) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(18.dp),
-                                                color = LocketYellow,
-                                                strokeWidth = 2.dp
-                                            )
-                                        }
                                         if (searchQuery.isNotEmpty()) {
                                             IconButton(onClick = {
                                                 searchQuery = ""
@@ -570,11 +563,10 @@ fun FriendsScreen(
                                 Text("Lời mời đã gửi", color = Color.White, fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Start))
                                 Spacer(Modifier.height(10.dp))
-                                when {
-                                    outbox?.stale == true -> TextButton(onClick = { outboxRefresh++ }) {
-                                        Text(if (outbox.loading) "Đang đồng bộ lời mời…" else "Chưa thể đồng bộ · Thử lại")
+                                if (outbox?.stale == true && !outbox.loading) {
+                                    TextButton(onClick = { outboxRefresh++ }) {
+                                        Text("Chưa thể đồng bộ · Thử lại")
                                     }
-                                    outbox?.loading != false -> Text("Đang tải…", color = LocketTextDim)
                                 }
                             }
                         }
