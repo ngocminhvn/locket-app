@@ -63,8 +63,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.IntOffset
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
 import com.locket.app.model.decodeBirthday
@@ -771,30 +772,47 @@ private fun MonthCardDynamic(
                                     modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
                                         .clickable { eventInfo?.let { selectedEvent = it } })
                             }
-                            // The event label is anchored directly beside its calendar emoji.
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = eventInfo != null && selectedEvent == eventInfo,
-                                modifier = Modifier.align(if (ownMoment != null) Alignment.TopEnd else Alignment.Center)
-                                    .offset(x = if (ownMoment != null) 18.dp else 12.dp),
-                                enter = androidx.compose.animation.fadeIn() +
-                                    androidx.compose.animation.scaleIn(initialScale = 0.92f),
-                                exit = androidx.compose.animation.fadeOut() +
-                                    androidx.compose.animation.scaleOut(targetScale = 0.92f)
-                            ) {
-                                Row(
-                                    Modifier.widthIn(max = 190.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(Color(0xFF30291F))
-                                        .border(1.dp, LocketYellow.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
-                                        .clickable { selectedEvent = null }
-                                        .padding(horizontal = 9.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            // Reaction-style event popover, positioned above the exact event icon.
+                            if (eventInfo != null && selectedEvent == eventInfo) {
+                                val density = LocalDensity.current
+                                val popupOffset = with(density) {
+                                    IntOffset(
+                                        x = if (ownMoment != null) 18.dp.roundToPx() else 0,
+                                        y = (-54).dp.roundToPx()
+                                    )
+                                }
+                                Popup(
+                                    alignment = if (ownMoment != null) Alignment.TopEnd else Alignment.TopCenter,
+                                    offset = popupOffset,
+                                    onDismissRequest = { selectedEvent = null },
+                                    properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
                                 ) {
-                                    Text(selectedEvent?.emoji.orEmpty(), fontSize = 17.sp, maxLines = 1)
-                                    Text(selectedEvent?.title.orEmpty(), color = Color.White, fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold, maxLines = 2,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Row(
+                                            Modifier.widthIn(max = 210.dp)
+                                                .clip(RoundedCornerShape(15.dp))
+                                                .background(Color(0xFF30291F))
+                                                .border(1.dp, LocketYellow.copy(alpha = 0.42f), RoundedCornerShape(15.dp))
+                                                .clickable { selectedEvent = null }
+                                                .padding(horizontal = 11.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(selectedEvent.emoji, fontSize = 19.sp, maxLines = 1)
+                                            Text(selectedEvent.title, color = Color.White, fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold, maxLines = 2,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        Canvas(Modifier.size(width = 14.dp, height = 7.dp)) {
+                                            val path = Path().apply {
+                                                moveTo(0f, 0f)
+                                                lineTo(size.width, 0f)
+                                                lineTo(size.width / 2f, size.height)
+                                                close()
+                                            }
+                                            drawPath(path, Color(0xFF30291F))
+                                        }
+                                    }
                                 }
                             }
                             // Keep the holiday visible even when a birthday falls on the same day.
