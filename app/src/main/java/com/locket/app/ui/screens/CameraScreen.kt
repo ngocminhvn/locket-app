@@ -421,19 +421,21 @@ fun CameraScreen(
                 val viewPort = previewView.viewPort
                     ?: ViewPort.Builder(Rational(1, 1), rotation).setScaleType(ViewPort.FILL_CENTER).build()
                 previewView.setScreenFlashWindow(activity?.window)
-                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean, smoothPreview: Boolean = true): Camera {
+                fun bind(selector: CameraSelector, extension: Boolean, hdr: Boolean, advanced: Boolean, includeVideo: Boolean, constrainFps: Boolean = true): Camera {
                     unbindOwned()
                     val preview = Preview.Builder().setTargetRotation(rotation).apply {
                         // Do not constrain the live stream to the upload resolution.
                         // Keep the ordinary photo preview SDR, avoiding HDR-to-SDR shifts.
                         if (!hdr && !extension) setDynamicRange(DynamicRange.SDR)
                         // CameraX defaults to an AE range capped at 30 fps, which
-                        // reads as lag next to 60 fps previews. Ask for up to 60
-                        // while still letting AE drop in low light. Measured on
-                        // device: 30.0 -> 60.1 fps, same exposure, ISO up slightly.
+                        // reads as lag next to 60 fps previews. Neither lens is
+                        // pinned: ask for 30-60 on both lenses and let AE pick
+                        // inside that range for the light instead of forcing
+                        // either end.
+                        // Measured on device: 30.0 -> 60.1 fps in a lit room.
                         // Extensions, HQ stills and the dedicated video session
                         // keep their existing frame-rate behaviour.
-                        if (smoothPreview && !extension && !videoSession && !requestedHighQuality) {
+                        if (constrainFps && !extension && !videoSession && !requestedHighQuality) {
                             setTargetFrameRate(Range(30, 60))
                         }
                         // Preview stabilization can narrow the live field of view relative to
@@ -467,6 +469,9 @@ fun CameraScreen(
                         } else QualitySelector.from(Quality.HD, FallbackStrategy.lowerQualityOrHigherThan(Quality.HD))
                         val recorder = Recorder.Builder().setQualitySelector(selector).build()
                         VideoCapture.Builder(recorder).apply {
+                            // Recording stays 30 fps by default even though the
+                            // preview may run at up to 60.
+                            if (constrainFps) setTargetFrameRate(Range(30, 30))
                             setMirrorMode(if (cameraPreferences.mirror) MirrorMode.MIRROR_MODE_ON_FRONT_ONLY else MirrorMode.MIRROR_MODE_OFF)
                             if (hdr && standard.hlgVideo) {
                                 setDynamicRange(DynamicRange.HLG_10_BIT)
@@ -498,7 +503,10 @@ fun CameraScreen(
                         try { bind(cameraSelector, false, false, true, true) }
                         catch (_: Exception) {
                             try { bind(cameraSelector, false, false, false, true) }
-                            catch (_: Exception) { bind(cameraSelector, false, false, false, false, smoothPreview = false) }
+                            catch (_: Exception) {
+                                try { bind(cameraSelector, false, false, false, true, constrainFps = false) }
+                                catch (_: Exception) { bind(cameraSelector, false, false, false, false, constrainFps = false) }
+                            }
                         }
                     }
                 } else if (requestedHighQuality) {
@@ -515,7 +523,10 @@ fun CameraScreen(
                     try { bind(cameraSelector, false, requestedVideoHdr, true, true) }
                     catch (_: Exception) {
                         try { bind(cameraSelector, false, false, false, true) }
-                        catch (_: Exception) { bind(cameraSelector, false, false, false, false, smoothPreview = false) }
+                        catch (_: Exception) {
+                            try { bind(cameraSelector, false, false, false, true, constrainFps = false) }
+                            catch (_: Exception) { bind(cameraSelector, false, false, false, false, constrainFps = false) }
+                        }
                     }
                 }
                 boundCamera = camera
