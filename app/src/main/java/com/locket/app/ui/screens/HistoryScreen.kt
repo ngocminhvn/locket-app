@@ -683,6 +683,40 @@ private fun MonthCardDynamic(
     val offset = firstDate.dayOfWeek.value % 7
     val rows = (offset + monthData.daysCount + 6) / 7
     val holidays = remember(firstDate) { MemoryCalendarHolidays.forMonth(firstDate) }
+    var selectedEvent by remember(firstDate) { mutableStateOf<CalendarEventInfo?>(null) }
+    if (selectedEvent != null) {
+        val event = selectedEvent!!
+        Dialog(onDismissRequest = { selectedEvent = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                color = Color(0xFF29251F),
+                border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.38f)),
+                tonalElevation = 0.dp
+            ) {
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(54.dp).background(Color.White.copy(alpha = 0.08f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Text(event.emoji, fontSize = 29.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(event.title, color = Color.White, fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (event.subtitle.isNotBlank()) {
+                        Spacer(Modifier.height(7.dp))
+                        Text(event.subtitle, color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    TextButton(onClick = { selectedEvent = null },
+                        colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
+                        Text("Đóng", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(24.dp)).background(cardColor)
@@ -713,12 +747,15 @@ private fun MonthCardDynamic(
                         val birthday = dayBirthdays.isNotEmpty()
                         val ownBirthday = dayBirthdays.any { it.own }
                         val primaryEmoji = if (birthday) "🎂" else holiday?.emoji
-                        val eventDescription = listOfNotNull(
-                            dayBirthdays.takeIf { it.isNotEmpty() }?.joinToString { person ->
-                                if (person.own) "Sinh nhật của bạn" else "Sinh nhật của ${person.name}"
-                            },
-                            holiday?.name
-                        ).joinToString(", ")
+                        val birthdayTitle = dayBirthdays.takeIf { it.isNotEmpty() }?.joinToString {
+                            if (it.own) "Sinh nhật của bạn" else "Sinh nhật của ${it.name}"
+                        }
+                        val eventTitle = listOfNotNull(birthdayTitle, holiday?.name).joinToString(" · ")
+                        val eventEmoji = if (birthday) "🎂" else holiday?.emoji
+                        val eventInfo = eventEmoji?.let { emoji ->
+                            CalendarEventInfo(emoji, eventTitle, monthData.monthTitle + " · ngày $day")
+                        }
+                        val eventDescription = eventTitle
                         Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
                             val shape = RoundedCornerShape(11.dp)
                             when {
@@ -731,15 +768,17 @@ private fun MonthCardDynamic(
                                     .background(todayColor.copy(alpha = 0.12f)).border(3.dp, todayColor, shape)
                                     .clickable(onClickLabel = "Thêm khoảnh khắc", onClick = onTodayAddClick),
                                     contentAlignment = Alignment.Center) {
-                                    if (primaryEmoji != null) CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
-                                    else Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
+                                    if (primaryEmoji != null) {
+                                        CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
+                                        Modifier
+                                    } else Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
                                 primaryEmoji != null -> Box(
                                     Modifier.fillMaxSize().clip(shape).then(
                                         if (ownBirthday) Modifier.background(todayColor.copy(alpha = 0.10f))
                                             .border(1.dp, todayColor.copy(alpha = 0.65f), shape)
                                         else Modifier
-                                    ), contentAlignment = Alignment.Center
+                                    ).clickable { eventInfo?.let { selectedEvent = it } }, contentAlignment = Alignment.Center
                                 ) {
                                     CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
                                 }
@@ -750,12 +789,14 @@ private fun MonthCardDynamic(
                             // Decoration only: never intercept the Moment or capture tap.
                             if (ownMoment != null && primaryEmoji != null) {
                                 CalendarEventEmoji(primaryEmoji, null, compact = true,
-                                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
+                                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
+                                        .clickable { eventInfo?.let { selectedEvent = it } })
                             }
                             // Keep the holiday visible even when a birthday falls on the same day.
                             if (birthday && holiday != null) {
                                 CalendarEventEmoji(holiday.emoji, null, compact = true,
-                                    modifier = Modifier.align(Alignment.BottomEnd))
+                                    modifier = Modifier.align(Alignment.BottomEnd)
+                                        .clickable { eventInfo?.let { selectedEvent = it.copy(emoji = holiday.emoji, title = holiday.name) } })
                             }
                         }
                     }
@@ -764,6 +805,8 @@ private fun MonthCardDynamic(
         }
     }
 }
+
+private data class CalendarEventInfo(val emoji: String, val title: String, val subtitle: String)
 
 private data class CalendarBirthday(
     val name: String, val avatar: String, val date: java.time.MonthDay, val own: Boolean = false, val uid: String = ""
