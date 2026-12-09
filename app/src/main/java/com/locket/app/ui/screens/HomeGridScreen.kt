@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -116,9 +115,8 @@ fun HomeGridScreen(
                 }
             }
 
-            // Item cuoi luoi: dang tai thi xoay vong, loi thi nut thu lai.
-            // Het lich su (hasMore == false) thi khong hien gi them.
-            if (historyLoading || historyError != null) {
+            // Fetch older moments silently; only expose a retry after a failure.
+            if (!historyLoading && historyError != null) {
                 // 'item' khong co trong foundation 1.7 (BOM 2024.09.02) nen
                 // dung items(count = 1) thay the.
                 items(1, key = { "history-loading-footer" }, span = { GridItemSpan(3) }) {
@@ -128,16 +126,9 @@ fun HomeGridScreen(
                             .padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (historyLoading) {
-                            CircularProgressIndicator(
-                                color = LocketYellow,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        } else {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                com.locket.app.ui.components.FailureDetails(historyError ?: "Không tải được ảnh cũ",
-                                    color = LocketTextDim, fontSize = 14.sp, onRetry = { viewModel.loadOlderMoments() })
-                            }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            com.locket.app.ui.components.FailureDetails(historyError ?: "Không tải được ảnh cũ",
+                                color = LocketTextDim, fontSize = 14.sp, onRetry = { viewModel.loadOlderMoments() })
                         }
                     }
                 }
