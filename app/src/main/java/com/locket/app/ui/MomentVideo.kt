@@ -4,7 +4,6 @@ import android.content.Context
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -201,6 +200,11 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.setPlaybackSpeed(playbackSpeed)
             player.playWhenReady = autoPlay
         }
+        val videoAlpha by androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (rendered && !failed) 1f else 0f,
+            animationSpec = androidx.compose.animation.core.tween(150),
+            label = "videoFirstFrame"
+        )
         Box(modifier) {
             AndroidView(factory = { ctx -> TextureView(ctx).apply {
                 alpha = 0f
@@ -216,9 +220,8 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
                         setScale(maxOf(1f, ratio), maxOf(1f, 1f / ratio), width / 2f, height / 2f)
                     })
                 }
-                view.alpha = if (rendered) 1f else 0f
+                view.alpha = videoAlpha
             })
-            if (!rendered && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), color = Color.White, strokeWidth = 2.dp)
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
             if (rendered && !failed) IconButton(
                 onClick = { VideoSoundPreference.toggle(context) },
