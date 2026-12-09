@@ -766,11 +766,13 @@ private fun MonthCardDynamic(
                                         .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
                                 isToday -> Box(Modifier.fillMaxSize().clip(shape)
                                     .background(todayColor.copy(alpha = 0.12f)).border(3.dp, todayColor, shape)
-                                    .clickable(onClickLabel = "Thêm khoảnh khắc", onClick = onTodayAddClick),
+                                    .clickable(
+                                        onClickLabel = if (eventInfo != null) "Xem sự kiện: $eventTitle" else "Thêm khoảnh khắc",
+                                        onClick = { if (eventInfo != null) selectedEvent = eventInfo else onTodayAddClick() }
+                                    ),
                                     contentAlignment = Alignment.Center) {
                                     if (primaryEmoji != null) {
                                         CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
-                                        Modifier
                                     } else Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
                                 primaryEmoji != null -> Box(
