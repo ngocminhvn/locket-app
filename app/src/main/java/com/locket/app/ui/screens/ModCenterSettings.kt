@@ -427,32 +427,72 @@ internal fun LocketAppInfoDialog(onClose: () -> Unit) {
                     }
                 }
                 Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.", style = profileTextStyle(16.sp, 23.sp, FontWeight.Medium))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val actions = listOf(
-                        Triple(Icons.Default.Download, "Tải xuống", { open(LOCKET_DOWNLOAD_URL) }),
-                        Triple(Icons.Default.Code, "GitHub", { open(REPO) }),
-                        Triple(Icons.Default.Share, "Chia sẻ", { share() })
-                    )
-                    actions.forEach { (icon, label, action) ->
-                        OutlinedButton(
-                            onClick = action,
-                            modifier = Modifier.weight(1f).heightIn(min = 68.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LocketYellow)
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(icon, null, modifier = Modifier.size(20.dp))
-                                Text(label, style = profileTextStyle(12.sp, 16.sp, FontWeight.SemiBold),
-                                    autoSize = compactLabelSize(12.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                val actions = listOf(
+                    Triple(Icons.Default.Download, "Tải xuống", { open(LOCKET_DOWNLOAD_URL) }),
+                    Triple(Icons.Default.Code, "GitHub", { open(REPO) }),
+                    Triple(Icons.Default.Share, "Chia sẻ", { share() })
+                )
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val compactStyle = profileTextStyle(12.sp, 16.sp, FontWeight.SemiBold)
+                        .copy(fontSize = 10.sp)
+                    val widestLabel = actions.maxOf { (_, label, _) ->
+                        with(density) {
+                            measurer.measure(label, style = compactStyle, maxLines = 1, softWrap = false).size.width.toDp()
+                        }
+                    }
+                    // Fit three equal pills without clipping Vietnamese labels.
+                    // Narrow windows or enlarged system fonts use full-width pills.
+                    val gap = 6.dp
+                    val requiredWidth = (widestLabel + 34.dp) * 3 + gap * 2
+                    if (maxWidth >= requiredWidth) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            actions.forEach { (icon, label, action) ->
+                                AppInfoAction(icon, label, action, Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            actions.forEach { (icon, label, action) ->
+                                AppInfoAction(icon, label, action, Modifier.fillMaxWidth())
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppInfoAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    action: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = action,
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.55f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = androidx.compose.ui.graphics.lerp(LocketModalBg, LocketYellow, 0.05f),
+            contentColor = LocketYellow
+        )
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            label,
+            modifier = Modifier.weight(1f, fill = false),
+            style = profileTextStyle(12.sp, 16.sp, FontWeight.SemiBold),
+            autoSize = compactLabelSize(12.sp),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+        )
     }
 }
 
