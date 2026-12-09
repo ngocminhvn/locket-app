@@ -55,6 +55,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import coil.request.ImageRequest
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -680,6 +682,7 @@ private fun MonthCardDynamic(
     // Sunday-first calendar, as in the reference (Sunday = 0, Saturday = 6).
     val offset = firstDate.dayOfWeek.value % 7
     val rows = (offset + monthData.daysCount + 6) / 7
+    val holidays = remember(firstDate) { MemoryCalendarHolidays.forMonth(firstDate) }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp)
             .clip(RoundedCornerShape(24.dp)).background(cardColor)
@@ -705,36 +708,54 @@ private fun MonthCardDynamic(
                         val ownMoment = if (valid) historyIndex.moment(monthData.year, monthData.month, day) else null
                         val isToday = isCurrentMonth && day == todayDay
                         val future = isCurrentMonth && day > todayDay
-                        val holiday = when {
-                            monthData.month == 10 && day == 31 -> "🎃"
-                            monthData.month == 12 && day == 25 -> "🎁"
-                            monthData.month == 1 && day == 1 -> "🎆"
-                            else -> null
-                        }
+                        val holiday = if (valid) holidays[day] else null
+                        val dayBirthdays = if (valid) birthdays[day].orEmpty() else emptyList()
+                        val birthday = dayBirthdays.isNotEmpty()
+                        val ownBirthday = dayBirthdays.any { it.own }
+                        val primaryEmoji = if (birthday) "🎂" else holiday?.emoji
+                        val eventDescription = listOfNotNull(
+                            dayBirthdays.takeIf { it.isNotEmpty() }?.joinToString { person ->
+                                if (person.own) "Sinh nhật của bạn" else "Sinh nhật của ${person.name}"
+                            },
+                            holiday?.name
+                        ).joinToString(", ")
                         Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                            val shape = RoundedCornerShape(11.dp)
                             when {
                                 !valid -> Unit
-                                ownMoment != null -> MediaAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl), null,
-                                    Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)).background(dayColor)
+                                ownMoment != null -> MediaAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl),
+                                    eventDescription.takeIf { it.isNotBlank() },
+                                    Modifier.fillMaxSize().clip(shape).background(dayColor)
                                         .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
-                                isToday -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFFFFDE83).copy(alpha = 0.12f)).border(3.dp, todayColor, RoundedCornerShape(10.dp))
-                                    .clickable(onClick = onTodayAddClick), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
+                                isToday -> Box(Modifier.fillMaxSize().clip(shape)
+                                    .background(todayColor.copy(alpha = 0.12f)).border(3.dp, todayColor, shape)
+                                    .clickable(onClickLabel = "Thêm khoảnh khắc", onClick = onTodayAddClick),
+                                    contentAlignment = Alignment.Center) {
+                                    if (primaryEmoji != null) CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
+                                    else Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
-                                future -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
-                                holiday != null -> Text(holiday, fontSize = 20.sp)
+                                primaryEmoji != null -> Box(
+                                    Modifier.fillMaxSize().clip(shape).then(
+                                        if (ownBirthday) Modifier.background(todayColor.copy(alpha = 0.10f))
+                                            .border(1.dp, todayColor.copy(alpha = 0.65f), shape)
+                                        else Modifier
+                                    ), contentAlignment = Alignment.Center
+                                ) {
+                                    CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
+                                }
+                                future -> Box(Modifier.fillMaxSize().clip(shape).background(dayColor))
                                 isLoading -> Unit
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
-                            val dayBirthdays = if (valid) birthdays[day].orEmpty() else emptyList()
-                            if (dayBirthdays.isNotEmpty()) {
-                                val hasOtherContent = ownMoment != null || isToday || holiday != null
-                                if (!hasOtherContent) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
-                                CalendarBirthdayBadge(
-                                    dayBirthdays, compact = hasOtherContent,
-                                    modifier = Modifier.align(if (hasOtherContent) Alignment.BottomEnd else Alignment.Center)
-                                )
+                            // Decoration only: never intercept the Moment or capture tap.
+                            if (ownMoment != null && primaryEmoji != null) {
+                                CalendarEventEmoji(primaryEmoji, null, compact = true,
+                                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp))
+                            }
+                            // Keep the holiday visible even when a birthday falls on the same day.
+                            if (birthday && holiday != null) {
+                                CalendarEventEmoji(holiday.emoji, null, compact = true,
+                                    modifier = Modifier.align(Alignment.BottomEnd))
                             }
                         }
                     }
@@ -748,49 +769,181 @@ private data class CalendarBirthday(
     val name: String, val avatar: String, val date: java.time.MonthDay, val own: Boolean = false, val uid: String = ""
 )
 
-private val birthdayBadgeShape = androidx.compose.foundation.shape.GenericShape { size, _ ->
-    for (i in 0..96) {
-        val angle = i * 2.0 * Math.PI / 96.0
-        val radius = (0.44 + 0.045 * kotlin.math.cos(angle * 8)) * minOf(size.width, size.height)
-        val x = size.width / 2 + (radius * kotlin.math.cos(angle)).toFloat()
-        val y = size.height / 2 + (radius * kotlin.math.sin(angle)).toFloat()
-        if (i == 0) moveTo(x, y) else lineTo(x, y)
+@Composable
+private fun CalendarEventEmoji(
+    emoji: String,
+    description: String?,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accessibility = if (description.isNullOrBlank()) {
+        Modifier.clearAndSetSemantics { }
+    } else {
+        Modifier.clearAndSetSemantics { contentDescription = description }
     }
-    close()
+    Box(
+        modifier.then(accessibility).then(
+            if (compact) Modifier.size(21.dp).background(Color(0xFF242424), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+            else Modifier
+        ), contentAlignment = Alignment.Center
+    ) {
+        Text(emoji, fontSize = if (compact) 14.sp else 21.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Default,
+            maxLines = 1, softWrap = false)
+    }
 }
 
-@Composable
-private fun CalendarBirthdayBadge(people: List<CalendarBirthday>, compact: Boolean, modifier: Modifier = Modifier) {
-    var expanded by remember(people) { mutableStateOf(false) }
-    val first = people.first()
-    Box(modifier) {
-        Box(Modifier.size(if (compact) 22.dp else 34.dp)
-            .clip(birthdayBadgeShape).background(Color.White.copy(alpha = 0.20f))
-            .border(1.5.dp, Color(0xFFFFDE83), birthdayBadgeShape)
-            .clickable(onClickLabel = "Xem sinh nhật") { expanded = true }, contentAlignment = Alignment.Center) {
-            if (first.own) Text("🎂", fontSize = if (compact) 12.sp else 20.sp)
-            else com.locket.app.ui.components.AvatarAsyncImage(
-                first.avatar, "Sinh nhật của ${first.name}",
-                Modifier.fillMaxSize().padding(2.dp).clip(birthdayBadgeShape), name = first.name, uid = first.uid
-            )
-        }
-        if (people.size > 1) Text("+${people.size - 1}", color = Color(0xFF251E16), fontSize = 9.sp,
-            fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomEnd)
-                .background(Color(0xFFFFDE83), RoundedCornerShape(6.dp)).padding(horizontal = 2.dp))
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            people.forEach { person ->
-                DropdownMenuItem(
-                    text = { Text(if (person.own) "Sinh nhật của bạn!" else "Sinh nhật của ${person.name}!") },
-                    leadingIcon = {
-                        if (!person.own) com.locket.app.ui.components.AvatarAsyncImage(
-                            person.avatar, null, Modifier.size(28.dp).clip(CircleShape),
-                            name = person.name, uid = person.uid
-                        ) else Text("🎂")
-                    },
-                    onClick = { expanded = false }
-                )
+/** Local calendar decorations, independent of network, Moment cache and device locale. */
+private object MemoryCalendarHolidays {
+    data class Holiday(val emoji: String, val name: String)
+
+    private val fixed = mapOf(
+        java.time.MonthDay.of(1, 1) to Holiday("🎆", "Tết Dương lịch"),
+        java.time.MonthDay.of(2, 14) to Holiday("💝", "Valentine"),
+        java.time.MonthDay.of(3, 8) to Holiday("💐", "Quốc tế Phụ nữ"),
+        java.time.MonthDay.of(4, 1) to Holiday("🤡", "Cá tháng Tư"),
+        java.time.MonthDay.of(4, 22) to Holiday("🌍", "Ngày Trái Đất"),
+        java.time.MonthDay.of(4, 30) to Holiday("🇻🇳", "Ngày Giải phóng miền Nam"),
+        java.time.MonthDay.of(5, 1) to Holiday("🛠️", "Quốc tế Lao động"),
+        java.time.MonthDay.of(5, 19) to Holiday("🌻", "Sinh nhật Chủ tịch Hồ Chí Minh"),
+        java.time.MonthDay.of(6, 1) to Holiday("🎈", "Quốc tế Thiếu nhi"),
+        java.time.MonthDay.of(6, 28) to Holiday("🏡", "Ngày Gia đình Việt Nam"),
+        java.time.MonthDay.of(7, 27) to Holiday("🕯️", "Ngày Thương binh Liệt sĩ"),
+        java.time.MonthDay.of(9, 2) to Holiday("🇻🇳", "Quốc khánh Việt Nam"),
+        java.time.MonthDay.of(10, 20) to Holiday("💐", "Ngày Phụ nữ Việt Nam"),
+        java.time.MonthDay.of(10, 31) to Holiday("🎃", "Halloween"),
+        java.time.MonthDay.of(11, 20) to Holiday("📚", "Ngày Nhà giáo Việt Nam"),
+        java.time.MonthDay.of(12, 22) to Holiday("🎖️", "Ngày thành lập Quân đội nhân dân Việt Nam"),
+        java.time.MonthDay.of(12, 24) to Holiday("🎄", "Đêm Giáng sinh"),
+        java.time.MonthDay.of(12, 25) to Holiday("🎁", "Giáng sinh"),
+        java.time.MonthDay.of(12, 31) to Holiday("🎇", "Giao thừa Dương lịch")
+    )
+
+    fun forMonth(first: java.time.LocalDate): Map<Int, Holiday> = buildMap {
+        val easter = easter(first.year)
+        for (day in 1..first.lengthOfMonth()) {
+            val date = first.withDayOfMonth(day)
+            val holiday = lunarHoliday(date) ?: fixed[java.time.MonthDay.from(date)] ?: when {
+                date == easter -> Holiday("🐣", "Lễ Phục sinh")
+                date.monthValue == 5 && date.dayOfWeek == java.time.DayOfWeek.SUNDAY && day in 8..14 ->
+                    Holiday("💗", "Ngày của Mẹ")
+                date.monthValue == 6 && date.dayOfWeek == java.time.DayOfWeek.SUNDAY && day in 15..21 ->
+                    Holiday("💙", "Ngày của Cha")
+                date.monthValue == 11 && date.dayOfWeek == java.time.DayOfWeek.THURSDAY && day in 22..28 ->
+                    Holiday("🦃", "Lễ Tạ ơn (Hoa Kỳ)")
+                else -> null
             }
+            if (holiday != null) put(day, holiday)
         }
+    }
+
+    private fun easter(year: Int): java.time.LocalDate {
+        val a = year % 19
+        val b = year / 100
+        val c = year % 100
+        val d = b / 4
+        val e = b % 4
+        val f = (b + 8) / 25
+        val g = (b - f + 1) / 3
+        val h = (19 * a + b - d - g + 15) % 30
+        val i = c / 4
+        val k = c % 4
+        val l = (32 + 2 * e + 2 * i - h - k) % 7
+        val m = (a + 11 * h + 22 * l) / 451
+        val n = h + l - 7 * m + 114
+        return java.time.LocalDate.of(year, n / 31, n % 31 + 1)
+    }
+
+    private fun lunarHoliday(date: java.time.LocalDate): Holiday? {
+        val lunar = vietnameseLunar(date)
+        if (lunar.leap) return null
+        return when {
+            lunar.month == 1 && lunar.day in 1..3 -> Holiday("🧧", "Tết Nguyên đán")
+            lunar.month == 1 && lunar.day == 15 -> Holiday("🏮", "Tết Nguyên tiêu")
+            lunar.month == 3 && lunar.day == 10 -> Holiday("🇻🇳", "Giỗ Tổ Hùng Vương")
+            lunar.month == 4 && lunar.day == 15 -> Holiday("🪷", "Lễ Phật đản")
+            lunar.month == 5 && lunar.day == 5 -> Holiday("🍉", "Tết Đoan ngọ")
+            lunar.month == 7 && lunar.day == 15 -> Holiday("🪷", "Lễ Vu lan")
+            lunar.month == 8 && lunar.day == 15 -> Holiday("🏮", "Tết Trung thu")
+            lunar.month == 12 && lunar.day == 23 -> Holiday("🐟", "Ông Công Ông Táo")
+            lunar.month == 12 && lunar.day >= 29 && vietnameseLunar(date.plusDays(1)).let {
+                !it.leap && it.month == 1 && it.day == 1
+            } -> Holiday("🎆", "Giao thừa Âm lịch")
+            else -> null
+        }
+    }
+
+    private data class Lunar(val day: Int, val month: Int, val leap: Boolean)
+    private const val SYNODIC_MONTH = 29.530588853
+    private const val EPOCH = 2415021.076998695
+    private const val VN_ZONE = 7.0 / 24.0
+    private fun intFloor(n: Double) = kotlin.math.floor(n).toInt()
+    private fun sinDeg(n: Double) = kotlin.math.sin(Math.toRadians(n))
+    private fun julianDay(date: java.time.LocalDate) = date.toEpochDay().toInt() + 2440588
+
+    // Astronomical Vietnamese lunar calendar rules (Hồ Ngọc Đức; UTC+7).
+    // https://www.informatik.uni-leipzig.de/~duc/amlich/calrules.html
+    private fun newMoon(k: Int): Int {
+        val t = k / 1236.85
+        val t2 = t * t
+        val t3 = t2 * t
+        val mean = 2415020.75933 + SYNODIC_MONTH * k + 0.0001178 * t2 - 0.000000155 * t3 +
+            0.00033 * sinDeg(166.56 + 132.87 * t - 0.009173 * t2)
+        val sun = 359.2242 + 29.10535608 * k - 0.0000333 * t2 - 0.00000347 * t3
+        val moon = 306.0253 + 385.81691806 * k + 0.0107306 * t2 + 0.00001236 * t3
+        val latitude = 21.2964 + 390.67050646 * k - 0.0016528 * t2 - 0.00000239 * t3
+        val correction = (0.1734 - 0.000393 * t) * sinDeg(sun) + 0.0021 * sinDeg(2 * sun) -
+            0.4068 * sinDeg(moon) + 0.0161 * sinDeg(2 * moon) - 0.0004 * sinDeg(3 * moon) +
+            0.0104 * sinDeg(2 * latitude) - 0.0051 * sinDeg(sun + moon) -
+            0.0074 * sinDeg(sun - moon) + 0.0004 * sinDeg(2 * latitude + sun) -
+            0.0004 * sinDeg(2 * latitude - sun) - 0.0006 * sinDeg(2 * latitude + moon) +
+            0.0010 * sinDeg(2 * latitude - moon) + 0.0005 * sinDeg(2 * moon + sun)
+        val deltaT = if (t < -11) 0.001 + 0.000839 * t + 0.0002261 * t2 -
+            0.00000845 * t3 - 0.000000081 * t * t3
+        else -0.000278 + 0.000265 * t + 0.000262 * t2
+        return intFloor(mean + correction - deltaT + 0.5 + VN_ZONE)
+    }
+
+    private fun solarSector(day: Int): Int {
+        val t = (day - 2451545.5 - VN_ZONE) / 36525.0
+        val t2 = t * t
+        val m = 357.52910 + 35999.05030 * t - 0.0001559 * t2 - 0.00000048 * t * t2
+        val mean = 280.46645 + 36000.76983 * t + 0.0003032 * t2
+        val longitude = mean + (1.914600 - 0.004817 * t - 0.000014 * t2) * sinDeg(m) +
+            (0.019993 - 0.000101 * t) * sinDeg(2 * m) + 0.000290 * sinDeg(3 * m)
+        return intFloor(((longitude % 360 + 360) % 360) / 30.0)
+    }
+
+    private fun monthEleven(year: Int): Int {
+        val k = intFloor((julianDay(java.time.LocalDate.of(year, 12, 31)) - 2415021) / SYNODIC_MONTH)
+        val start = newMoon(k)
+        return if (solarSector(start) >= 9) newMoon(k - 1) else start
+    }
+
+    private fun leapOffset(anchor: Int): Int {
+        val k = intFloor((anchor - EPOCH) / SYNODIC_MONTH + 0.5)
+        var previous = solarSector(newMoon(k + 1))
+        for (i in 2..14) {
+            val sector = solarSector(newMoon(k + i))
+            if (sector == previous) return i - 1
+            previous = sector
+        }
+        return 13
+    }
+
+    private fun vietnameseLunar(date: java.time.LocalDate): Lunar {
+        val day = julianDay(date)
+        val k = intFloor((day - EPOCH) / SYNODIC_MONTH)
+        val next = newMoon(k + 1)
+        val start = if (next <= day) next else newMoon(k)
+        val anchor = monthEleven(date.year)
+        val a = if (anchor >= start) monthEleven(date.year - 1) else anchor
+        val b = if (anchor >= start) anchor else monthEleven(date.year + 1)
+        val diff = (start - a) / 29
+        val leapAt = if (b - a > 365) leapOffset(a) else Int.MAX_VALUE
+        val month = diff + if (diff >= leapAt) 10 else 11
+        return Lunar(day - start + 1, (month - 1) % 12 + 1, diff == leapAt)
     }
 }
 
