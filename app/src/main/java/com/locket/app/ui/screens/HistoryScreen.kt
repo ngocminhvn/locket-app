@@ -684,37 +684,10 @@ private fun MonthCardDynamic(
     val rows = (offset + monthData.daysCount + 6) / 7
     val holidays = remember(firstDate) { MemoryCalendarHolidays.forMonth(firstDate) }
     var selectedEvent by remember(firstDate) { mutableStateOf<CalendarEventInfo?>(null) }
-    if (selectedEvent != null) {
-        val event = selectedEvent!!
-        Dialog(onDismissRequest = { selectedEvent = null }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                color = Color(0xFF29251F),
-                border = androidx.compose.foundation.BorderStroke(1.dp, LocketYellow.copy(alpha = 0.38f)),
-                tonalElevation = 0.dp
-            ) {
-                Column(Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(54.dp).background(Color.White.copy(alpha = 0.08f), CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Text(event.emoji, fontSize = 29.sp)
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(event.title, color = Color.White, fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    if (event.subtitle.isNotBlank()) {
-                        Spacer(Modifier.height(7.dp))
-                        Text(event.subtitle, color = Color.White.copy(alpha = 0.68f),
-                            fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    TextButton(onClick = { selectedEvent = null },
-                        colors = ButtonDefaults.textButtonColors(contentColor = LocketYellow)) {
-                        Text("Đóng", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
+    LaunchedEffect(selectedEvent) {
+        if (selectedEvent != null) {
+            delay(2600)
+            selectedEvent = null
         }
     }
     Column(
@@ -730,6 +703,38 @@ private fun MonthCardDynamic(
                     modifier = Modifier.size(36.dp), shape = CircleShape,
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
                     Icon(Icons.Default.PlayArrow, "Phát Rewind ${monthData.monthTitle}", modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selectedEvent != null,
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 2 },
+            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 2 }
+        ) {
+            val event = selectedEvent
+            if (event != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF30291F))
+                        .border(1.dp, LocketYellow.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
+                        .padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    Box(Modifier.size(38.dp).clip(CircleShape)
+                        .background(LocketYellow.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                        Text(event.emoji, fontSize = 21.sp)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(event.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(event.subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
+                    }
+                    IconButton(onClick = { selectedEvent = null }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Close, "Đóng thông tin sự kiện", tint = Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(17.dp))
+                    }
                 }
             }
         }
