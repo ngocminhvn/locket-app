@@ -211,10 +211,7 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                         Box(Modifier.fillMaxSize().padding(top = headerHeight).background(LocketSheetBg)) {
                             val found = results
                             when {
-                                found == null -> CircularProgressIndicator(
-                                    modifier = Modifier.align(Alignment.Center).size(24.dp),
-                                    color = Color.LightGray, strokeWidth = 2.dp
-                                )
+                                found == null -> Unit
                                 found.isEmpty() -> Text("Không tìm thấy emoji",
                                     modifier = Modifier.align(Alignment.Center), color = Color.LightGray, fontSize = 13.sp)
                                 else -> LazyVerticalGrid(
