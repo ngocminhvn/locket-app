@@ -592,6 +592,8 @@ class MainActivity : ComponentActivity() {
                                 homeFilterOpen = false
                                 currentScreen = "grid"
                             }
+                            val badges by momentBadges.counts.collectAsState()
+                            val newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0
                             LocketScaffold(
                                 topBar = {
                             if (isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen) {
@@ -643,7 +645,6 @@ class MainActivity : ComponentActivity() {
                             if (isGrid || !homeSettled || homeNavVisible) {
                                 val conversations by viewModel.conversations.collectAsState()
                                 val unreadGroups by viewModel.unreadGroupIds.collectAsState()
-                                val badges by momentBadges.counts.collectAsState()
                                 val unreadConversations = remember(conversations, unreadGroups) {
                                     conversations.count { it.unreadCount > 0 } + unreadGroups.size
                                 }
@@ -669,7 +670,7 @@ class MainActivity : ComponentActivity() {
                                         ambientBase = mainAmbient.bottom,
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
-                                        newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0,
+                                        newMoments = newMoments,
                                         showNewChatAction = headerPage == 2,
                                         onNewChatClick = { newChatOpen = true },
                                         sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },
@@ -784,7 +785,8 @@ class MainActivity : ComponentActivity() {
                                                         onSettledMoment = {
                                                             lastViewedMomentId = it
                                                             if (it == widgetTargetId) widgetTargetId = null
-                                                        }
+                                                        },
+                                                        newMoments = newMoments
                                                     )
                                                 }
                                             }

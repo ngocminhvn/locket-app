@@ -78,7 +78,8 @@ internal fun HomePagerScreen(
     onSettledMoment: (String) -> Unit = {},
     initialMomentId: String? = null,
     pauseCamera: Boolean = false,
-    onAmbientChange: ((AmbientPalette) -> Unit)? = null
+    onAmbientChange: ((AmbientPalette) -> Unit)? = null,
+    newMoments: Int = 0
 ) {
     val allMoments by viewModel.moments.collectAsState()
     val selectedFriend by viewModel.selectedFriend.collectAsState()
@@ -362,7 +363,8 @@ internal fun HomePagerScreen(
                 onReviewVisibleChange = { cameraReviewVisible = it },
                 pauseCamera = pauseCamera || rollcallOpen || !cameraOnScreen,
                 chromeProgress = { cameraControlProgress },
-                chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f }
+                chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f },
+                newMoments = newMoments
             )
         } else if (page > moments.size) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

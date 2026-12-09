@@ -119,7 +119,8 @@ fun CameraScreen(
     onReviewVisibleChange: (Boolean) -> Unit = {},
     chromeProgress: () -> Float = { 1f },
     chromeOffsetPx: () -> Float = { 0f },
-    pauseCamera: Boolean = false
+    pauseCamera: Boolean = false,
+    newMoments: Int = 0
 ) {
     val currentChromeProgress by rememberUpdatedState(chromeProgress)
     val chromeReady by remember { derivedStateOf { currentChromeProgress() >= 0.999f } }
@@ -1892,10 +1893,10 @@ fun CameraScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    if (showCameraStreak) {
+                    if (newMoments > 0) {
                         Box(Modifier.size(30.dp).background(Color(0xFFFFD77C), RoundedCornerShape(9.dp))
-                            .semantics { contentDescription = "$cameraStreak ngày chuỗi" }, contentAlignment = Alignment.Center) {
-                            Text(cameraStreak.toString(), color = Color(0xFF21190A), fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            .semantics { contentDescription = "$newMoments khoảnh khắc chưa xem" }, contentAlignment = Alignment.Center) {
+                            Text(if (newMoments > 99) "99+" else newMoments.toString(), color = Color(0xFF21190A), fontSize = 16.sp, fontWeight = FontWeight.Bold,
                                 autoSize = compactLabelSize(16.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         }
                         Spacer(Modifier.width(4.dp))
