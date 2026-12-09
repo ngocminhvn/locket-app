@@ -3415,7 +3415,10 @@ class LocketViewModel(
                             val visible = page.rows.filterNot { it.id in deletedMomentIds }
                             replaceMomentSnapshot(visible)
                             publishHistoryAvailability()
-                            sessionManager.saveWidgetMoment(startupAccount, visible.firstOrNull())
+                            // An empty Room at startup (purged for an account
+                            // switch) must not erase the preserved widget
+                            // snapshot; only a real row replaces it.
+                            visible.firstOrNull()?.let { sessionManager.saveWidgetMoment(startupAccount, it) }
                         }
                         if (activeAccount(startupAccount)) {
                             _friends.value = friendsTask.await()

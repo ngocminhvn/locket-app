@@ -316,7 +316,12 @@ class MainActivity : ComponentActivity() {
                             if (targetUid != null) {
                                 val restored = withContext(Dispatchers.IO) { session.activateSavedAccount(targetUid) }
                                 check(restored) { "Unable to activate saved session" }
+                                // Room was purged for the switch, so a local
+                                // render alone can only show the preserved
+                                // snapshot or the empty state. Fetch the new
+                                // account's latest moment over the network.
                                 com.locket.app.widget.LocketWidgetUpdater.updateAll(app)
+                                com.locket.app.widget.WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
                             }
                             switched = true
                         } finally {
@@ -594,8 +599,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 CompositionLocalProvider(
+                    // Profile is an overlay on the main tabs, but its avatar
+                    // keeps the fixed grey fallback, never the moment ambient.
                     LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
-                        isLoggedIn && (mainTab >= 0 || currentScreen == "chat_detail")
+                        isLoggedIn && !showProfileScreen && (mainTab >= 0 || currentScreen == "chat_detail")
                     }
                 ) {
                 Box(

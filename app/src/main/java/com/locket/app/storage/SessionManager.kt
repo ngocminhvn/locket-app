@@ -321,7 +321,10 @@ class SessionManager(context: Context) {
         return emptyList()
     }
 
-    fun hasWidgetMoment(owner: String): Boolean = readAux(owner, "widget_moment") != null
+    fun hasWidgetMoment(owner: String): Boolean =
+        readAux(owner, "widget_moment")?.let {
+            runCatching { gson.fromJson(it, Moment::class.java) }.getOrNull() != null
+        } == true
 
     fun getWidgetMoment(owner: String): Moment? {
         if (owner.isBlank() || !isLoggedIn || currentUser.uid != owner) return null
@@ -331,7 +334,8 @@ class SessionManager(context: Context) {
 
     fun saveWidgetMoment(owner: String, moment: Moment?) {
         if (!isLoggedIn || currentUser.uid != owner) return
-        writeAux(owner, "widget_moment", gson.toJson(moment))
+        // Store a real removal, not the JSON string "null".
+        writeAux(owner, "widget_moment", moment?.let { gson.toJson(it) })
     }
 
     fun getFriends(): List<Friend> {
