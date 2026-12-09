@@ -37,14 +37,11 @@ internal fun AccountSwitcherDialog(
                 } else {
                     accounts.orEmpty().forEach { user ->
                         AccountRow(user, false) { onSelect(user.uid) }
-                        HorizontalDivider()
                     }
                 }
                 TextButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
                     Text("+ Thêm tài khoản")
                 }
-                Text("Phiên đăng nhập được lưu trên thiết bị. Khi chuyển, dữ liệu sẽ được tải lại theo tài khoản đã chọn.",
-                    style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng") } }
