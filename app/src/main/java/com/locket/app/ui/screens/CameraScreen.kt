@@ -130,6 +130,14 @@ fun CameraScreen(
     val scope = rememberCoroutineScope()
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val cameraPreferences by rememberCameraPreferences()
+    // Effective backend is distinct from the saved preference: Auto may fall
+    // back once per opening without overwriting the user's selection.
+    var effectiveBackend by remember {
+        mutableStateOf(cameraPreferences.engine.initialBackend())
+    }
+    var camera2Engine by remember { mutableStateOf<Camera2Engine?>(null) }
+    var screenFlashActive by remember { mutableStateOf(false) }
+    var autoFallbackTried by remember { mutableStateOf(false) }
     val activity = remember(context) {
         generateSequence(context) { (it as? ContextWrapper)?.baseContext }
             .filterIsInstance<Activity>().firstOrNull()
@@ -228,6 +236,8 @@ fun CameraScreen(
     var audioPermissionAsked by remember { mutableStateOf(false) }
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
+    var camera2Recording by remember { mutableStateOf(false) }
+    val isRecording = recording != null || camera2Recording
     var recordingStartedAt by remember { mutableLongStateOf(0L) }
     var recordingElapsedMs by remember { mutableLongStateOf(0L) }
     var processingVideo by remember { mutableStateOf(false) }
@@ -281,7 +291,7 @@ fun CameraScreen(
     var creativeMenu by remember { mutableStateOf(false) }
     var boothPreviewOpen by remember(activeBoothTemplate) { mutableStateOf(false) }
     var cameraLook by remember { mutableStateOf(CameraLook()) }
-    val previewLook = if (holdingShutter || recording != null || videoSession || capturedBitmap != null)
+    val previewLook = if (holdingShutter || isRecording || videoSession || capturedBitmap != null)
         CameraLook() else cameraLook
     LaunchedEffect(previewView,previewLook) { setLiveCameraLook(previewView,previewLook) }
     var creativeBusy by remember { mutableStateOf(false) }
@@ -306,7 +316,18 @@ fun CameraScreen(
         }
     }
     androidx.activity.compose.BackHandler(enabled = creativeBusy) { creativeJob?.cancel() }
-    val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null && galleryCrop == null
+    val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto && capturedBitmap == null && galleryCrop == null
+    val engineReady = boundCamera != null || camera2Engine?.isReady == true
+    // Engine preference applies at the next safe opening: never interrupt an
+    // active capture, recording, creative run or review transition.
+    LaunchedEffect(cameraPreferences.engine, frontCamera) {
+        autoFallbackTried = false
+        val wanted = cameraPreferences.engine.initialBackend()
+        if (wanted != effectiveBackend && !capturingPhoto && !isRecording &&
+            !holdingShutter && !creativeBusy && capturedBitmap == null) {
+            effectiveBackend = wanted
+        }
+    }
     SideEffect {
         onSwipeEnabledChange(canSwipe)
         onReviewVisibleChange(capturedBitmap != null)
@@ -336,14 +357,18 @@ fun CameraScreen(
     }
 
     // Video keeps its own standard session when a photo extension is selected.
-    val requestedExtension = if (videoSession) ExtensionMode.NONE else cameraPreferences.extension
+    val requestedExtension = if (videoSession || effectiveBackend == CameraBackend.CAMERA2) {
+        ExtensionMode.NONE
+    } else cameraPreferences.extension
     val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE && cameraPreferences.highQualityPhoto
-    val requestedVideoHdr = videoSession && cameraPreferences.videoHdr && frontCamera !in hdrFailedLenses
+    val requestedVideoHdr = effectiveBackend == CameraBackend.CAMERAX &&
+        videoSession && cameraPreferences.videoHdr && frontCamera !in hdrFailedLenses
     val capabilities = remember(context.applicationContext) { mutableMapOf<CameraSelector, CameraCapabilities>() }
     val extensionSelectors = remember(context.applicationContext) { mutableMapOf<Pair<CameraSelector, Int>, CameraSelector>() }
     DisposableEffect(hasCameraPermission, cameraSelector, lifecycleOwner, previewView, requestedExtension,
         videoSession, requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
-        cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused) {
+        cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused,
+        effectiveBackend) {
         var active = true
         var provider: ProcessCameraProvider? = null
         var ownedUseCases = emptyArray<UseCase>()
@@ -388,7 +413,8 @@ fun CameraScreen(
         boundVideoSession = false
         videoStreamReady = false
         boundVideoHdr = false
-        val job = if (hasCameraPermission && !cameraPaused) scope.launch {
+        val job = if (hasCameraPermission && !cameraPaused &&
+            effectiveBackend == CameraBackend.CAMERAX) scope.launch {
             try {
                 val cameraProvider = ProcessCameraProvider.awaitInstance(context.applicationContext)
                 android.util.Log.d("LocketCamera", "provider ready after ${SystemClock.elapsedRealtime() - openingStarted}ms")
@@ -399,7 +425,19 @@ fun CameraScreen(
                         capabilities[cameraSelector] = it
                     }
                 } catch (_: IllegalArgumentException) {
-                    cameraError = "Thiết bị không có camera này"
+                    val fallback = if (!autoFallbackTried) {
+                        cameraPreferences.engine.fallbackBackend(
+                            CameraBackend.CAMERAX, CameraOpenFailure.BACKEND_UNSUPPORTED,
+                            releaseConfirmed = true,
+                            captureInFlight = capturingPhoto || isRecording || holdingShutter
+                        )
+                    } else null
+                    if (fallback == CameraBackend.CAMERA2 && active) {
+                        autoFallbackTried = true
+                        effectiveBackend = CameraBackend.CAMERA2
+                    } else {
+                        cameraError = "Thiết bị không có camera này"
+                    }
                     returnFrame = null
                     return@launch
                 }
@@ -575,7 +613,25 @@ fun CameraScreen(
                     boundCamera = null
                     imageCapture = null
                     videoCapture = null
-                    cameraError = "Không thể mở camera: ${e.localizedMessage ?: "lỗi không xác định"}"
+                    // Auto: one CameraX -> Camera2 fallback for a genuine
+                    // session-configuration failure, after unbinding above.
+                    // Permission/in-use/disconnect errors never reach here as
+                    // bind exceptions with an eligible classification.
+                    val fallback = if (!autoFallbackTried) {
+                        cameraPreferences.engine.fallbackBackend(
+                            failedBackend = CameraBackend.CAMERAX,
+                            failure = CameraOpenFailure.SESSION_CONFIGURATION,
+                            releaseConfirmed = true,
+                            captureInFlight = capturingPhoto || isRecording || holdingShutter
+                        )
+                    } else null
+                    if (fallback == CameraBackend.CAMERA2) {
+                        autoFallbackTried = true
+                        android.util.Log.w("LocketCamera", "CameraX open failed; Auto fallback to Camera2", e)
+                        effectiveBackend = CameraBackend.CAMERA2
+                    } else {
+                        cameraError = "Không thể mở camera: ${e.localizedMessage ?: "lỗi không xác định"}"
+                    }
                 }
             }
         } else null
@@ -588,8 +644,78 @@ fun CameraScreen(
         }
     }
 
+    // Auto preview-timeout fallback: CameraX bound but never streamed.
+    LaunchedEffect(effectiveBackend, boundCamera, videoStreamReady, cameraPaused) {
+        if (effectiveBackend != CameraBackend.CAMERAX || boundCamera == null ||
+            videoStreamReady || cameraPaused || autoFallbackTried) return@LaunchedEffect
+        delay(5_000)
+        if (effectiveBackend == CameraBackend.CAMERAX && boundCamera != null &&
+            !videoStreamReady && !cameraPaused && !capturingPhoto &&
+            !isRecording && !holdingShutter) {
+            val fallback = cameraPreferences.engine.fallbackBackend(
+                CameraBackend.CAMERAX, CameraOpenFailure.PREVIEW_TIMEOUT,
+                releaseConfirmed = true, captureInFlight = false
+            )
+            if (fallback == CameraBackend.CAMERA2) {
+                autoFallbackTried = true
+                android.util.Log.w("LocketCamera", "CameraX preview timeout; Auto fallback to Camera2")
+                effectiveBackend = CameraBackend.CAMERA2
+            }
+        }
+    }
+
+    // Native Camera2 session. Exactly one backend owns hardware: this effect
+    // only runs while effectiveBackend is CAMERA2, and the CameraX effect
+    // above is disposed (unbound) before this one opens the device.
+    DisposableEffect(effectiveBackend, frontCamera, cameraPaused, hasCameraPermission,
+        cameraPreferences.mirror, cameraPreferences.stabilization, requestedHighQuality) {
+        if (effectiveBackend != CameraBackend.CAMERA2 || !hasCameraPermission || cameraPaused) {
+            onDispose { }
+        } else {
+            var active = true
+            val engine = Camera2Engine(
+                context = context,
+                frontCamera = frontCamera,
+                mirrorPreview = cameraPreferences.mirror,
+                stabilization = cameraPreferences.stabilization,
+                highQualityStill = requestedHighQuality,
+                onReady = { caps ->
+                    if (active) {
+                        hasFlash = caps.hasFlash
+                        exposureRange = caps.exposureRange
+                        exposureIndex = 0
+                        focusRegionSupported = caps.focusSupported
+                        zoomLimits = camera2ZoomState(1f, caps.minZoom, caps.maxZoom)
+                        cameraZoomRatio = resumeZoom?.coerceIn(caps.minZoom, caps.maxZoom) ?: 1f
+                        if (cameraZoomRatio != 1f) camera2Engine?.setZoom(cameraZoomRatio)
+                        resumeZoom = null
+                        videoStreamReady = true
+                        boundVideoSession = videoSession
+                        cameraError = null
+                        returnFrame = null
+                    }
+                },
+                onFailure = { _, message ->
+                    if (active) {
+                        videoStreamReady = false
+                        cameraError = message
+                    }
+                }
+            )
+            camera2Engine = engine
+            engine.open()
+            onDispose {
+                active = false
+                if (camera2Engine === engine) camera2Engine = null
+                videoStreamReady = false
+                engine.close()
+            }
+        }
+    }
+
     // CameraX can reuse a Camera across binds. Key pending work to this bind's use case.
-    val controlSession = imageCapture
+    // Camera2 sessions key pending work to the engine instance instead.
+    val controlSession: Any? = imageCapture ?: camera2Engine
     val controlUpdates = remember(controlSession) { CameraControlUpdates() }
     // Observe hardware zoom changes; do not overwrite a newer gesture target.
     DisposableEffect(controlSession, lifecycleOwner) {
@@ -616,8 +742,17 @@ fun CameraScreen(
         }
     }
 
-    fun requestZoom(camera: Camera, ratio: Float) {
-        if (camera !== boundCamera || imageCapture !== controlSession) return
+    fun requestZoom(camera: Camera?, ratio: Float) {
+        if (effectiveBackend == CameraBackend.CAMERA2) {
+            val engine = camera2Engine ?: return
+            val limits = zoomLimits ?: return
+            val next = ratio.coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
+            if (!next.isFinite() || next == cameraZoomRatio) return
+            cameraZoomRatio = next
+            engine.setZoom(next)
+            return
+        }
+        if (camera == null || camera !== boundCamera || imageCapture !== controlSession) return
         val limits = camera.cameraInfo.zoomState.value ?: return
         val next = ratio.coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
         if (!next.isFinite() || next == cameraZoomRatio) return
@@ -626,11 +761,17 @@ fun CameraScreen(
         controlUpdates.signal.trySend(Unit)
     }
 
-    fun requestExposure(camera: Camera, index: Int) {
-        if (camera !== boundCamera || imageCapture !== controlSession) return
+    fun requestExposure(camera: Camera?, index: Int) {
         val range = exposureRange ?: return
         val next = index.coerceIn(range.first, range.last)
         if (next == exposureIndex) return
+        if (effectiveBackend == CameraBackend.CAMERA2) {
+            val engine = camera2Engine ?: return
+            exposureIndex = next
+            engine.setExposure(next)
+            return
+        }
+        if (camera == null || camera !== boundCamera || imageCapture !== controlSession) return
         exposureIndex = next
         controlUpdates.exposure = next
         controlUpdates.signal.trySend(Unit)
@@ -676,8 +817,19 @@ fun CameraScreen(
         }
     }
 
-    fun meterAt(camera: Camera, position: Offset) {
-        if (camera !== boundCamera || previewView.width <= 0 || previewView.height <= 0 ||
+    fun meterAt(camera: Camera?, position: Offset) {
+        if (effectiveBackend == CameraBackend.CAMERA2) {
+            val engine = camera2Engine ?: return
+            val view = engine.textureView
+            if (!engine.isReady || view.width <= 0 || view.height <= 0) return
+            focusRegionSupported = engine.meterAt(position.x, position.y, view.width, view.height)
+            if (focusRegionSupported || exposureRange != null) {
+                focusPoint = position
+                focusSerial++
+            }
+            return
+        }
+        if (camera == null || camera !== boundCamera || previewView.width <= 0 || previewView.height <= 0 ||
             previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) return
         val point = previewView.meteringPointFactory.createPoint(position.x, position.y)
         // Leave CameraX continuous auto focus, AE and AWB defaults intact; tap
@@ -721,15 +873,39 @@ fun CameraScreen(
         }
     }
 
+    // Transformed preview snapshot for the active backend. CameraX
+    // PreviewView.bitmap already matches the displayed (mirrored) frame;
+    // Camera2 TextureView content is raw, so the flip rule inverts.
+    fun previewSnapshot(): Bitmap? = if (effectiveBackend == CameraBackend.CAMERA2) {
+        camera2Engine?.snapshot()
+    } else {
+        runCatching { previewView.bitmap }.getOrNull()
+    }
+    fun previewFlip(): Boolean = if (effectiveBackend == CameraBackend.CAMERA2) {
+        frontCamera && cameraPreferences.mirror
+    } else {
+        frontCamera && !cameraPreferences.mirror
+    }
+    fun previewStreaming(): Boolean = if (effectiveBackend == CameraBackend.CAMERA2) {
+        camera2Engine?.isReady == true && videoStreamReady
+    } else {
+        previewView.previewStreamState.value == PreviewView.StreamState.STREAMING
+    }
+
     fun takePhoto() {
         val capture = imageCapture
-        if (capture == null || holdingShutter || videoSession || recording != null || processingVideo || capturingPhoto || capturedBitmap != null) return
+        val camera2 = effectiveBackend == CameraBackend.CAMERA2
+        if ((capture == null && !camera2) || (camera2 && camera2Engine == null) ||
+            holdingShutter || videoSession || isRecording || processingVideo || capturingPhoto || capturedBitmap != null) return
         capturingPhoto = true
         val lookAtCapture = cameraLook
         val captureStarted = SystemClock.elapsedRealtime()
         val lens = if (frontCamera) "Camera trước" else "Camera sau"
-        val zoomAtCapture = boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
+        val zoomAtCapture = if (camera2) cameraZoomRatio
+            else boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
         val captureMode = when {
+            camera2 && requestedHighQuality -> "Camera2 ImageReader · Chất lượng cao"
+            camera2 -> "Camera2 ImageReader"
             extensionActive -> "CameraX Extension (${cameraPreferences.extension})"
             requestedHighQuality -> "CameraX ImageCapture · Chất lượng cao"
             else -> "CameraX ImageCapture"
@@ -742,17 +918,17 @@ fun CameraScreen(
 
         // Quick photos use the transformed preview. Still capture is opt-in
         // through high quality, flash or a supported OEM extension.
-        val wantsStill = capture.flashMode != ImageCapture.FLASH_MODE_OFF ||
+        val wantsStill = (capture?.flashMode ?: ImageCapture.FLASH_MODE_OFF) != ImageCapture.FLASH_MODE_OFF ||
             flashMode != ImageCapture.FLASH_MODE_OFF || extensionActive || requestedHighQuality
         if (!wantsStill) {
             val started = SystemClock.elapsedRealtime()
-            if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+            if (!previewStreaming()) {
                 capturingPhoto = false
                 com.locket.app.ui.components.reportFailure("Camera chưa sẵn sàng, hãy thử lại")
                 return
             }
             val frame = try {
-                previewView.bitmap
+                previewSnapshot()
             } catch (e: Exception) {
                 android.util.Log.w("LocketCamera", "Preview capture failed", e)
                 com.locket.app.ui.components.reportFailure("Không thể chụp ảnh, hãy thử lại")
@@ -767,7 +943,7 @@ fun CameraScreen(
             }
             fun showFrame(result: Bitmap) {
                 if (cameraPreferences.showPhotoInfo) {
-                    captureDetails = details("PreviewView bitmap")
+                    captureDetails = details(if (camera2) "Camera2 preview" else "PreviewView bitmap")
                     photoCaptureStarted = captureStarted
                 }
                 capturedOriginalJpeg = null
@@ -776,7 +952,7 @@ fun CameraScreen(
                 android.util.Log.d("LocketCamera", "preview capture ${SystemClock.elapsedRealtime() - started}ms, ${result.width}x${result.height}")
             }
 
-            val flip = frontCamera && !cameraPreferences.mirror
+            val flip = previewFlip()
             if (!flip && !lookAtCapture.active) {
                 showFrame(frame)
                 capturingPhoto = false
@@ -806,11 +982,79 @@ fun CameraScreen(
             return
         }
 
+        if (camera2) {
+            val engine = camera2Engine
+            if (engine == null) {
+                capturingPhoto = false
+                com.locket.app.ui.components.reportFailure("Camera chưa sẵn sàng, hãy thử lại")
+                return
+            }
+            val mirrorPhoto2 = frontCamera && cameraPreferences.mirror
+            val screenFlash = frontCamera && cameraPreferences.selfieFlash &&
+                flashMode != ImageCapture.FLASH_MODE_OFF
+            scope.launch {
+                var photo: Bitmap? = null
+                try {
+                    if (screenFlash) {
+                        screenFlashActive = true
+                        delay(350)
+                    }
+                    val still = engine.captureStill(
+                        flashOn = !frontCamera && flashMode == ImageCapture.FLASH_MODE_ON,
+                        flashAuto = !frontCamera && flashMode == ImageCapture.FLASH_MODE_AUTO
+                    )
+                    screenFlashActive = false
+                    var originalJpeg: ByteArray? = null
+                    var uploadOriginal: ByteArray? = null
+                    withContext(Dispatchers.Default) {
+                        val rawPhoto = jpegBytesToSquareBitmap(still.bytes, still.rotationDegrees, mirrorPhoto2)
+                        photo = rawPhoto
+                        if (lookAtCapture.active) {
+                            photo = bakeCameraLook(rawPhoto, lookAtCapture)
+                            rawPhoto.recycle()
+                        } else {
+                            originalJpeg = still.bytes
+                            if (!mirrorPhoto2 && still.rotationDegrees == 0 &&
+                                still.width == still.height &&
+                                still.bytes.size < com.locket.app.ui.MOMENT_IMAGE_LIMIT) {
+                                uploadOriginal = still.bytes
+                            }
+                        }
+                    }
+                    val result = checkNotNull(photo)
+                    photo = null
+                    capturingPhoto = false
+                    if (screenActive) {
+                        if (cameraPreferences.showPhotoInfo) {
+                            captureDetails = details(captureMode)
+                            photoCaptureStarted = captureStarted
+                        }
+                        capturedOriginalJpeg = originalJpeg
+                        capturedUploadOriginal = uploadOriginal
+                        capturedBitmap = result
+                    } else result.recycle()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    screenFlashActive = false
+                    photo?.recycle()
+                    capturingPhoto = false
+                    throw e
+                } catch (e: Exception) {
+                    screenFlashActive = false
+                    photo?.recycle()
+                    capturingPhoto = false
+                    if (screenActive) {
+                        com.locket.app.ui.components.reportFailure("Lỗi chụp: ${e.message ?: "lỗi không xác định"}")
+                    }
+                }
+            }
+            return
+        }
+
         // Snapshot the visible sensor region on the UI thread before starting a still.
         // A square JPEG crop alone does not guarantee the same field of view.
         val previewSensorRegion = visiblePreviewSensorRegion(previewView)
         val mirrorPhoto = frontCamera && cameraPreferences.mirror
-        capture.takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
+        checkNotNull(capture).takePicture(Dispatchers.Default.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
                 var photo: Bitmap? = null
                 var originalJpeg: ByteArray? = null
@@ -872,8 +1116,79 @@ fun CameraScreen(
         }
     }
 
+    fun processRecordedVideo(file: File) {
+        holdingShutter = false
+        processingVideo = true
+        scope.launch {
+            try {
+                val thumbnail = withContext(Dispatchers.IO) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        check(file.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
+                        retriever.setDataSource(file.absolutePath)
+                        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                        check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây" }
+                        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } finally { retriever.release() }
+                }
+                if (thumbnail == null || !screenActive) {
+                    file.delete()
+                    if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
+                } else {
+                    capturedVideo = file
+                    capturedBitmap = thumbnail
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                file.delete()
+                throw e
+            } catch (e: Exception) {
+                file.delete()
+                if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
+            } finally {
+                if (screenActive) restorePhotoSession()
+                processingVideo = false
+            }
+        }
+    }
+
     fun startVideo() {
-        if (!holdingShutter || recording != null || processingVideo || capturingPhoto || capturedBitmap != null) return
+        if (!holdingShutter || isRecording || processingVideo || capturingPhoto || capturedBitmap != null) return
+        if (effectiveBackend == CameraBackend.CAMERA2) {
+            val engine = camera2Engine
+            if (engine == null || !engine.isReady) {
+                holdingShutter = false
+                com.locket.app.ui.components.reportFailure("Camera này chưa sẵn sàng quay video")
+                return
+            }
+            val file = File.createTempFile("locket-video-", ".mp4", context.cacheDir)
+            camera2Recording = true
+            recordingElapsedMs = 0L
+            recordingStartedAt = 0L
+            engine.startRecording(
+                file = file,
+                audioEnabled = hasAudioPermission &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED,
+                onStarted = {
+                    recordingStartedAt = SystemClock.elapsedRealtime()
+                    if (!holdingShutter) engine.stopRecording()
+                },
+                onFinalize = { error ->
+                    recordingStartedAt = 0L
+                    camera2Recording = false
+                    if (!screenActive || error != null) {
+                        file.delete()
+                        holdingShutter = false
+                        if (screenActive && error != "cancelled") {
+                            com.locket.app.ui.components.reportFailure("Không thể quay video")
+                        }
+                    } else {
+                        processRecordedVideo(file)
+                    }
+                }
+            )
+            return
+        }
         val capture = videoCapture
         if (capture == null) {
             holdingShutter = false
@@ -980,13 +1295,13 @@ fun CameraScreen(
 
     // A hold can temporarily switch from photo extensions to a normal video
     // session (or HDR video). Never start recording after the finger is lifted.
-    LaunchedEffect(holdingShutter, videoSession, boundVideoSession, boundCamera, videoCapture, cameraError, videoStreamReady) {
-        if (!holdingShutter || recording != null) return@LaunchedEffect
+    LaunchedEffect(holdingShutter, videoSession, boundVideoSession, boundCamera, videoCapture, cameraError, videoStreamReady, effectiveBackend, camera2Engine) {
+        if (!holdingShutter || isRecording) return@LaunchedEffect
         if (videoSession && !boundVideoSession && cameraError == null) return@LaunchedEffect
-        if (boundCamera == null && cameraError == null) return@LaunchedEffect
+        if (!engineReady && cameraError == null) return@LaunchedEffect
         if (cameraError == null && videoCapture != null && !videoStreamReady) {
             delay(3500)
-            if (!holdingShutter || recording != null || videoStreamReady) return@LaunchedEffect
+            if (!holdingShutter || isRecording || videoStreamReady) return@LaunchedEffect
             if (boundVideoHdr && frontCamera !in hdrFailedLenses) {
                 hdrFailedLenses = hdrFailedLenses + frontCamera
                 resumeZoom = cameraZoomRatio
@@ -1005,7 +1320,7 @@ fun CameraScreen(
         startVideo()
     }
     val openLatest = {
-        if (!creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto && capturedBitmap == null) {
+        if (!creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto && capturedBitmap == null) {
             viewModel.selectFriend(null)
             onNavigate("latest")
         }
@@ -1017,14 +1332,14 @@ fun CameraScreen(
             if (creativeMode == CreativeCaptureMode.BOOTH && creativeTimer == 0) {
                 // A tap while a manual booth is waiting takes the next shot.
                 // Ignore extra taps during capture, fill animation or export.
-                if (boundCamera != null && videoStreamReady &&
+                if (engineReady && videoStreamReady &&
                     previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
                     manualBoothShutter?.complete(Unit)
                 }
             } else creativeJob?.cancel()
             return
         }
-        if (boundCamera == null || recording != null || holdingShutter || processingVideo ||
+        if (!engineReady || isRecording || holdingShutter || processingVideo ||
             capturingPhoto || capturedBitmap != null || cameraCovered) return
         if (creativeMode == CreativeCaptureMode.NORMAL && creativeTimer == 0) { takePhoto(); return }
         val mode = creativeMode
@@ -1061,18 +1376,17 @@ fun CameraScreen(
             suspend fun captureFrame(): Bitmap {
                 // A lens switch during the countdown must finish before reading a frame.
                 val ready = withTimeoutOrNull(4000L) {
-                    while (boundCamera == null || !videoStreamReady ||
-                        previewView.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+                    while (!engineReady || !videoStreamReady || !previewStreaming()) {
                         if (cameraError != null) error(checkNotNull(cameraError))
                         delay(50)
                     }
                     true
                 }
                 check(ready == true) { "Camera chưa sẵn sàng" }
-                val raw = previewView.bitmap ?: error("Không lấy được khung camera")
+                val raw = previewSnapshot() ?: error("Không lấy được khung camera")
                 try {
                     check(hasPreviewPixels(raw)) { "Không lấy được khung camera" }
-                    val flip = frontCamera && !cameraPreferences.mirror
+                    val flip = previewFlip()
                     // Own the result before crossing a cancellable dispatcher boundary.
                     var shot: Bitmap? = null
                     try {
@@ -1165,15 +1479,16 @@ fun CameraScreen(
     }
     val tapShutter by rememberUpdatedState<() -> Unit>({ creativeCapture() })
     val beginHold by rememberUpdatedState<() -> Unit>({
-        if (!creativeBusy && creativeMode == CreativeCaptureMode.NORMAL && recording == null && !holdingShutter && !processingVideo && !capturingPhoto &&
-            capturedBitmap == null && boundCamera != null) {
+        if (!creativeBusy && creativeMode == CreativeCaptureMode.NORMAL && !isRecording && !holdingShutter && !processingVideo && !capturingPhoto &&
+            capturedBitmap == null && engineReady) {
             if (!hasAudioPermission && !audioPermissionAsked) {
                 audioPermissionAsked = true
                 audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 holdingShutter = true
-                if (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null) {
-                    returnFrame = runCatching { previewView.bitmap }.getOrNull()?.takeIf { hasPreviewPixels(it) }
+                if (effectiveBackend == CameraBackend.CAMERAX &&
+                    (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null)) {
+                    returnFrame = previewSnapshot()?.takeIf { hasPreviewPixels(it) }
                     resumeZoom = cameraZoomRatio
                     boundVideoSession = false
                     videoStreamReady = false
@@ -1186,6 +1501,7 @@ fun CameraScreen(
         holdingShutter = false
         val activeRecording = recording
         if (activeRecording != null) activeRecording.stop()
+        else if (camera2Recording) camera2Engine?.stopRecording()
         else if (!processingVideo) restorePhotoSession()
     })
 
@@ -1496,10 +1812,22 @@ fun CameraScreen(
                     .clip(RoundedCornerShape(48.dp))
                     .background(Color(0xFF1E1E1E))) {
                 if (hasCameraPermission) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { previewView }
-                    )
+                    if (effectiveBackend == CameraBackend.CAMERA2) {
+                        camera2Engine?.let { engine ->
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { engine.textureView }
+                            )
+                        }
+                    } else {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { previewView }
+                        )
+                    }
+                    if (screenFlashActive) {
+                        Box(Modifier.matchParentSize().background(Color.White))
+                    }
                 }
                 if (review != null) {
                     review.frame()
@@ -1517,8 +1845,9 @@ fun CameraScreen(
                 if (hasCameraPermission) {
                     // This transparent gesture surface is below the controls, so tapping
                     // flash or a quick-zoom button never also meters the camera.
-                    Box(Modifier.matchParentSize().pointerInput(boundCamera, controlSession) {
-                        val camera = boundCamera ?: return@pointerInput
+                    Box(Modifier.matchParentSize().pointerInput(boundCamera, controlSession, effectiveBackend) {
+                        val camera = boundCamera
+                        if (camera == null && effectiveBackend != CameraBackend.CAMERA2) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             var scaling = false
@@ -1545,7 +1874,7 @@ fun CameraScreen(
                                             focusPoint = null
                                             requestedZoom = cameraZoomRatio
                                         }
-                                        val limits = camera.cameraInfo.zoomState.value
+                                        val limits = zoomLimits
                                         val factor = event.calculateZoom()
                                         if (limits != null && factor.isFinite() && factor > 0f) {
                                             val next = (requestedZoom * factor).coerceIn(limits.minZoomRatio, limits.maxZoomRatio)
@@ -1667,7 +1996,7 @@ fun CameraScreen(
                         .size(42.dp)
                         .clip(CircleShape)
                         .clickable(enabled = (hasFlash || (frontCamera && cameraPreferences.selfieFlash && !extensionActive && activity != null)) &&
-                            !creativeBusy && !holdingShutter && recording == null && !capturingPhoto) {
+                            !creativeBusy && !holdingShutter && !isRecording && !capturingPhoto) {
                             flashMode = if (frontCamera && cameraPreferences.selfieFlash) {
                                 if (flashMode == ImageCapture.FLASH_MODE_OFF) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
                             } else when (flashMode) {
@@ -1699,7 +2028,7 @@ fun CameraScreen(
                     }
                 }
 
-                if (hasCameraPermission && recording == null && !holdingShutter) {
+                if (hasCameraPermission && !isRecording && !holdingShutter) {
                     CreativeToolsButton(
                         active = creativeMode != CreativeCaptureMode.NORMAL || creativeTimer != 0 || cameraLook.active,
                         enabled = !creativeBusy && !capturingPhoto && !processingVideo,
@@ -1734,7 +2063,7 @@ fun CameraScreen(
                 }
                 // Follow the exact rounded preview edge, starting at twelve o'clock.
                 // The recorder owns the duration and size limits; this is visual feedback only.
-                if (recording != null || holdingShutter) {
+                if (isRecording || holdingShutter) {
                     Box(Modifier.matchParentSize().recordingPreviewProgress(
                         progress = {
                             if (recordingStartedAt == 0L) 0f
@@ -1749,7 +2078,7 @@ fun CameraScreen(
                         BoothCaptureGuide(frame, boothThumbnails, boothFilling,
                             progress = { boothFill.value }, modifier = Modifier.matchParentSize(),
                             templatePreview = boothTemplatePreview,
-                            onPreview = if (!holdingShutter && recording == null && !videoSession && !cameraCovered) {
+                            onPreview = if (!holdingShutter && !isRecording && !videoSession && !cameraCovered) {
                                 { boothPreviewOpen = true }
                             } else null)
                     }
@@ -1798,7 +2127,7 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .clickable(
-                            enabled = chromeReady && !creativeBusy && !holdingShutter && recording == null && !processingVideo && !capturingPhoto,
+                            enabled = chromeReady && !creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto,
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
                         ) {
                             if (nextUpload != null) pendingPickerOpen = true
@@ -1870,13 +2199,13 @@ fun CameraScreen(
                 ) {
                     Box(
                         Modifier.size(94.dp)
-                            .border(3.5.dp, Brush.linearGradient(if (recording != null || holdingShutter) listOf(Color.Red, Color.Red)
+                            .border(3.5.dp, Brush.linearGradient(if (isRecording || holdingShutter) listOf(Color.Red, Color.Red)
                                 else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(if (recording != null) 40.dp else 78.dp)
-                            .background(if (recording != null || holdingShutter) Color.Red else Color.White,
-                                if (recording != null) RoundedCornerShape(10.dp) else CircleShape))
+                        Box(Modifier.size(if (isRecording) 40.dp else 78.dp)
+                            .background(if (isRecording || holdingShutter) Color.Red else Color.White,
+                                if (isRecording) RoundedCornerShape(10.dp) else CircleShape))
                     }
                 }
 
@@ -1887,7 +2216,7 @@ fun CameraScreen(
                         .locketHeaderTransition(chromeProgress)
                         .clickable(enabled = chromeReady &&
                             (!creativeBusy || creativeMode == CreativeCaptureMode.BOOTH) &&
-                            !holdingShutter && recording == null && !processingVideo && !capturingPhoto) {
+                            !holdingShutter && !isRecording && !processingVideo && !capturingPhoto) {
                             // Booth capture reads and snapshots the bitmap and lens on the main
                             // thread before background processing. Switching during processing
                             // or fill is safe; the next shot waits for the new preview.
@@ -2138,3 +2467,33 @@ private fun hasPreviewPixels(bitmap: Bitmap): Boolean =
         (bitmap.getPixel(bitmap.width / 2, bitmap.height / 2) ushr 24 != 0 ||
             bitmap.getPixel(bitmap.width / 4, bitmap.height / 4) ushr 24 != 0 ||
             bitmap.getPixel(bitmap.width * 3 / 4, bitmap.height * 3 / 4) ushr 24 != 0)
+
+private fun camera2ZoomState(ratio: Float, min: Float, max: Float): ZoomState = object : ZoomState {
+    override fun getZoomRatio(): Float = ratio
+    override fun getMinZoomRatio(): Float = min
+    override fun getMaxZoomRatio(): Float = max
+    override fun getLinearZoom(): Float =
+        if (max > min) ((ratio - min) / (max - min)).coerceIn(0f, 1f) else 0f
+}
+
+/** Decode a Camera2 still JPEG to the same center-square review bitmap the
+ * CameraX still path produces, applying rotation and optional mirror once. */
+private fun jpegBytesToSquareBitmap(bytes: ByteArray, rotationDegrees: Int, mirror: Boolean): Bitmap {
+    val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        ?: error("Không giải mã được ảnh JPEG")
+    val side = minOf(source.width, source.height)
+    val x = (source.width - side) / 2
+    val y = (source.height - side) / 2
+    val transform = Matrix().apply {
+        postRotate(rotationDegrees.toFloat())
+        if (mirror) postScale(-1f, 1f)
+    }
+    return try {
+        Bitmap.createBitmap(source, x, y, side, side, transform, true).also {
+            if (it !== source) source.recycle()
+        }
+    } catch (e: Exception) {
+        source.recycle()
+        throw e
+    }
+}

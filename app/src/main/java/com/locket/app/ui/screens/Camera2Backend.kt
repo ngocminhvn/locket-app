@@ -1,0 +1,814 @@
+package com.locket.app.ui.screens
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.MeteringRectangle
+import android.hardware.camera2.params.StreamConfigurationMap
+import android.media.ImageReader
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.util.Range
+import android.util.Size
+import android.view.Surface
+import android.view.TextureView
+import com.locket.app.model.MomentVideoLimits
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Real native Camera2 backend. It deliberately does not use CameraX or
+ * Camera2Interop: preview, still JPEG and MediaRecorder recording are driven
+ * directly through CameraManager/CameraDevice/CameraCaptureSession.
+ *
+ * One instance owns one lens opening. [close] is idempotent and invalidates
+ * every pending callback through [generation]; late onOpened devices are
+ * closed immediately. All hardware callbacks run on one bounded worker.
+ */
+internal class Camera2Engine(
+    context: Context,
+    private val frontCamera: Boolean,
+    private val mirrorPreview: Boolean,
+    private val stabilization: Boolean,
+    private val highQualityStill: Boolean,
+    private val onReady: (Caps) -> Unit,
+    private val onFailure: (CameraOpenFailure, String) -> Unit
+) {
+    internal data class Caps(
+        val hasFlash: Boolean,
+        val exposureRange: IntRange?,
+        val minZoom: Float,
+        val maxZoom: Float,
+        val focusSupported: Boolean
+    )
+
+    internal data class Still(val bytes: ByteArray, val rotationDegrees: Int, val width: Int, val height: Int)
+
+    val textureView: TextureView = TextureView(context)
+
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    private val closed = AtomicBoolean(false)
+    @Volatile private var generation = 0
+    @Volatile var isReady = false
+        private set
+    @Volatile var zoomRatio = 1f
+        private set
+
+    private var thread: HandlerThread? = null
+    private var handler: Handler? = null
+    private var device: CameraDevice? = null
+    private var session: CameraCaptureSession? = null
+    private var imageReader: ImageReader? = null
+    private var recorder: MediaRecorder? = null
+    private var previewSurface: Surface? = null
+    private var characteristics: CameraCharacteristics? = null
+    private var sensorOrientation = 0
+    private var previewSize = Size(1440, 1080)
+    private var stillSize = Size(960, 720)
+    private var videoSize = Size(1280, 720)
+    private var activeArray: Rect? = null
+    private var exposureIndex = 0
+    private var recordingActive = false
+    private var readyNotified = false
+    private var stillContinuation: ((Result<Still>) -> Unit)? = null
+    private var recordFinalize: ((String?) -> Unit)? = null
+    private var recordStarted: (() -> Unit)? = null
+
+    private val previewListener = object : TextureView.SurfaceTextureListener {
+        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+            if (closed.get()) return
+            configureTransform(width, height)
+            openCamera()
+        }
+        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+            configureTransform(width, height)
+        }
+        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+            // The engine owns teardown; returning true lets TextureView release
+            // its SurfaceTexture after close() has dropped the session.
+            return true
+        }
+        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+            if (!readyNotified && !closed.get() && session != null) {
+                readyNotified = true
+                isReady = true
+                val caps = caps()
+                textureView.post { if (!closed.get()) onReady(caps) }
+            }
+        }
+    }
+
+    fun open() {
+        if (closed.get()) return
+        val worker = HandlerThread("locket-camera2").apply { start() }
+        thread = worker
+        handler = Handler(worker.looper)
+        textureView.surfaceTextureListener = previewListener
+        if (textureView.isAvailable) {
+            configureTransform(textureView.width, textureView.height)
+            openCamera()
+        }
+    }
+
+    fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        generation++
+        isReady = false
+        val pendingStill = stillContinuation
+        stillContinuation = null
+        pendingStill?.invoke(Result.failure(IllegalStateException("Camera đã đóng")))
+        val finalize = recordFinalize
+        recordFinalize = null
+        recordStarted = null
+        // Stop the recorder first so the file is finalized or discarded by the
+        // caller through the finalize callback, then release hardware in order.
+        val wasRecording = recordingActive
+        recordingActive = false
+        runCatching { if (wasRecording) recorder?.stop() }
+        runCatching { recorder?.reset() }
+        runCatching { recorder?.release() }
+        recorder = null
+        if (wasRecording) finalize?.invoke("cancelled")
+        runCatching { session?.stopRepeating() }
+        runCatching { session?.abortCaptures() }
+        runCatching { session?.close() }
+        session = null
+        runCatching { device?.close() }
+        device = null
+        runCatching { imageReader?.close() }
+        imageReader = null
+        runCatching { previewSurface?.release() }
+        previewSurface = null
+        textureView.surfaceTextureListener = null
+        thread?.quitSafely()
+        thread = null
+        handler = null
+    }
+
+    /** Displayed-frame snapshot. Raw TextureView content is unmirrored; the
+     * caller flips when the mirrored preview must be preserved. */
+    fun snapshot(): Bitmap? {
+        if (closed.get() || !isReady) return null
+        return runCatching { textureView.bitmap }.getOrNull()
+    }
+
+    fun setZoom(ratio: Float) {
+        val caps = caps()
+        zoomRatio = ratio.coerceIn(caps.minZoom, caps.maxZoom)
+        if (session != null && !recordingActive) startPreviewRepeating()
+        else if (session != null) startRecordingRepeating()
+    }
+
+    fun setExposure(index: Int) {
+        val range = caps().exposureRange ?: return
+        exposureIndex = index.coerceIn(range.first, range.last)
+        if (session != null && !recordingActive) startPreviewRepeating()
+        else if (session != null) startRecordingRepeating()
+    }
+
+    /** Map a view tap into sensor metering coordinates. Returns false when
+     * the device has no AF/AE regions to meter with. */
+    fun meterAt(x: Float, y: Float, viewWidth: Int, viewHeight: Int): Boolean {
+        val chars = characteristics ?: return false
+        val array = activeArray ?: return false
+        val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+        val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+        if (maxAf == 0 && maxAe == 0) return false
+        if (session == null || viewWidth <= 0 || viewHeight <= 0) return false
+        // The preview fills a square view from a 4:3 stream, center-cropped.
+        // Convert view fractions to stream fractions, undo the front mirror,
+        // then rotate into sensor coordinates.
+        var fx = (x / viewWidth).coerceIn(0f, 1f)
+        var fy = (y / viewHeight).coerceIn(0f, 1f)
+        val streamAspect = previewSize.width.toFloat() / previewSize.height
+        // Sensor stream is landscape; displayed portrait. Visible square is the
+        // center crop of the long axis.
+        if (streamAspect > 1f) {
+            val visible = 1f / streamAspect
+            fx = (1f - visible) / 2f + fx * visible
+        }
+        if (frontCamera && mirrorPreview) fx = 1f - fx
+        val rotation = displayRotationDegrees()
+        val (sx, sy) = when ((sensorOrientation - rotation + 360) % 360) {
+            90 -> fy to 1f - fx
+            180 -> 1f - fx to 1f - fy
+            270 -> 1f - fy to fx
+            else -> fx to fy
+        }
+        val crop = cropRegion()
+        val cx = crop.left + sx * crop.width()
+        val cy = crop.top + sy * crop.height()
+        val half = (minOf(crop.width(), crop.height()) * 0.06f).roundToInt().coerceAtLeast(1)
+        val region = MeteringRectangle(
+            Rect(
+                (cx - half).roundToInt().coerceIn(array.left, array.right - 1),
+                (cy - half).roundToInt().coerceIn(array.top, array.bottom - 1),
+                (cx + half).roundToInt().coerceIn(array.left + 1, array.right),
+                (cy + half).roundToInt().coerceIn(array.top + 1, array.bottom)
+            ), MeteringRectangle.METERING_WEIGHT_MAX
+        )
+        val gen = generation
+        handler?.post {
+            if (closed.get() || gen != generation) return@post
+            val dev = device ?: return@post
+            val sess = session ?: return@post
+            runCatching {
+                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                previewSurface?.let { builder.addTarget(it) }
+                if (recordingActive) recorder?.surface?.let { builder.addTarget(it) }
+                applyCommon(builder, recording = recordingActive)
+                if (maxAf > 0) builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+                if (maxAe > 0) builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+                sess.capture(builder.build(), null, handler)
+                // Restore continuous AF/AE repeating after the trigger.
+                if (recordingActive) startRecordingRepeating() else startPreviewRepeating()
+            }
+        }
+        return true
+    }
+
+    suspend fun captureStill(flashOn: Boolean, flashAuto: Boolean): Still {
+        check(!closed.get() && device != null && session != null && imageReader != null) {
+            "Camera2 chưa sẵn sàng chụp"
+        }
+        val result = withTimeoutOrNull(8_000L) {
+            suspendCancellableCoroutine<Result<Still>> { continuation ->
+                stillContinuation = { outcome ->
+                    if (continuation.isActive) continuation.resume(outcome)
+                }
+                continuation.invokeOnCancellation {
+                    if (stillContinuation != null) stillContinuation = null
+                }
+                val gen = generation
+                handler?.post {
+                    if (closed.get() || gen != generation) {
+                        stillContinuation?.invoke(Result.failure(IllegalStateException("Camera đã đóng")))
+                        stillContinuation = null
+                        return@post
+                    }
+                    val dev = device
+                    val sess = session
+                    val reader = imageReader
+                    if (dev == null || sess == null || reader == null) {
+                        stillContinuation?.invoke(Result.failure(IllegalStateException("Camera2 chưa sẵn sàng")))
+                        stillContinuation = null
+                        return@post
+                    }
+                    runCatching {
+                        val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+                        builder.addTarget(reader.surface)
+                        applyCommon(builder, recording = false)
+                        builder.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
+                        builder.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
+                        val hasFlash = caps().hasFlash
+                        builder.set(
+                            CaptureRequest.CONTROL_AE_MODE,
+                            when {
+                                hasFlash && flashOn -> CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH
+                                hasFlash && flashAuto -> CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
+                                else -> CaptureRequest.CONTROL_AE_MODE_ON
+                            }
+                        )
+                        sess.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {
+                            override fun onCaptureFailed(
+                                session: CameraCaptureSession,
+                                request: CaptureRequest,
+                                failure: CaptureFailure
+                            ) {
+                                stillContinuation?.invoke(
+                                    Result.failure(IllegalStateException("Chụp thất bại (${failure.reason})"))
+                                )
+                                stillContinuation = null
+                                if (!closed.get() && !recordingActive) startPreviewRepeating()
+                            }
+                            override fun onCaptureCompleted(
+                                session: CameraCaptureSession,
+                                request: CaptureRequest,
+                                result: TotalCaptureResult
+                            ) {
+                                if (!closed.get() && !recordingActive) startPreviewRepeating()
+                            }
+                        }, handler)
+                    }.onFailure { error ->
+                        stillContinuation?.invoke(Result.failure(error))
+                        stillContinuation = null
+                    }
+                }
+            }
+        } ?: throw IllegalStateException("Chụp ảnh quá thời gian chờ")
+        return result.getOrThrow()
+    }
+
+    /**
+     * Hold-to-record through MediaRecorder. The session is reconfigured to
+     * include the recorder surface, then restored to preview+still on stop.
+     * [onFinalize] receives null on success or an error tag; the caller owns
+     * validating/deleting [file].
+     */
+    fun startRecording(
+        file: File,
+        audioEnabled: Boolean,
+        onStarted: () -> Unit,
+        onFinalize: (String?) -> Unit
+    ) {
+        if (closed.get() || recordingActive || device == null) {
+            onFinalize("not-ready")
+            return
+        }
+        recordStarted = onStarted
+        recordFinalize = onFinalize
+        val gen = generation
+        handler?.post {
+            if (closed.get() || gen != generation) {
+                finishRecording("cancelled")
+                return@post
+            }
+            try {
+                val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(appContext) else @Suppress("DEPRECATION") MediaRecorder()
+                recorder = rec
+                if (audioEnabled) {
+                    rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                }
+                rec.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setOutputFile(file.absolutePath)
+                rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                rec.setVideoSize(videoSize.width, videoSize.height)
+                rec.setVideoFrameRate(30)
+                rec.setVideoEncodingBitRate(videoBitRate())
+                if (audioEnabled) {
+                    rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    rec.setAudioEncodingBitRate(128_000)
+                    rec.setAudioSamplingRate(44_100)
+                }
+                rec.setOrientationHint(jpegOrientation())
+                rec.setMaxDuration(MomentVideoLimits.MAX_DURATION_MS.toInt())
+                rec.setMaxFileSize(MomentVideoLimits.MAX_BYTES)
+                rec.setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                        what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED
+                    ) stopRecording(limitReached = true)
+                }
+                rec.setOnErrorListener { _, _, _ -> stopRecording(error = true) }
+                rec.prepare()
+                val surfaces = listOfNotNull(previewSurface, imageReader?.surface, rec.surface)
+                createSession(surfaces, gen) { configured ->
+                    if (!configured) {
+                        finishRecording("session-configuration")
+                        return@createSession
+                    }
+                    handler?.post {
+                        if (closed.get() || gen != generation) {
+                            finishRecording("cancelled")
+                            return@post
+                        }
+                        try {
+                            recordingActive = true
+                            startRecordingRepeating()
+                            rec.start()
+                            recordStarted?.invoke()
+                            recordStarted = null
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Camera2 recorder start failed", e)
+                            recordingActive = false
+                            finishRecording("recorder-start")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Camera2 recorder prepare failed", e)
+                finishRecording("recorder-prepare")
+            }
+        }
+    }
+
+    fun stopRecording(limitReached: Boolean = false, error: Boolean = false) {
+        if (!recordingActive && recorder == null) return
+        val gen = generation
+        handler?.post {
+            if (gen != generation && !closed.get()) return@post
+            val wasActive = recordingActive
+            recordingActive = false
+            var stopError = error
+            if (wasActive) {
+                try {
+                    recorder?.stop()
+                } catch (e: Exception) {
+                    // stop() throws when no valid frames were recorded.
+                    stopError = true
+                }
+            }
+            runCatching { recorder?.reset() }
+            runCatching { recorder?.release() }
+            recorder = null
+            // Restore the preview+still session before reporting completion so
+            // the viewfinder is live again behind the review transition.
+            if (!closed.get()) {
+                val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
+                createSession(surfaces, gen) { startPreviewRepeating() }
+            }
+            val finalize = recordFinalize
+            recordFinalize = null
+            recordStarted = null
+            val error = when {
+                limitReached -> null // valid file at the configured limit
+                stopError -> "recorder-error"
+                else -> null
+            }
+            if (finalize != null) textureView.post { finalize(error) }
+        }
+    }
+
+    private fun finishRecording(error: String?) {
+        val finalize = recordFinalize
+        recordFinalize = null
+        recordStarted = null
+        if (error != null) {
+            runCatching { recorder?.reset() }
+            runCatching { recorder?.release() }
+            recorder = null
+            recordingActive = false
+            if (!closed.get() && device != null) {
+                val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
+                createSession(surfaces, generation) { startPreviewRepeating() }
+            }
+        }
+        if (finalize != null) textureView.post { finalize(error) }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openCamera() {
+        if (closed.get() || device != null) return
+        val gen = generation
+        handler?.post {
+            if (closed.get() || gen != generation) return@post
+            try {
+                val cameraId = selectCameraId()
+                    ?: run {
+                        fail(CameraOpenFailure.BACKEND_UNSUPPORTED, "Thiết bị không có camera này")
+                        return@post
+                    }
+                val chars = manager.getCameraCharacteristics(cameraId)
+                characteristics = chars
+                sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    ?: run {
+                        fail(CameraOpenFailure.BACKEND_UNSUPPORTED, "Camera không hỗ trợ stream")
+                        return@post
+                    }
+                previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java), 1600, 1200)
+                stillSize = chooseSize(
+                    map.getOutputSizes(ImageFormat.JPEG),
+                    if (highQualityStill) 4096 else 960,
+                    if (highQualityStill) 3072 else 720
+                )
+                videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720)
+                val texture = textureView.surfaceTexture
+                    ?: run {
+                        fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
+                        return@post
+                    }
+                texture.setDefaultBufferSize(previewSize.width, previewSize.height)
+                previewSurface?.release()
+                previewSurface = Surface(texture)
+                imageReader?.close()
+                imageReader = ImageReader.newInstance(
+                    stillSize.width, stillSize.height, ImageFormat.JPEG, 2
+                ).apply {
+                    setOnImageAvailableListener({ reader ->
+                        val image = runCatching { reader.acquireLatestImage() }.getOrNull()
+                        if (image == null) return@setOnImageAvailableListener
+                        try {
+                            val buffer = image.planes[0].buffer.duplicate()
+                            val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
+                            val still = Still(bytes, jpegOrientation(), image.width, image.height)
+                            stillContinuation?.invoke(Result.success(still))
+                        } catch (e: Exception) {
+                            stillContinuation?.invoke(Result.failure(e))
+                        } finally {
+                            stillContinuation = null
+                            image.close()
+                        }
+                    }, handler)
+                }
+                manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) {
+                        if (closed.get() || gen != generation) {
+                            camera.close()
+                            return
+                        }
+                        device = camera
+                        val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
+                        createSession(surfaces, gen) { configured ->
+                            if (configured) startPreviewRepeating()
+                            else fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không cấu hình được phiên camera")
+                        }
+                    }
+                    override fun onDisconnected(camera: CameraDevice) {
+                        camera.close()
+                        if (device === camera) device = null
+                        if (!closed.get() && gen == generation) {
+                            fail(CameraOpenFailure.DISCONNECTED, "Camera bị ngắt kết nối")
+                        }
+                    }
+                    override fun onError(camera: CameraDevice, error: Int) {
+                        camera.close()
+                        if (device === camera) device = null
+                        if (closed.get() || gen != generation) return
+                        val failure = when (error) {
+                            CameraDevice.StateCallback.ERROR_CAMERA_IN_USE,
+                            CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE -> CameraOpenFailure.CAMERA_IN_USE
+                            CameraDevice.StateCallback.ERROR_CAMERA_DISABLED -> CameraOpenFailure.CAMERA_DISABLED
+                            CameraDevice.StateCallback.ERROR_CAMERA_DEVICE,
+                            CameraDevice.StateCallback.ERROR_CAMERA_SERVICE -> CameraOpenFailure.SESSION_CONFIGURATION
+                            else -> CameraOpenFailure.UNKNOWN
+                        }
+                        fail(failure, "Không thể mở camera ($error)")
+                    }
+                }, handler)
+            } catch (e: SecurityException) {
+                fail(CameraOpenFailure.PERMISSION, "Chưa có quyền camera")
+            } catch (e: Exception) {
+                Log.w(TAG, "Camera2 open failed", e)
+                fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không thể mở camera: ${e.message ?: "lỗi không xác định"}")
+            }
+        }
+    }
+
+    private fun createSession(surfaces: List<Surface>, gen: Int, onConfigured: (Boolean) -> Unit) {
+        val dev = device
+        if (dev == null || closed.get() || gen != generation || surfaces.isEmpty()) {
+            onConfigured(false)
+            return
+        }
+        runCatching { session?.close() }
+        session = null
+        try {
+            @Suppress("DEPRECATION")
+            dev.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
+                override fun onConfigured(configured: CameraCaptureSession) {
+                    if (closed.get() || gen != generation) {
+                        configured.close()
+                        return
+                    }
+                    session = configured
+                    onConfigured(true)
+                }
+                override fun onConfigureFailed(failed: CameraCaptureSession) {
+                    failed.close()
+                    if (!closed.get() && gen == generation) onConfigured(false)
+                }
+            }, handler)
+        } catch (e: Exception) {
+            Log.w(TAG, "Camera2 session create failed", e)
+            onConfigured(false)
+        }
+    }
+
+    private fun startPreviewRepeating() {
+        val dev = device ?: return
+        val sess = session ?: return
+        val surface = previewSurface ?: return
+        if (closed.get()) return
+        handler?.post {
+            if (closed.get() || recordingActive) return@post
+            runCatching {
+                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                builder.addTarget(surface)
+                applyCommon(builder, recording = false)
+                sess.setRepeatingRequest(builder.build(), null, handler)
+            }.onFailure { Log.w(TAG, "Camera2 preview request failed", it) }
+        }
+    }
+
+    private fun startRecordingRepeating() {
+        val dev = device ?: return
+        val sess = session ?: return
+        val surface = previewSurface ?: return
+        val recSurface = recorder?.surface ?: return
+        if (closed.get()) return
+        handler?.post {
+            if (closed.get() || !recordingActive) return@post
+            runCatching {
+                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                builder.addTarget(surface)
+                builder.addTarget(recSurface)
+                applyCommon(builder, recording = true)
+                sess.setRepeatingRequest(builder.build(), null, handler)
+            }.onFailure { Log.w(TAG, "Camera2 record request failed", it) }
+        }
+    }
+
+    private fun applyCommon(builder: CaptureRequest.Builder, recording: Boolean) {
+        val chars = characteristics
+        builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
+        builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+        // Preview 30-60, recording pinned to a supported 30 fps range.
+        fpsRange(recording)?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        if (caps().exposureRange != null) {
+            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val zoomRange = chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+            if (zoomRange != null) {
+                builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoomRatio.coerceIn(zoomRange.lower, zoomRange.upper))
+            } else {
+                builder.set(CaptureRequest.SCALER_CROP_REGION, cropRegion())
+            }
+        } else {
+            builder.set(CaptureRequest.SCALER_CROP_REGION, cropRegion())
+        }
+        if (stabilization) {
+            val videoModes = chars?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+            if (videoModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) {
+                builder.set(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                )
+            }
+            val optical = chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+            if (optical?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) {
+                builder.set(
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
+                )
+            }
+        }
+    }
+
+    private fun fpsRange(recording: Boolean): Range<Int>? {
+        val ranges = characteristics
+            ?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+            ?.toList().orEmpty()
+        if (ranges.isEmpty()) return null
+        return if (recording) {
+            ranges.firstOrNull { it.lower == 30 && it.upper == 30 }
+                ?: ranges.filter { it.upper == 30 }.maxByOrNull { it.lower }
+                ?: ranges.minByOrNull { abs(it.upper - 30) }
+        } else {
+            // Equivalent of the CameraX 30-60 request: prefer a supported
+            // range covering 30..60, then the widest range reaching 60,
+            // then the highest available ceiling. Never invent a rate.
+            ranges.firstOrNull { it.lower <= 30 && it.upper >= 60 }
+                ?: ranges.filter { it.upper >= 60 }.minByOrNull { it.lower }
+                ?: ranges.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+        }
+    }
+
+    private fun cropRegion(): Rect {
+        val array = activeArray ?: return Rect(0, 0, previewSize.width, previewSize.height)
+        if (zoomRatio <= 1.01f) return Rect(array)
+        val width = (array.width() / zoomRatio).roundToInt().coerceAtLeast(1)
+        val height = (array.height() / zoomRatio).roundToInt().coerceAtLeast(1)
+        val left = array.left + (array.width() - width) / 2
+        val top = array.top + (array.height() - height) / 2
+        return Rect(left, top, left + width, top + height)
+    }
+
+    private fun caps(): Caps {
+        val chars = characteristics
+        val exposure = chars?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        val maxDigitalZoom = chars?.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
+        val zoomRange = if (Build.VERSION.SDK_INT >= 30) {
+            chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+        } else null
+        return Caps(
+            hasFlash = chars?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
+            exposureRange = exposure?.takeIf { it.upper > it.lower }?.let { it.lower..it.upper },
+            minZoom = zoomRange?.lower ?: 1f,
+            maxZoom = (zoomRange?.upper ?: maxDigitalZoom).coerceAtLeast(1f),
+            focusSupported = (chars?.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0
+        )
+    }
+
+    private fun selectCameraId(): String? {
+        val wanted = if (frontCamera) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
+        val candidates = manager.cameraIdList.filter { id ->
+            manager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.LENS_FACING) == wanted
+        }
+        if (candidates.isEmpty()) return null
+        // Prefer a logical multi-camera / main lens: largest active array with
+        // a full hardware level, instead of assuming IDs "0"/"1".
+        return candidates.maxByOrNull { id ->
+            val chars = manager.getCameraCharacteristics(id)
+            val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+            val area = (array?.width()?.toLong() ?: 0L) * (array?.height()?.toLong() ?: 0L)
+            val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> 2L
+                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> 1L
+                else -> 0L
+            }
+            level * 1_000_000_000_000L + area
+        }
+    }
+
+    private fun chooseSize(sizes: Array<Size>?, targetWidth: Int, targetHeight: Int): Size {
+        val options = sizes?.filter { it.width > 0 && it.height > 0 }.orEmpty()
+        if (options.isEmpty()) return Size(targetWidth, targetHeight)
+        val targetArea = targetWidth.toLong() * targetHeight
+        // Prefer 4:3 (the viewfinder/still geometry), closest area to target,
+        // never upscale beyond a sane bound for preview-sized targets.
+        return options.minWithOrNull(
+            compareBy<Size> { size ->
+                val aspectPenalty = abs(size.width.toFloat() / size.height - 4f / 3f) * 10_000_000L
+                val area = size.width.toLong() * size.height
+                aspectPenalty + abs(area - targetArea)
+            }
+        ) ?: Size(targetWidth, targetHeight)
+    }
+
+    private fun videoBitRate(): Int {
+        val pixels = videoSize.width.toLong() * videoSize.height
+        // ~0.12 bit/pixel/frame at 30 fps, bounded for upload-friendly files.
+        return (pixels * 30 * 12 / 100).toInt().coerceIn(2_000_000, 16_000_000)
+    }
+
+    private fun displayRotationDegrees(): Int = when (textureView.display?.rotation) {
+        Surface.ROTATION_90 -> 90
+        Surface.ROTATION_180 -> 180
+        Surface.ROTATION_270 -> 270
+        else -> 0
+    }
+
+    private fun jpegOrientation(): Int {
+        val rotation = displayRotationDegrees()
+        return if (frontCamera) {
+            (sensorOrientation + rotation) % 360
+        } else {
+            (sensorOrientation - rotation + 360) % 360
+        }
+    }
+
+    /** Center-crop transform: fill the square view with the 4:3 stream,
+     * rotate for sensor orientation, mirror the front preview when asked. */
+    private fun configureTransform(viewWidth: Int, viewHeight: Int) {
+        if (viewWidth <= 0 || viewHeight <= 0) return
+        val rotation = textureView.display?.rotation ?: Surface.ROTATION_0
+        val matrix = Matrix()
+        val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+        // Buffer is landscape sensor space; in portrait it is shown rotated.
+        val bufferRect = if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
+        } else {
+            RectF(0f, 0f, previewSize.width.toFloat(), previewSize.height.toFloat())
+        }
+        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+        val scale = maxOf(
+            viewHeight.toFloat() / previewSize.height,
+            viewWidth.toFloat() / previewSize.width
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
+            matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
+        }
+        if (frontCamera && mirrorPreview) {
+            matrix.postScale(-1f, 1f, centerX, centerY)
+        }
+        textureView.setTransform(matrix)
+    }
+
+    private fun fail(failure: CameraOpenFailure, message: String) {
+        if (closed.get()) return
+        textureView.post { if (!closed.get()) onFailure(failure, message) }
+    }
+
+    private companion object {
+        const val TAG = "LocketCamera2"
+    }
+}

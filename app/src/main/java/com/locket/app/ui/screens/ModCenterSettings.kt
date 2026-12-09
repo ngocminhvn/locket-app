@@ -24,6 +24,9 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Close
@@ -535,7 +538,8 @@ internal data class CameraPreferences(
     val videoHdr: Boolean = false,
     val extension: Int = ExtensionMode.NONE,
     val highQualityPhoto: Boolean = false,
-    val showPhotoInfo: Boolean = false
+    val showPhotoInfo: Boolean = false,
+    val engine: CameraEnginePreference = CameraEnginePreference.AUTO
 )
 private fun cameraPrefs(context: Context) = context.applicationContext.getSharedPreferences("camera_settings", Context.MODE_PRIVATE)
 private fun readCameraPreferences(context: Context): CameraPreferences {
@@ -548,7 +552,10 @@ private fun readCameraPreferences(context: Context): CameraPreferences {
         videoHdr = p.getBoolean("video_hdr", false),
         extension = p.getInt("extension", ExtensionMode.NONE),
         highQualityPhoto = p.getBoolean("high_quality_photo", false),
-        showPhotoInfo = p.getBoolean("show_photo_info", false)
+        showPhotoInfo = p.getBoolean("show_photo_info", false),
+        engine = CameraEnginePreference.fromStoredValue(
+            runCatching { p.getString("camera_engine", null) }.getOrNull()
+        )
     )
 }
 private fun saveCameraPreferences(context: Context, value: CameraPreferences) {
@@ -557,7 +564,8 @@ private fun saveCameraPreferences(context: Context, value: CameraPreferences) {
         .putBoolean("low_light", value.lowLight).putBoolean("stabilization", value.stabilization)
         .putBoolean("video_hdr", value.videoHdr).putInt("extension", value.extension)
         .putBoolean("high_quality_photo", value.highQualityPhoto)
-        .putBoolean("show_photo_info", value.showPhotoInfo).apply()
+        .putBoolean("show_photo_info", value.showPhotoInfo)
+        .putString("camera_engine", value.engine.storedValue).apply()
 }
 @Composable
 internal fun rememberCameraPreferences(): State<CameraPreferences> {
@@ -629,6 +637,10 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CameraEngineOptions(settings.engine) {
+                    save(settings.copy(engine = it))
+                }
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
                 CameraOption("Hiển thị thông tin ảnh", "Xem thông tin ảnh sau xử lý ở màn hình gửi", settings.showPhotoInfo, true) {
                     save(settings.copy(showPhotoInfo = it))
                 }
@@ -637,12 +649,18 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 }
                 CameraOption("Flash màn hình", hint(caps?.front, "Chiếu sáng khi chụp camera trước"), settings.selfieFlash,
                     caps?.front == true || settings.selfieFlash) { save(settings.copy(selfieFlash = it)) }
-                CameraOption("Tăng sáng khi thiếu sáng", hint(caps?.lowLight, "Low Light Boost trên camera hỗ trợ"), settings.lowLight,
-                    caps?.lowLight == true || settings.lowLight) { save(settings.copy(lowLight = it)) }
+                CameraOption("Tăng sáng khi thiếu sáng",
+                    if (settings.engine == CameraEnginePreference.CAMERA2) "Không áp dụng với engine Camera2"
+                    else hint(caps?.lowLight, "Low Light Boost trên camera hỗ trợ"), settings.lowLight,
+                    settings.engine != CameraEnginePreference.CAMERA2 &&
+                        (caps?.lowLight == true || settings.lowLight)) { save(settings.copy(lowLight = it)) }
                 CameraOption("Chống rung xem trước", hint(caps?.stabilization, "Ổn định khung hình khi thiết bị hỗ trợ"), settings.stabilization,
                     caps?.stabilization == true || settings.stabilization) { save(settings.copy(stabilization = it)) }
-                CameraOption("Video HDR", hint(caps?.videoHdr, "HLG 10-bit khi quay video"), settings.videoHdr,
-                    caps?.videoHdr == true || settings.videoHdr) { save(settings.copy(videoHdr = it)) }
+                CameraOption("Video HDR",
+                    if (settings.engine == CameraEnginePreference.CAMERA2) "Camera2 quay SDR; HDR chỉ có ở CameraX"
+                    else hint(caps?.videoHdr, "HLG 10-bit khi quay video"), settings.videoHdr,
+                    settings.engine != CameraEnginePreference.CAMERA2 &&
+                        (caps?.videoHdr == true || settings.videoHdr)) { save(settings.copy(videoHdr = it)) }
                 CameraOption("Tối ưu tải video (thử nghiệm)", "Nén thích ứng và tiếp tục tải khi mất mạng", experimentalVideo, true) {
                     com.locket.app.ui.VideoUploadSettings.set(context, it)
                     experimentalVideo = it
@@ -661,8 +679,11 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 cameraExtensionOptions.forEach { (mode, title) ->
                     val supported = caps?.let { if (it.extensionQueryOk) mode in it.extensions else null }
                     val selected = settings.extension == mode
-                    CameraOption(title, hint(supported, "Xử lý ảnh bằng camera của hãng"), selected,
-                        supported == true || selected) { enabled ->
+                    CameraOption(title,
+                        if (settings.engine == CameraEnginePreference.CAMERA2) "Không áp dụng với engine Camera2"
+                        else hint(supported, "Xử lý ảnh bằng camera của hãng"), selected,
+                        settings.engine != CameraEnginePreference.CAMERA2 &&
+                            (supported == true || selected)) { enabled ->
                         save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE, highQualityPhoto = false))
                     }
                 }
@@ -676,6 +697,40 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = onClose) { Text("Xong", color = LocketYellow) } }
     )
 }
+// Call from CameraSettingsDialog only when both production backends are wired.
+@Composable
+private fun CameraEngineOptions(
+    selected: CameraEnginePreference,
+    onSelect: (CameraEnginePreference) -> Unit
+) {
+    Text("Engine camera", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+    Text("Áp dụng khi mở lại camera.", color = LocketTextDim, fontSize = 12.sp)
+    val options = listOf(
+        Triple(CameraEnginePreference.AUTO, "Tự động (Khuyên dùng)", "Ưu tiên CameraX, chuyển sang Camera2 khi gặp lỗi khởi tạo phù hợp"),
+        Triple(CameraEnginePreference.CAMERAX, "CameraX", "Chỉ sử dụng CameraX"),
+        Triple(CameraEnginePreference.CAMERA2, "Camera2", "Sử dụng trực tiếp API Camera2 của Android")
+    )
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        options.forEach { (engine, title, subtitle) ->
+            Row(
+                Modifier.fillMaxWidth().selectable(
+                    selected = selected == engine,
+                    onClick = { if (selected != engine) onSelect(engine) },
+                    role = Role.RadioButton
+                ).padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = selected == engine, onClick = null,
+                    colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(subtitle, color = LocketTextDim, fontSize = 12.sp, lineHeight = 16.sp)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun CameraOption(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {

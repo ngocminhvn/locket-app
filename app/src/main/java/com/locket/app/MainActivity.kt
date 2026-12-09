@@ -154,6 +154,10 @@ class MainActivity : ComponentActivity() {
     // CameraScreen still binds/unbinds use cases according to its lifecycle.
     private fun prewarmCameraProvider() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return
+        // Explicit Camera2 selection needs no CameraX provider warm-up.
+        val engine = getSharedPreferences("camera_settings", MODE_PRIVATE)
+            .getString("camera_engine", null)
+        if (engine == "camera2") return
         try {
             ProcessCameraProvider.getInstance(applicationContext)
         } catch (e: Exception) {
