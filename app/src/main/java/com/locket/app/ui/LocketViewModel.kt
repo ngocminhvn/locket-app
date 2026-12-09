@@ -2657,7 +2657,7 @@ class LocketViewModel(
             (recommendationsFetchedAt > 0 && now() - recommendationsFetchedAt < 300_000L)) return
         recommendationsJob = viewModelScope.launch {
             val dismissed = sessionManager.dismissedRecommendationUids
-            apiClient.getFriendRecommendations(dismissed.toList()).onSuccess { recs ->
+            apiClient.getFriendSuggestions(dismissed.toList()).onSuccess { recs ->
                 if (!activeAccount(account)) return@onSuccess
                 val friendUids = _friends.value.map { it.uid }.toSet()
                 val filtered = recs.filter { it.uid != account && it.uid !in friendUids && it.uid !in sessionManager.dismissedRecommendationUids }

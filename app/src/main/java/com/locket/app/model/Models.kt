@@ -104,9 +104,10 @@ data class FriendRequest(
 )
 
 /**
- * Goi y ket ban (getFriendRecommendations, bundle ~1244458).
- * Response schema goc (FriendRecommendationsResponseSchema):
- * {version: "v1", recommendations: [{user_uid, mutual_friend_count}]}.
+ * Goi y ket ban (getFriendSuggestions V2, iOS 2.74.0; thay
+ * getFriendRecommendations v1 cua Android 1.247.3).
+ * Response shape V2 chua live-verify (endpoint gate App Check, 401 khi
+ * khong co header) — parser chap nhan recommendations/suggestions.
  * Ten/avatar resolve tu fetchUsers nhu ban be (xem ApiClient).
  */
 data class RecommendedFriend(

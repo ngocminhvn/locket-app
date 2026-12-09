@@ -1496,17 +1496,23 @@ class LocketApiClient(
     }
 
     /**
-     * Goi y ket ban: getFriendRecommendations {dismissed_user_ids, version: "v1"}
-     * (bundle 1025704, callsite ~1244458; response validate bang
-     * FriendRecommendationsResponseSchema: {version: "v1",
-     * recommendations: [{user_uid, mutual_friend_count}]}).
-     * DEFENSIVE: probe 27/11 tra HTTP 401 UNAUTHENTICATED du token hop le
-     * (nghi can App Check) — moi loi (401, mang, parse, chua dang nhap)
-     * deu tra ve danh sach rong de UI an section, khong bao loi, khong
-     * hien du lieu gia. Ten/avatar resolve tu fetchUsers nhu ban be
-     * (batch 10 uid), fallback doc users/{uid}. Chua live-verify.
+     * Goi y ket ban: getFriendSuggestions {dismissed_user_ids, version: "v2"}.
+     * Thay getFriendRecommendations v1 (Android 1.247.3, iOS khong co) bang
+     * callable V2 cua iOS 2.74.0 (ServerFriendSuggestionsClientLive, literal
+     * 0x2adb400; suggestFriends cu bi thay boi callable nay).
+     * Live probe 2026-12-09 (acc test, chi doc): ca v1 lan V2 deu HTTP 401
+     * UNAUTHENTICATED khi khong co header App Check, trong khi callable
+     * thuong (getGroupsState) cung token tra 200 — endpoint goi y bi gate
+     * App Check nhu suggestFriends/getUserByUsername truoc day. Repo chua
+     * gui X-Firebase-AppCheck nen section goi y van co the trong cho toi khi
+     * co App Check token hop le; doi ten callable khong tu mo gate.
+     * DEFENSIVE: moi loi (401, mang, parse, chua dang nhap) tra danh sach
+     * rong de UI an section, khong hien du lieu gia. Response shape V2 chua
+     * live-verify duoc (401) nen parser chap nhan ca recommendations lan
+     * suggestions, uid o user_uid/uid/user_id, ban chung o
+     * mutual_friend_count/mutual_count. Ten/avatar resolve tu fetchUsers.
      */
-    suspend fun getFriendRecommendations(dismissedUserIds: List<String>): Result<List<RecommendedFriend>> = withContext(Dispatchers.IO) {
+    suspend fun getFriendSuggestions(dismissedUserIds: List<String>): Result<List<RecommendedFriend>> = withContext(Dispatchers.IO) {
         try {
             if (!ensureFreshToken()) return@withContext Result.success(emptyList())
             val payload = JsonObject().apply {
@@ -1514,32 +1520,38 @@ class LocketApiClient(
                     val arr = JsonArray()
                     dismissedUserIds.forEach { arr.add(it) }
                     add("dismissed_user_ids", arr)
-                    addProperty("version", "v1")
+                    addProperty("version", "v2")
                 })
             }
-            val response = callEndpoint("getFriendRecommendations", payload)
+            val response = callEndpoint("getFriendSuggestions", payload)
                 ?: return@withContext Result.success(emptyList())
-            val status = response.get("status")?.asInt
+            val status = response.get("status")?.takeIf { it.isJsonPrimitive }?.asInt
             if (status != null && status != 200) return@withContext Result.success(emptyList())
-            // Payload nam o response.data (phong thu them dang data.data.* nhu momentArray).
-            val payloadObj: JsonObject? = when {
-                response.has("recommendations") -> response
-                response.get("data")?.isJsonObject == true && response.getAsJsonObject("data").has("recommendations") -> response.getAsJsonObject("data")
-                response.get("data")?.isJsonObject == true && response.getAsJsonObject("data").get("data")?.isJsonObject == true -> response.getAsJsonObject("data").getAsJsonObject("data")
-                else -> null
-            }
-            val version = payloadObj?.get("version")?.takeIf { it.isJsonPrimitive }?.asString
-            if (payloadObj == null || (version != null && version != "v1")) {
-                return@withContext Result.success(emptyList())
-            }
-            val recArr = payloadObj.getAsJsonArray("recommendations") ?: JsonArray()
+            // Payload co the o response, response.data hoac response.data.data.
+            val candidates = listOfNotNull(
+                response,
+                response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject,
+                response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+            )
+            val payloadObj = candidates.firstOrNull {
+                it.has("suggestions") || it.has("recommendations")
+            } ?: return@withContext Result.success(emptyList())
+            val recArr = payloadObj.getAsJsonArray("suggestions")
+                ?: payloadObj.getAsJsonArray("recommendations")
+                ?: JsonArray()
             val recs = mutableListOf<Pair<String, Int>>()
             for (elem in recArr) {
                 if (!elem.isJsonObject) continue
                 val obj = elem.asJsonObject
-                val uid = obj.get("user_uid")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
-                if (uid.isBlank()) continue
-                val mutual = obj.get("mutual_friend_count")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val uid = listOf("user_uid", "uid", "user_id")
+                    .firstNotNullOfOrNull { key ->
+                        obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+                    } ?: continue
+                val mutual = listOf("mutual_friend_count", "mutual_count")
+                    .firstNotNullOfOrNull { key ->
+                        obj.get(key)?.takeIf { it.isJsonPrimitive }?.asInt
+                    } ?: 0
                 recs.add(uid to mutual)
             }
             if (recs.isEmpty()) return@withContext Result.success(emptyList())

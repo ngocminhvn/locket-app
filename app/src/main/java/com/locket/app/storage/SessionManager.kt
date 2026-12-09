@@ -46,7 +46,7 @@ class SessionManager(context: Context) {
         set(value) = prefs.edit().putString("streak_last_updated_yyyymmdd_" + currentUser.uid, value).apply()
 
     // Uid da an (dismiss) trong muc Goi y ket ban — goc gui lai qua
-    // dismissed_user_ids moi lan goi getFriendRecommendations
+    // dismissed_user_ids moi lan goi getFriendSuggestions
     // (bundle ~1244447, getDismissedFofUids). Luu theo uid; logout xoa
     // het prefs nen reset theo tai khoan.
     var dismissedRecommendationUids: Set<String>

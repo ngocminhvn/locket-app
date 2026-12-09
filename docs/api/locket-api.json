@@ -1062,7 +1062,7 @@
       "response_notes": "",
       "request_fields_ios": [],
       "request_fields_source": "unknown",
-      "ios_notes": "Android request_fields (for comparison only, NOT iOS): ['dismissed_user_ids', 'version'].",
+      "ios_notes": "Android request_fields (for comparison only, NOT iOS): ['dismissed_user_ids', 'version']. Live probe 2026-12-09: HTTP 401 without App Check header; repo no longer calls this, replaced by getFriendSuggestions.",
       "response_note": "Called; server returned HTTP 401 {\"error\": {\"message\": \"Unauthenticated\", \"status\": \"UNAUTHENTICATED\"}} despite a valid Bearer token — endpoint may require AppCheck or a different auth path.",
       "verified": "static"
     },
@@ -2748,7 +2748,8 @@
       "request_fields": [],
       "request_fields_unknown": true,
       "response_notes": "",
-      "verified": "static"
+      "verified": "static",
+      "ios_notes": "Live probe 2026-12-09 (test account, read-only, no App Check header): HTTP 401 UNAUTHENTICATED for payloads {}, {dismissed_user_ids,version:v2}, {version:v2}, {contacts:[]}; control callable getGroupsState with same token returned 200. Endpoint is App Check-gated like suggestFriends/getUserByUsername; request/response shape still unverified. Repo switched to this callable with {dismissed_user_ids, version:\"v2\"} and a defensive parser."
     },
     {
       "name": "getDailyMomentMetric",
