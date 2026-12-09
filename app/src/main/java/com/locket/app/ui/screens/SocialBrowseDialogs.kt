@@ -109,7 +109,7 @@ private fun formatGroupTimestamp(createdAtMs: Long): String {
 
 @Composable
 private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, emptyText: String) {
-    if (loading) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    if (loading) Spacer(Modifier.height(40.dp))
     else if (error != null) com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error)
     else if (empty) Text(emptyText)
 }
@@ -1202,7 +1202,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                         Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp),
                             contentAlignment = Alignment.Center) {
                             when {
-                                loading -> CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.dp)
+                                loading -> Unit
                                 error != null -> com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                                 else -> Text("Chưa có Rollcall trong tuần này",
                                     color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp,
@@ -1210,8 +1210,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             }
                         }
                     } else {
-                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = LocketYellow)
-                        if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                         if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
                         LazyColumn(Modifier.weight(1f), state = rollcallListState,
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
@@ -1219,7 +1218,13 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                 val uid = post.string("user_id") ?: post.string("user").orEmpty()
                                 val friend = names[uid]
                                 val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
-                                RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
+                                Box(Modifier.animateItem(
+                                    fadeInSpec = androidx.compose.animation.core.tween(150),
+                                    placementSpec = null,
+                                    fadeOutSpec = androidx.compose.animation.core.tween(120)
+                                )) {
+                                    RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
+                                }
                             }
                         }
                     }
