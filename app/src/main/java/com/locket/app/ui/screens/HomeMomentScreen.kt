@@ -600,7 +600,7 @@ internal fun OwnMomentActivityBar(
                     Text("Hoạt động", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
                     if (viewers == null && moment.id in loading) {
-                        CircularProgressIndicator(Modifier.padding(24.dp), color = LocketYellow)
+                        Spacer(Modifier.height(88.dp))
                     } else if (viewers == null) {
                         com.locket.app.ui.components.FailureDetails(errors[moment.id] ?: "Chưa tải được hoạt động", color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.padding(16.dp), onRetry = { viewModel.refreshMomentViews(moment) })
