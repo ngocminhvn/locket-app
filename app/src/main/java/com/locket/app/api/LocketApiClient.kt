@@ -41,13 +41,33 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 class LocketApiClient(
-    private val getToken: () -> String?,
-    private val getUid: () -> String?,
-    private val getRefreshToken: () -> String? = { null },
+    getToken: () -> String?,
+    getUid: () -> String?,
+    getRefreshToken: () -> String? = { null },
     private val isTokenStale: () -> Boolean = { false },
     private val tokenRefreshLock: kotlinx.coroutines.sync.Mutex = kotlinx.coroutines.sync.Mutex(),
-    private val replaceTokens: (String, String?, String?, String, String) -> Boolean = { _, _, _, _, _ -> false }
+    replaceTokens: (String, String?, String?, String, String) -> Boolean = { _, _, _, _, _ -> false }
 ) {
+    @Volatile private var invalidated = false
+    private val tokenProvider = getToken
+    private val uidProvider = getUid
+    private val refreshProvider = getRefreshToken
+    private val tokenWriter = replaceTokens
+    private val getToken: () -> String? = { if (invalidated) null else tokenProvider() }
+    private val getUid: () -> String? = { if (invalidated) null else uidProvider() }
+    private val getRefreshToken: () -> String? = { if (invalidated) null else refreshProvider() }
+    private val replaceTokens: (String, String?, String?, String, String) -> Boolean =
+        { owner, oldId, oldRefresh, nextId, nextRefresh ->
+            !invalidated && tokenWriter(owner, oldId, oldRefresh, nextId, nextRefresh)
+        }
+
+    // Retired UI clients must never read credentials belonging to the next
+    // active account, even if a Compose callback retains the old client.
+    internal fun invalidateAccountSession() {
+        invalidated = true
+        client.dispatcher.cancelAll()
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)

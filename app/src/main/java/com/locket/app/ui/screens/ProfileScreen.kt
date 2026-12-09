@@ -84,7 +84,8 @@ import java.io.ByteArrayOutputStream
 @Composable
 fun ProfileScreen(
     viewModel: LocketViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onSwitchAccounts: () -> Unit
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
@@ -369,6 +370,14 @@ fun ProfileScreen(
                 onClick = { Toast.makeText(context, "Privacy", Toast.LENGTH_SHORT).show() }
             )
 
+            Spacer(modifier = Modifier.height(16.dp))
+
+            SectionTitle("Tài khoản")
+            SettingsItem(
+                icon = { Icon(Icons.Default.Person, null, tint = Color.White) },
+                title = "Chuyển tài khoản",
+                onClick = onSwitchAccounts
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
             // Section: Vùng nguy hiểm

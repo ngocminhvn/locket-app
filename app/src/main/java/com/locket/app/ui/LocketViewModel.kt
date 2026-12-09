@@ -27,6 +27,7 @@ import com.locket.app.storage.SessionManager
 import com.locket.app.storage.db.LocketCache
 import com.locket.app.widget.LocketWidgetUpdater
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
@@ -3174,14 +3175,14 @@ class LocketViewModel(
             _isSyncing.value = true
             val res = apiClient.signInWithEmail(email, pass)
             _isSyncing.value = false
-            if (res.success && res.idToken != null) {
-                sessionManager.idToken = res.idToken
-                sessionManager.refreshToken = res.refreshToken
-                sessionManager.savedEmail = email
-                sessionManager.currentUser = sessionManager.currentUser.copy(
-                    uid = res.uid ?: "user_me",
-                    email = email
-                )
+            if (res.success && !res.idToken.isNullOrBlank() && !res.uid.isNullOrBlank()) {
+                cacheReady.await()
+                cacheClearJob?.join()
+                val installed = withContext(Dispatchers.IO) {
+                    runCatching { sessionManager.installAuthenticatedAccount(User(uid = res.uid, email = email),
+                        res.idToken, res.refreshToken, email) }.getOrDefault(false)
+                }
+                if (!installed) { onError("Không thể lưu phiên đăng nhập an toàn"); return@launch }
                 _currentUser.value = sessionManager.currentUser
                 restoreDeletedMomentIds(sessionManager.currentUser.uid)
                 _isLoggedIn.value = true
@@ -3212,12 +3213,14 @@ class LocketViewModel(
             _isSyncing.value = true
             val res = apiClient.checkVerificationCode(phone, code)
             _isSyncing.value = false
-            if (res.success && res.idToken != null) {
-                sessionManager.idToken = res.idToken
-                sessionManager.refreshToken = res.refreshToken
-                sessionManager.currentUser = sessionManager.currentUser.copy(
-                    uid = res.uid ?: "user_me"
-                )
+            if (res.success && !res.idToken.isNullOrBlank() && !res.uid.isNullOrBlank()) {
+                cacheReady.await()
+                cacheClearJob?.join()
+                val installed = withContext(Dispatchers.IO) {
+                    runCatching { sessionManager.installAuthenticatedAccount(User(uid = res.uid),
+                        res.idToken, res.refreshToken, null) }.getOrDefault(false)
+                }
+                if (!installed) { onError("Không thể lưu phiên đăng nhập an toàn"); return@launch }
                 _currentUser.value = sessionManager.currentUser
                 restoreDeletedMomentIds(sessionManager.currentUser.uid)
                 _isLoggedIn.value = true
@@ -3242,6 +3245,19 @@ class LocketViewModel(
     }
 
     private var logoutJob: Job? = null
+
+    internal fun canChangeAccount(): Boolean =
+        logoutJob?.isActive != true && uploadJob?.isActive != true &&
+            !chatSends.children.any { it.isActive } && _pendingChat.value.none { !it.acknowledged }
+
+    // Called from outside viewModelScope; drain every owned request before
+    // changing credentials. Durable unsent media is retained for its owner.
+    internal suspend fun stopForAccountChange() {
+        setForeground(false)
+        _isLoggedIn.value = false
+        apiClient.invalidateAccountSession()
+        viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+    }
 
     fun logout(onDone: () -> Unit = {}) {
         if (logoutJob?.isActive == true) return

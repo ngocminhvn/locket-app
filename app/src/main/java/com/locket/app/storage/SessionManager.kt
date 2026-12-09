@@ -13,6 +13,7 @@ class SessionManager(context: Context) {
     private val gson = Gson()
 
     internal val tokenRefreshLock = kotlinx.coroutines.sync.Mutex()
+    internal val accountTransitionLock = kotlinx.coroutines.sync.Mutex()
 
     @Synchronized
     internal fun replaceTokens(
@@ -142,14 +143,155 @@ class SessionManager(context: Context) {
         get() = prefs.getBoolean("room_cache_clear_pending", false)
         set(value) = prefs.edit().putBoolean("room_cache_clear_pending", value).apply()
 
-    internal var avatarGeneration = 0L
+    @Volatile internal var avatarGeneration = 0L
         private set
+
+    // Inactive sessions are encrypted separately, with UID-bound associated data.
+    // Keep the active keys unchanged for compatibility with existing consumers.
+    internal class SavedSession(
+        val user: User, val id: String, val refresh: String?,
+        val email: String?, val obtainedAt: Long
+    ) {
+        override fun toString() = "SavedSession(redacted)"
+    }
+
+    private val accountPrefix = "saved_account:"
+    private fun accountKey(uid: String) = accountPrefix + uid
+
+    private fun encodeAccount(session: SavedSession): String {
+        val json = com.google.gson.JsonObject().apply {
+            add("user", gson.toJsonTree(session.user))
+            addProperty("id", session.id)
+            addProperty("refresh", session.refresh)
+            addProperty("email", session.email)
+            addProperty("obtainedAt", session.obtainedAt)
+        }
+        return SecureSessionTokens.encode(accountKey(session.user.uid), json.toString())
+    }
+
+    internal fun savedSession(uid: String): SavedSession? = synchronized(SecureSessionTokens.lock) {
+        if (uid.isBlank()) return@synchronized null
+        val key = accountKey(uid)
+        if (!SecureSessionTokens.hasEncryptedValue(prefs, key)) return@synchronized null
+        val raw = SecureSessionTokens.read(prefs, key) ?: return@synchronized null
+        runCatching {
+            val json = gson.fromJson(raw, com.google.gson.JsonObject::class.java)
+            fun str(key: String) = json.get(key)?.takeUnless { it.isJsonNull }?.asString
+            val user = gson.fromJson(json.get("user"), User::class.java)
+            require(user.uid == uid)
+            SavedSession(user, checkNotNull(str("id")).also { require(it.isNotBlank()) },
+                str("refresh"), str("email"), json.get("obtainedAt").asLong)
+        }.getOrNull()
+    }
+
+    internal fun savedAccounts(): List<User> = synchronized(SecureSessionTokens.lock) {
+        prefs.all.keys.asSequence().filter { it.startsWith(accountPrefix) }
+            .mapNotNull { savedSession(it.removePrefix(accountPrefix)) }
+            .filter { it.user.uid != currentUser.uid || !isLoggedIn }
+            .map { it.user.copy(email = it.user.email.ifBlank { it.email.orEmpty() }) }
+            .sortedBy { it.displayName.ifBlank { it.email.ifBlank { it.uid } } }
+            .toList()
+    }
+
+    internal fun updateSavedTokens(old: SavedSession, nextId: String, nextRefresh: String): Boolean =
+        synchronized(SecureSessionTokens.lock) {
+            val stored = savedSession(old.user.uid) ?: return@synchronized false
+            if (stored.id != old.id || stored.refresh != old.refresh) return@synchronized false
+            val next = SavedSession(stored.user, nextId, nextRefresh, stored.email, System.currentTimeMillis())
+            val key = accountKey(old.user.uid)
+            val encrypted = encodeAccount(next)
+            val ok = prefs.edit().putString(key, encrypted).commit()
+            SecureSessionTokens.clearMemory()
+            ok
+        }
+
+    private fun accountScoped(key: String): Boolean =
+        key.startsWith("aux:") || key.startsWith("feed_sync_token_") ||
+            key.startsWith("streak_last_updated_yyyymmdd_") || key.startsWith("dismissed_recommendations_")
+
+    private fun belongsTo(key: String, owner: String): Boolean =
+        key.startsWith("aux:$owner:") || key == "feed_sync_token_$owner" ||
+            key == "streak_last_updated_yyyymmdd_$owner" || key == "dismissed_recommendations_$owner"
+
+    private fun clearActive(editor: SharedPreferences.Editor, owner: String, forget: Boolean) {
+        for (key in prefs.all.keys) {
+            val keep = when {
+                key.startsWith(accountPrefix) -> !forget || key != accountKey(owner)
+                accountScoped(key) -> !forget || !belongsTo(key, owner)
+                key == "show_view_count" && !forget -> true
+                else -> false
+            }
+            if (!keep) editor.remove(key)
+        }
+        // Room is shared by the active account. Never retain a delta cursor
+        // across a full cache reset; otherwise a subsequent sync can miss rows.
+        editor.remove("feed_sync_token_$owner").putBoolean("room_cache_clear_pending", true)
+    }
+
+    @Synchronized
+    internal fun pauseActiveAccount(): Boolean = synchronized(SecureSessionTokens.lock) {
+        val user = currentUser
+        val token = idToken
+        if (user.uid.isBlank() && token.isNullOrBlank()) return@synchronized true
+        if (user.uid.isBlank() || user.uid == "user_me" || token.isNullOrBlank()) return@synchronized false
+        val saved = SavedSession(user, token, refreshToken, savedEmail, tokenObtainedAtMs)
+        val encrypted = encodeAccount(saved)
+        val editor = prefs.edit()
+        clearActive(editor, user.uid, forget = false)
+        editor.putString(accountKey(user.uid), encrypted)
+        val committed = editor.commit()
+        avatarGeneration++
+        decodedUser = null
+        SecureSessionTokens.clearMemory()
+        committed
+    }
+
+    @Synchronized
+    internal fun activateSavedAccount(uid: String): Boolean = synchronized(SecureSessionTokens.lock) {
+        val saved = savedSession(uid) ?: return@synchronized false
+        if (roomCacheClearPending || currentUser.uid.isNotBlank() || !idToken.isNullOrBlank()) return@synchronized false
+        installSession(saved)
+    }
+
+    @Synchronized
+    internal fun installAuthenticatedAccount(user: User, id: String, refresh: String?, email: String?): Boolean =
+        synchronized(SecureSessionTokens.lock) {
+            if (user.uid.isBlank() || user.uid == "user_me" || id.isBlank() ||
+                isLoggedIn || roomCacheClearPending) return@synchronized false
+            // A previously unreadable legacy credential may be renewed by its
+            // owner, but must not accidentally inherit another account's data.
+            if (currentUser.uid.isNotBlank() && currentUser.uid != user.uid) return@synchronized false
+            installSession(SavedSession(user, id, refresh, email, System.currentTimeMillis()))
+        }
+
+    private fun installSession(session: SavedSession): Boolean {
+        val encryptedId = SecureSessionTokens.encode("id_token", session.id)
+        val encryptedRefresh = session.refresh?.let { SecureSessionTokens.encode("refresh_token", it) }
+        val json = gson.toJson(session.user)
+        val committed = prefs.edit().putString("id_token", encryptedId)
+            .putString("refresh_token", encryptedRefresh)
+            .putLong("id_token_obtained_at", session.obtainedAt)
+            .putString("saved_email", session.email)
+            .putString("current_user", json)
+            .remove(accountKey(session.user.uid))
+            .commit()
+        avatarGeneration++
+        decodedUser = null
+        SecureSessionTokens.clearMemory()
+        if (committed) {
+            SecureSessionTokens.remember("id_token", encryptedId, session.id)
+            SecureSessionTokens.remember("refresh_token", encryptedRefresh, session.refresh)
+        }
+        return committed
+    }
 
     @Synchronized
     fun logout() {
         synchronized(SecureSessionTokens.lock) {
             avatarGeneration++
-            prefs.edit().clear().putBoolean("room_cache_clear_pending", true).apply()
+            val editor = prefs.edit()
+            clearActive(editor, currentUser.uid, forget = true)
+            editor.apply()
             decodedUser = null
             SecureSessionTokens.clearMemory()
         }

@@ -87,8 +87,9 @@ class WidgetRefreshWorker(context: Context, params: WorkerParameters) : Coroutin
         val owner = inputData.getString(WidgetRefreshJob.OWNER).orEmpty()
         val automatic = inputData.getBoolean(WidgetRefreshJob.AUTOMATIC, true)
         val generation = inputData.getLong(WidgetRefreshJob.GENERATION, 0L)
+        val accountGeneration = session.avatarGeneration
         fun active() = owner.isNotBlank() && session.isLoggedIn &&
-            session.currentUser.uid == owner && WidgetRefreshReceiver.hasWidgets(app)
+            session.currentUser.uid == owner && session.avatarGeneration == accountGeneration && WidgetRefreshReceiver.hasWidgets(app)
         fun retryOrStop(): Result = if (!active()) Result.success()
             else if (runAttemptCount < 2) Result.retry() else Result.failure()
 

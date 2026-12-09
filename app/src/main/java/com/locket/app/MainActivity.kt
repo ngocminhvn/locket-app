@@ -46,6 +46,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -64,6 +67,15 @@ import com.locket.app.ui.theme.compactLabelSize
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
     private var sessionStartupReady = false
+    private var accountChanging by mutableStateOf(false)
+    private var addAccountOnStart = false
+    private var accountRestartPending = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("add_account", addAccountOnStart)
+        outState.putBoolean("account_restart", accountRestartPending)
+        super.onSaveInstanceState(outState)
+    }
     private var deferredStartupIntent = false
     private val initialPermissions = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
@@ -166,6 +178,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        addAccountOnStart = savedInstanceState?.getBoolean("add_account") == true
+        if (savedInstanceState?.getBoolean("account_restart") == true) {
+            setIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER))
+        }
         enableEdgeToEdge()
         initialPermissionsReady = getSharedPreferences("startup_permissions", MODE_PRIVATE).getBoolean("requested", false)
         val sessionManager = (application as LocketApplication).sessionManager
@@ -200,12 +217,14 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val unreadable = withContext(Dispatchers.IO) {
-                sessionManager.warmSessionTokens()
-                if (sessionManager.hasUnreadableIdToken() && !sessionManager.refreshToken.isNullOrBlank() &&
-                    !sessionManager.roomCacheClearPending && sessionManager.currentUser.uid.isNotBlank()) {
-                    kotlinx.coroutines.withTimeoutOrNull(8_000L) { apiClient.recoverMissingIdToken() }
+                sessionManager.accountTransitionLock.withLock {
+                    sessionManager.warmSessionTokens()
+                    if (sessionManager.hasUnreadableIdToken() && !sessionManager.refreshToken.isNullOrBlank() &&
+                        !sessionManager.roomCacheClearPending && sessionManager.currentUser.uid.isNotBlank()) {
+                        kotlinx.coroutines.withTimeoutOrNull(8_000L) { apiClient.recoverMissingIdToken() }
+                    }
+                    sessionManager.hasUnreadableIdToken()
                 }
-                sessionManager.hasUnreadableIdToken()
             }
             if (savedInstanceState == null || deferredStartupIntent) {
                 readSharedInvite(intent)
@@ -218,6 +237,111 @@ class MainActivity : ComponentActivity() {
             if (sessionManager.isLoggedIn) prewarmCameraProvider()
             initializeUi(sessionManager, apiClient)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) onSessionStarted()
+        }
+    }
+
+    // Refresh an inactive credential without exposing it as the active
+    // session. Failure leaves the current account untouched.
+    private suspend fun checkSavedAccount(uid: String): Boolean = withContext(Dispatchers.IO) {
+        val session = (application as LocketApplication).sessionManager
+        var saved = session.savedSession(uid) ?: return@withContext false
+        val detached = LocketApiClient(
+            getToken = { saved.id }, getUid = { uid }, getRefreshToken = { saved.refresh },
+            isTokenStale = { saved.obtainedAt <= 0 || System.currentTimeMillis() - saved.obtainedAt > 50 * 60 * 1000L },
+            replaceTokens = { owner, previousId, previousRefresh, nextId, nextRefresh ->
+                if (owner != uid || previousId != saved.id || previousRefresh != saved.refresh ||
+                    !session.updateSavedTokens(saved, nextId, nextRefresh)) false
+                else {
+                    saved = com.locket.app.storage.SessionManager.SavedSession(
+                        saved.user, nextId, nextRefresh, saved.email, System.currentTimeMillis())
+                    true
+                }
+            }
+        )
+        detached.ensureFreshToken()
+    }
+
+    private fun changeAccount(viewModel: LocketViewModel, targetUid: String?) {
+        if (accountChanging || targetUid != null && targetUid == viewModel.sessionManager.currentUser.uid && viewModel.sessionManager.isLoggedIn) return
+        val session = viewModel.sessionManager
+        val app = application as LocketApplication
+        val store = viewModelStore
+        fun notice(message: String) = android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+        if (!viewModel.canChangeAccount()) {
+            notice("Hãy hoàn tất việc gửi ảnh hoặc tin nhắn trước khi chuyển tài khoản.")
+            return
+        }
+        if (session.currentUser.uid == "user_me") {
+            notice("Vui lòng đăng nhập bằng email hoặc số điện thoại để sử dụng nhiều tài khoản.")
+            return
+        }
+        accountChanging = true
+        sessionStartupReady = false
+        lifecycleScope.launch {
+            var stopped = false
+            var switched = false
+            try {
+                session.accountTransitionLock.withLock {
+                    if (targetUid != null && !checkSavedAccount(targetUid)) {
+                        notice("Không thể xác thực phiên đã lưu. Hãy kiểm tra mạng hoặc đăng nhập lại bằng Thêm tài khoản.")
+                        return@withLock
+                    }
+                    if (!viewModel.canChangeAccount()) {
+                        notice("Hãy hoàn tất thao tác đang gửi trước khi chuyển tài khoản.")
+                        return@withLock
+                    }
+                    // Finish the credential/cache transaction even if the
+                    // Activity rotates. Startup waits for this same mutex.
+                    withContext(NonCancellable) {
+                        stopped = true
+                        val oldOwner = session.currentUser.uid
+                        viewModel.stopForAccountChange()
+                        try {
+                            if (session.isLoggedIn) com.locket.app.push.PushBridge.beforeLogout(app, switchingAccount = true)
+                            com.locket.app.widget.WidgetRefreshJob.cancel(app)
+                            com.locket.app.push.ChatNotificationJob.cancel(app)
+                            com.locket.app.push.FriendRequestPushJob.cancel(app)
+                            val paused = withContext(Dispatchers.IO) { session.pauseActiveAccount() }
+                            check(paused) { "Unable to preserve session" }
+                            app.avatarProfiles.onLogout()
+                            app.ownAvatarStore.hide(oldOwner)
+                            app.clearMessageNotifications()
+                            com.locket.app.widget.LocketWidgetUpdater.clearRenderedCache(app)
+                            // The Room tables are shared; purge them before a
+                            // different UID can become active, including after a crash.
+                            com.locket.app.widget.LocketWidgetUpdater.updateAll(app).join()
+                            withContext(Dispatchers.IO) {
+                                if (session.roomCacheClearPending) app.cache.clearAll()
+                            }
+                            if (targetUid != null) {
+                                val restored = withContext(Dispatchers.IO) { session.activateSavedAccount(targetUid) }
+                                check(restored) { "Unable to activate saved session" }
+                                com.locket.app.widget.LocketWidgetUpdater.updateAll(app)
+                            }
+                            switched = true
+                        } finally {
+                            com.locket.app.push.PushBridge.afterLogout()
+                            store.clear()
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice("Không thể chuyển tài khoản. Hãy chọn lại phiên đã lưu hoặc đăng nhập lại.")
+            } finally {
+                if (!isDestroyed && !isFinishing) {
+                    if (stopped) {
+                        accountRestartPending = true
+                        addAccountOnStart = switched && targetUid == null
+                        recreate()
+                    } else {
+                        accountChanging = false
+                        sessionStartupReady = true
+                        onSessionStarted()
+                    }
+                }
+            }
         }
     }
 
@@ -244,6 +368,15 @@ class MainActivity : ComponentActivity() {
                     }
                     return@LocketTheme
                 }
+                if (accountChanging) {
+                    Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            androidx.compose.material3.CircularProgressIndicator()
+                            Text("Đang chuyển tài khoản…", color = Color.White, modifier = Modifier.padding(top = 16.dp))
+                        }
+                    }
+                    return@LocketTheme
+                }
                 com.locket.app.ui.components.FailureHost()
                 val isLoggedIn by viewModel.isLoggedInFlow.collectAsState()
                 com.locket.app.ui.screens.LocketUpdateHost(loggedIn = isLoggedIn) {
@@ -253,6 +386,11 @@ class MainActivity : ComponentActivity() {
                 var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intent.getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
                 var showFriendsScreen by remember { mutableStateOf(false) }
                 var showProfileScreen by remember { mutableStateOf(false) }
+                var showAccountPicker by remember { mutableStateOf(false) }
+                var hasSavedAccounts by remember(isLoggedIn) { mutableStateOf(false) }
+                LaunchedEffect(isLoggedIn) {
+                    hasSavedAccounts = withContext(Dispatchers.IO) { sessionManager.savedAccounts().isNotEmpty() }
+                }
                 var notificationRollcallOpen by remember(isLoggedIn) { mutableStateOf(false) }
                 var notificationRollcallTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
                 var notificationGroupTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
@@ -267,10 +405,11 @@ class MainActivity : ComponentActivity() {
                     "chat" -> 2
                     else -> -1
                 }
-                val tabStateHolder = rememberSaveableStateHolder()
+                // Keep saved tab state scoped to the active account.
+                val gridOwner by viewModel.currentUser.collectAsState()
+                val tabStateHolder = key(gridOwner.uid) { rememberSaveableStateHolder() }
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
-                val gridOwner by viewModel.currentUser.collectAsState()
                 // Retain the last Home/Moment palette across chat-detail navigation.
                 var mainAmbient by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                 val momentBadges = (application as LocketApplication).momentBadgeStore
@@ -290,7 +429,8 @@ class MainActivity : ComponentActivity() {
                     if (isLoggedIn) com.locket.app.push.PushBridge.schedule(applicationContext)
                     if (!isLoggedIn) {
                         com.locket.app.ui.components.clearReportedFailures()
-                        currentScreen = "welcome"
+                        currentScreen = if (addAccountOnStart) "login" else "welcome"
+                        addAccountOnStart = false
                         showProfileScreen = false
                         showFriendsScreen = false
                         activeChatFriend = null
@@ -473,7 +613,8 @@ class MainActivity : ComponentActivity() {
                                     onLoginSuccess = { currentScreen = "camera" }
                                 )
                             } else {
-                                WelcomeScreen(onNavigateToLogin = { currentScreen = "login" })
+                                WelcomeScreen(onNavigateToLogin = { currentScreen = "login" },
+                                    onSavedAccounts = if (hasSavedAccounts) ({ showAccountPicker = true }) else null)
                             }
                         }
                         widgetRequest != null && isLoggedIn -> {
@@ -484,7 +625,8 @@ class MainActivity : ComponentActivity() {
                         showProfileScreen -> {
                             ProfileScreen(
                                 viewModel = viewModel,
-                                onBack = { showProfileScreen = false }
+                                onBack = { showProfileScreen = false },
+                                onSwitchAccounts = { showAccountPicker = true }
                             )
                         }
                         showFriendsScreen -> {
@@ -838,6 +980,21 @@ class MainActivity : ComponentActivity() {
 
                             }
                         }
+                    }
+                    if (showAccountPicker) {
+                        AccountSwitcherDialog(
+                            session = sessionManager,
+                            activeUser = gridOwner.takeIf { isLoggedIn },
+                            onDismiss = { showAccountPicker = false },
+                            onSelect = { uid ->
+                                showAccountPicker = false
+                                changeAccount(viewModel, uid)
+                            },
+                            onAdd = {
+                                showAccountPicker = false
+                                if (isLoggedIn) changeAccount(viewModel, null) else currentScreen = "login"
+                            }
+                        )
                     }
                     if (isLoggedIn) uploadFailures.firstOrNull { it.showBanner && it.id !in hiddenUploadFailures }?.let { failure ->
                         com.locket.app.ui.components.FailureBanner(

@@ -25,7 +25,8 @@ import com.locket.app.ui.components.MediaAsyncImage
 
 @Composable
 fun WelcomeScreen(
-    onNavigateToLogin: () -> Unit
+    onNavigateToLogin: () -> Unit,
+    onSavedAccounts: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -193,6 +194,9 @@ fun WelcomeScreen(
                     .padding(horizontal = 28.dp, vertical = 12.dp)
             )
 
+            if (onSavedAccounts != null) {
+                TextButton(onClick = onSavedAccounts) { Text("Chuyển tài khoản đã lưu", color = LocketYellow) }
+            }
             Spacer(modifier = Modifier.height(12.dp))
         }
     }

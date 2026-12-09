@@ -11,7 +11,7 @@ import android.os.IBinder
 internal object PushBridge {
     fun schedule(context: Context) = Unit
     fun reconcileWidgetTopic(context: Context, forceOff: Boolean = false, tokenChanged: Boolean = false) = Unit
-    suspend fun beforeLogout(context: Context) = Unit
+    suspend fun beforeLogout(context: Context, switchingAccount: Boolean = false) = Unit
     fun afterLogout() = Unit
 }
 

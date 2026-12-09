@@ -39,7 +39,9 @@ class FriendRequestPushWorker(context: Context, params: WorkerParameters) : Coro
         val app = applicationContext as LocketApplication
         val session = app.sessionManager
         val owner = session.currentUser.uid
-        fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
+        val generation = session.avatarGeneration
+        fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner &&
+            session.avatarGeneration == generation
         if (!active() || owner != expectedOwner) return true
         val api = LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },

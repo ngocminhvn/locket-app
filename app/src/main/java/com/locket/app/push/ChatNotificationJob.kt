@@ -69,7 +69,9 @@ class ChatNotificationJob : JobService() {
         val app = application as LocketApplication
         val session = app.sessionManager
         val owner = session.currentUser.uid
-        fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner
+        val generation = session.avatarGeneration
+        fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner &&
+            session.avatarGeneration == generation
         if (!active() || owner != expectedOwner) return true
         if (isAppInForeground(app) && ActivePushChat.matches(owner, conversationId)) {
             app.cancelChatMessage(conversationId)
@@ -158,6 +160,10 @@ class ChatNotificationJob : JobService() {
         private const val EXTRA_OWNER = "owner"
         private const val EXTRA_CONVERSATION = "conversationId"
         private const val SEEN_PREFIX = "chat_notified:"
+
+        fun cancel(context: Context) {
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+        }
 
         fun schedule(context: Context, conversationId: String?) {
             if (conversationId.isNullOrBlank()) return

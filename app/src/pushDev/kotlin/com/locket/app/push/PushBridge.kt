@@ -119,7 +119,7 @@ internal object PushBridge {
         if (result != JobScheduler.RESULT_SUCCESS) Log.w(TAG, "Registration job not scheduled")
     }
 
-    suspend fun beforeLogout(context: Context) {
+    suspend fun beforeLogout(context: Context, switchingAccount: Boolean = false) {
         loggingOut = true
         WidgetRefreshJob.cancel(context)
         if (isWidgetCronConfigured(context)) {
@@ -134,6 +134,7 @@ internal object PushBridge {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
             FriendRequestPushJob.cancel(context)
             Log.i(TAG, "DIAG logout; push registration left unchanged")
+            check(!switchingAccount) { "Account switching requires non-diagnostic push configuration" }
             return
         }
         try {
@@ -176,11 +177,27 @@ internal object PushBridge {
             runCatching {
                 messaging(context)?.let { fcm ->
                     fcm.isAutoInitEnabled = false
-                    fcm.deleteToken().addOnCompleteListener { task ->
-                        Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+                    if (switchingAccount) {
+                        // Do not race new-account registration against asynchronous
+                        // deletion of the old installation's FCM token.
+                        val revoked = withTimeoutOrNull(10_000L) {
+                            suspendCancellableCoroutine<Boolean> { continuation ->
+                                fcm.deleteToken().addOnCompleteListener { task ->
+                                    if (continuation.isActive) continuation.resume(task.isSuccessful)
+                                }
+                            }
+                        }
+                        check(revoked == true) { "Unable to revoke previous notification token" }
+                    } else {
+                        fcm.deleteToken().addOnCompleteListener { task ->
+                            Log.i(TAG, if (task.isSuccessful) "Local token revoked" else "Local token revocation failed")
+                        }
                     }
                 }
-            }.onFailure { Log.w(TAG, "Local token revocation could not start") }
+            }.onFailure {
+                Log.w(TAG, "Local token revocation could not complete")
+                if (switchingAccount) throw it
+            }
         }
     }
 
