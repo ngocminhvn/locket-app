@@ -8,14 +8,14 @@
       "live_verified_2026_11_27": 11
     },
     "ios": {
-      "file": "locket-api-2.34.0.json",
-      "app": "com.locket.Locket 2.34.0 build 4 (native Swift)",
-      "entries": 81,
-      "live_verified_2026_11_27": 11
+      "file": "locket-new.ipa (static REA 2026-12-09, report rea-2.74.0-api-diff.md)",
+      "app": "com.locket.Locket 2.74.0 build 4874 (native Swift)",
+      "entries": 92,
+      "previous": "2.34.0 build 4 REA (locket-api-2.34.0.json), evidence kept per-endpoint"
     },
-    "merged_endpoints": 82,
+    "merged_endpoints": 92,
     "merged_live_verified": 19,
-    "note": "Android 80 + iOS-only postCelebrityMoment + live-discovered getRollcallHistory = 82 unique callables. getMomentOverlayData is an Android callable #81 outside the 80-spec, absent on iOS (see outside_spec_notes)."
+    "note": "82 endpoints pre-2.74.0 REA + 7 new on iOS 2.74.0 (getMomentOverlayData, getMomentOverlayRecommendations, getFriendSuggestions, getDailyMomentMetric, getPendingGroupInvitePreview, setBirthdaySharingEnabled, fetchInviteResponseByDynamicLink) + 3 camera-filter callables present since iOS <=2.34.0 but previously unlisted (createFilter, deleteFilter, generateFilteredImage) = 92. iOS 2.74.0: 75 of the original 82 verified present, 6 absent, createGroup not directly extracted."
   },
   "anonymization": {
     "statement": "All example values are synthetic noise. Real user ids, names, captions, message text, image URLs, tokens, hashes and moment/group/message ids from live tests were replaced; field names, types, envelope shapes, HTTP statuses and measured numbers are preserved.",
@@ -47,8 +47,8 @@
     "ios": {
       "platform": "iOS",
       "bundle_id": "com.locket.Locket",
-      "version_name": "2.34.0",
-      "version_code": "4",
+      "version_name": "2.74.0",
+      "version_code": "4874",
       "min_os": "15.0",
       "stack": "Native Swift (SwiftUI + The Composable Architecture), no React Native / Hermes"
     }
@@ -160,10 +160,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal __cstring 0x2f53ea0, xref 0x1028cadb8"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal __cstring 0x2f53ea0, xref 0x1028cadb8"
         }
       },
       "request_fields": [
@@ -188,10 +188,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53cd0, xref 0x1028ce5b4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53cd0, xref 0x1028ce5b4"
         }
       },
       "request_fields": [
@@ -216,10 +216,10 @@
         },
         "ios": {
           "present": false,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.1: 0 hit in whole binary (32 chars, cannot be small-string). iOS has no V2/recaptcha branch"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments) | 2.34.0: part2 §1.1: 0 hit in whole binary (32 chars, cannot be small-string). iOS has no V2/recaptcha branch"
         }
       },
       "request_fields": [
@@ -248,10 +248,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal __cstring 0x2f53fb0, xref 0x1028c426c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal __cstring 0x2f53fb0, xref 0x1028c426c"
         }
       },
       "request_fields": [
@@ -278,10 +278,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53c30, xref 0x1028c0ce0"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53c30, xref 0x1028c0ce0"
         }
       },
       "request_fields": [
@@ -306,10 +306,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53c50, xref 0x1028bed68"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53c50, xref 0x1028bed68"
         }
       },
       "request_fields": [
@@ -334,10 +334,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x2, literal 0x2f53ec0, xref 0x1028bbc54, 0x1028bbdd4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x2, literal 0x2f53ec0, xref 0x1028bbc54, 0x1028bbdd4"
         }
       },
       "request_fields": [
@@ -365,10 +365,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: SMALL, small-string at 0x1028c3274 (\"setUsern\"+\"ame\"+count 11); NOT V2 (word2 decodes to setUsername, §5.1)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: SMALL, small-string at 0x1028c3274 (\"setUsern\"+\"ame\"+count 11); NOT V2 (word2 decodes to setUsername, §5.1)"
         }
       },
       "request_fields": [
@@ -393,10 +393,10 @@
         },
         "ios": {
           "present": false,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.1: single site builds setUsername only; no setUsernameV2"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments) | 2.34.0: part2 §1.1: single site builds setUsername only; no setUsernameV2"
         }
       },
       "request_fields": [
@@ -424,10 +424,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53d90, xref 0x1028cc710"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53d90, xref 0x1028cc710"
         }
       },
       "request_fields": [
@@ -451,11 +451,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
+          "present": true,
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.1: 0 hit (16 chars)"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: 0 hit (16 chars)"
         }
       },
       "request_fields": [
@@ -483,10 +483,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x2, literal 0x2f0bfd0 (+ stub Unimplemented: 'AuthManagerClient.updateEmailAddress' 0x2f0bff0); xref 0x101b2a098, 0x1028bf4ac"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x2, literal 0x2f0bfd0 (+ stub Unimplemented: 'AuthManagerClient.updateEmailAddress' 0x2f0bff0); xref 0x101b2a098, 0x1028bf4ac"
         }
       },
       "request_fields": [
@@ -511,10 +511,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x2, literal 0x2f53cf0 (validateEmailAddress(_:operation:)); xref 0x1028bdc74, 0x1028bdde0"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x2, literal 0x2f53cf0 (validateEmailAddress(_:operation:)); xref 0x1028bdc74, 0x1028bdde0"
         }
       },
       "request_fields": [
@@ -543,10 +543,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53b30, xref 0x1028c2a6c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53b30, xref 0x1028c2a6c"
         }
       },
       "request_fields": [
@@ -570,10 +570,10 @@
         },
         "ios": {
           "present": false,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.1: 0 hit (18 chars). No V2/recaptcha"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments) | 2.34.0: part2 §1.1: 0 hit (18 chars). No V2/recaptcha"
         }
       },
       "request_fields": [
@@ -601,10 +601,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.1: XREF x1, literal 0x2f53e20 (verifyEditedPhoneNumber(verificationId:code:)); xref 0x1028cbeb8"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.1: XREF x1, literal 0x2f53e20 (verifyEditedPhoneNumber(verificationId:code:)); xref 0x1028cbeb8"
         }
       },
       "request_fields": [
@@ -630,10 +630,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: SMALL, small-string pair at 0x10158e1e4 + 0x10158e1f4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: SMALL, small-string pair at 0x10158e1e4 + 0x10158e1f4"
         }
       },
       "request_fields": [
@@ -663,10 +663,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "widget",
-          "evidence": "part2 §1.2: ABSENT from main binary (0 hit __cstring/small-string, 17 chars). Only in PlugIns/LocketWidgetExtension.appex/LocketWidgetExtension, WidgetMomentFetch.swift"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: ABSENT from main binary (0 hit __cstring/small-string, 17 chars). Only in PlugIns/LocketWidgetExtension.appex/LocketWidgetExtension, WidgetMomentFetch.swift"
         }
       },
       "request_fields": [
@@ -718,10 +718,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: SMALL x2, small-string pairs at 0x1015986d4/0x1015986e4 and 0x101599874/0x101599884"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: SMALL x2, small-string pairs at 0x1015986d4/0x1015986e4 and 0x101599874/0x101599884"
         }
       },
       "request_fields": [
@@ -746,10 +746,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: XREF x1, literal 0x2ef5310, xref 0x1015ee47c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: XREF x1, literal 0x2ef5310, xref 0x1015ee47c"
         }
       },
       "request_fields": [
@@ -778,10 +778,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: XREF x2, literal 0x2ef0650, xref 0x101590f10, 0x1015a2a18"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: XREF x2, literal 0x2ef0650, xref 0x101590f10, 0x1015a2a18"
         }
       },
       "request_fields": [
@@ -807,10 +807,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: XREF x2, literal 0x2ef0550, xref 0x1015937a8, 0x1015a2ed0"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: XREF x2, literal 0x2ef0550, xref 0x1015937a8, 0x1015a2ed0"
         }
       },
       "request_fields": [
@@ -835,10 +835,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2 + §5.3: SMALL, small-string at 0x101c582e0; csel vs postCelebrityMoment by flag at 0x101c5847c. NOT in __cstring"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2 + §5.3: SMALL, small-string at 0x101c582e0; csel vs postCelebrityMoment by flag at 0x101c5847c. NOT in __cstring"
         }
       },
       "request_fields": [
@@ -874,10 +874,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: SMALL x2, small-string pairs at 0x1015976e0/0x1015976f0 and 0x1015a4684/0x1015a4694; __cstring only has stub Unimplemented: 'MomentManagerClient.reactToMoment' (0x2ef0880)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: SMALL x2, small-string pairs at 0x1015976e0/0x1015976f0 and 0x1015a4684/0x1015a4694; __cstring only has stub Unimplemented: 'MomentManagerClient.reactToMoment' (0x2ef0880)"
         }
       },
       "request_fields": [
@@ -905,10 +905,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.2: SMALL x2, small-string at 0x100fe6fd8, 0x100fea014; __cstring only has stub Unimplemented: 'BlockClient.reportMoment' (0x2ec15a0)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.2: SMALL x2, small-string at 0x100fe6fd8, 0x100fea014; __cstring only has stub Unimplemented: 'BlockClient.reportMoment' (0x2ec15a0)"
         }
       },
       "request_fields": [
@@ -934,10 +934,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5d50, xref 0x100ae0b80, 0x1016664d4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2ea5d50, xref 0x100ae0b80, 0x1016664d4"
         }
       },
       "request_fields": [
@@ -965,10 +965,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: SMALL, small-string at 0x100fe5c94 (\"blockFri\"+\"end\"+count 11), tail-call helper callable 0x100171b1c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: SMALL, small-string at 0x100fe5c94 (\"blockFri\"+\"end\"+count 11), tail-call helper callable 0x100171b1c"
         }
       },
       "request_fields": [
@@ -992,10 +992,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2e9e290, xref 0x1009f4368, 0x1028b3bb4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2e9e290, xref 0x1009f4368, 0x1028b3bb4"
         }
       },
       "request_fields": [
@@ -1020,10 +1020,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5b80, xref 0x100ae2970, 0x10165cf60"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2ea5b80, xref 0x100ae2970, 0x10165cf60"
         }
       },
       "request_fields": [
@@ -1048,10 +1048,10 @@
         },
         "ios": {
           "present": false,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.3: 0 hit (23 chars)"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments) | 2.34.0: part2 §1.3: 0 hit (23 chars)"
         }
       },
       "request_fields": [
@@ -1079,10 +1079,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2ea6be0, xref 0x100afb3d4, 0x100afc888"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2ea6be0, xref 0x100afb3d4, 0x100afc888"
         }
       },
       "request_fields": [
@@ -1106,10 +1106,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: SMALL, small-string at 0x10165dfe4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: SMALL, small-string at 0x10165dfe4"
         }
       },
       "request_fields": [
@@ -1133,10 +1133,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2e9e1a0, xref 0x1009f5034, 0x1028b6b60"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2e9e1a0, xref 0x1009f5034, 0x1028b6b60"
         }
       },
       "request_fields": [
@@ -1160,10 +1160,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x2, literal 0x2ea5a80, xref 0x100ae4d14, 0x10165c370"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x2, literal 0x2ea5a80, xref 0x100ae4d14, 0x10165c370"
         }
       },
       "request_fields": [
@@ -1187,10 +1187,10 @@
         },
         "ios": {
           "present": false,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.3: 0 hit (19 chars). No V2/recaptcha"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments) | 2.34.0: part2 §1.3: 0 hit (19 chars). No V2/recaptcha"
         }
       },
       "request_fields": [
@@ -1217,11 +1217,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": true,
-          "version": "2.34.0",
+          "present": false,
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: SMALL, small-string pair at 0x100adbdf0/0x100adbe00 (\"suggestF\"+\"riends\"+count 14)"
+          "evidence": "2.74.0 static REA 2026-12-09: absent on iOS 2.74.0 (all layers: exact string 5 binaries, ADRP xref, small-string disasm, symbols, raw fragments); replaced by getFriendSuggestions | 2.34.0: part2 §1.3: SMALL, small-string pair at 0x100adbdf0/0x100adbe00 (\"suggestF\"+\"riends\"+count 14)"
         }
       },
       "request_fields": [
@@ -1245,10 +1245,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: XREF x1, literal 0x2f0f7e0, xref 0x101b9c804"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: XREF x1, literal 0x2f0f7e0, xref 0x101b9c804"
         }
       },
       "request_fields": [
@@ -1272,10 +1272,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.3: SMALL x2, small-string at 0x100fe7560, 0x100fea428"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.3: SMALL x2, small-string at 0x100fe7560, 0x100fea428"
         }
       },
       "request_fields": [
@@ -1299,10 +1299,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: SMALL x2, small-string at 0x100ce9bc8, 0x100cf51dc"
+          "evidence": "2.74.0 static REA 2026-12-09: callable name NOT directly extracted (GroupsClient.createGroup method + createGroupResponse type present); kept present, needs deeper disasm/live probe | 2.34.0: part2 §1.4: SMALL x2, small-string at 0x100ce9bc8, 0x100cf51dc"
         }
       },
       "request_fields": [
@@ -1336,10 +1336,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: XREF x1, literal 0x2ead150, xref 0x100d1f904; log 'Ignoring unknown group chat update types from getGroupChatsUpdates: %s' (0x3758780)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: XREF x1, literal 0x2ead150, xref 0x100d1f904; log 'Ignoring unknown group chat update types from getGroupChatsUpdates: %s' (0x3758780)"
         }
       },
       "request_fields": [
@@ -1367,10 +1367,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: XREF x1, literal 0x2ead170, xref 0x100cf0f3c; logs getGroupMessages failed/succeeded: groupId= (0x2ead1b0/0x2ead1e0)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: XREF x1, literal 0x2ead170, xref 0x100cf0f3c; logs getGroupMessages failed/succeeded: groupId= (0x2ead1b0/0x2ead1e0)"
         }
       },
       "request_fields": [
@@ -1401,10 +1401,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: SMALL, small-string at 0x100d1ed40; log 'received getGroupsState removed: %s groups: %s' (0x3758860)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: SMALL, small-string at 0x100d1ed40; log 'received getGroupsState removed: %s groups: %s' (0x3758860)"
         }
       },
       "request_fields": [
@@ -1439,10 +1439,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: SMALL, small-string at 0x100cfb200 (\"groupCha\"+\"tOp\"+count 11), tail-call helper 0x100171b1c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: SMALL, small-string at 0x100cfb200 (\"groupCha\"+\"tOp\"+count 11), tail-call helper 0x100171b1c"
         }
       },
       "request_fields": [
@@ -1479,10 +1479,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: SMALL, small-string at 0x100cf9a8c (\"groupUse\"+\"rOp\"+count 11), tail-call helper"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: SMALL, small-string at 0x100cf9a8c (\"groupUse\"+\"rOp\"+count 11), tail-call helper"
         }
       },
       "request_fields": [
@@ -1511,10 +1511,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.4: SMALL x2, small-string at 0x100cf67f4, 0x100cf81c4 (\"updateGr\"+\"oup\"+count 11), tail-call helper"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.4: SMALL x2, small-string at 0x100cf67f4, 0x100cf81c4 (\"updateGr\"+\"oup\"+count 11), tail-call helper"
         }
       },
       "request_fields": [
@@ -1541,10 +1541,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5: XREF x2, literal 0x2ea6320, xref 0x100aefa54, 0x102898e80; log '`deleteChatMessage` failure: %@' (0x375ef20)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5: XREF x2, literal 0x2ea6320, xref 0x100aefa54, 0x102898e80; log '`deleteChatMessage` failure: %@' (0x375ef20)"
         }
       },
       "request_fields": [
@@ -1569,10 +1569,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5: XREF x3, literal 0x2ea62f0 (__cstring only has stub Unimplemented: 'ConversationClient.markAsRead'); xref 0x100aefd94, 0x100aefe24, 0x100af2220"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5: XREF x3, literal 0x2ea62f0 (__cstring only has stub Unimplemented: 'ConversationClient.markAsRead'); xref 0x100aefd94, 0x100aefe24, 0x100af2220"
         }
       },
       "request_fields": [
@@ -1597,10 +1597,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5: XREF x2, literal 0x2ea6250, xref 0x100af0950, 0x10289bed4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5: XREF x2, literal 0x2ea6250, xref 0x100af0950, 0x10289bed4"
         }
       },
       "request_fields": [
@@ -1626,10 +1626,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5: XREF x3, literal only stub Unimplemented: 'BlockClient.reportMessage' (0x2ec15d0); xref 0x100fe9a88, 0x100fe9b18, 0x100feaa4c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5: XREF x3, literal only stub Unimplemented: 'BlockClient.reportMessage' (0x2ec15d0); xref 0x100fe9a88, 0x100fe9b18, 0x100feaa4c"
         }
       },
       "request_fields": [
@@ -1655,10 +1655,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5: XREF x2, literal 0x2ea61b0, xref 0x100af1430, 0x10289dae0; log '`sendChatMessageReaction` invalid emoji: %s' (0x375edd0)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5: XREF x2, literal 0x2ea61b0, xref 0x100af1430, 0x10289dae0; log '`sendChatMessageReaction` invalid emoji: %s' (0x375edd0)"
         }
       },
       "request_fields": [
@@ -1684,10 +1684,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.5 + §5.1: XREF x1, literal 0x2f53310, xref 0x10289c88c (only call site, func 0x10289c808-0x10289ca1c, input type SendChatMessageInput 0x314e310)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.5 + §5.1: XREF x1, literal 0x2f53310, xref 0x10289c88c (only call site, func 0x10289c808-0x10289ca1c, input type SendChatMessageInput 0x314e310)"
         }
       },
       "request_fields": [
@@ -1724,10 +1724,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x4, literal 0x2e97380, xref 0x100962c58, 0x100fd66e0, 0x100fd7eb0, 0x100fd85d0"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x4, literal 0x2e97380, xref 0x100962c58, 0x100fd66e0, 0x100fd7eb0, 0x100fd85d0"
         }
       },
       "request_fields": [
@@ -1757,10 +1757,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x1, literal 0x2f037e0, xref 0x1019f3784"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x1, literal 0x2f037e0, xref 0x1019f3784"
         }
       },
       "request_fields": [],
@@ -1782,10 +1782,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: SMALL, small-string at 0x100afbac0 (\"fetchUse\"+\"rV2\"+count 11), tail-call helper; nearby site 0x100afaf10 is \"fetchUser\" (9 chars, internal method), not V2"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: SMALL, small-string at 0x100afbac0 (\"fetchUse\"+\"rV2\"+count 11), tail-call helper; nearby site 0x100afaf10 is \"fetchUser\" (9 chars, internal method), not V2"
         }
       },
       "request_fields": [
@@ -1820,11 +1820,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
-          "verified": "live",
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.6: callable name NOT found by any of 3 methods (literal/small-string). Request key user_uids EXISTS in model (__cstring 0x2e01066, userUids at 0x2ebf23f) but that does not prove the callable — UNVERIFIED whether iOS uses batch at all"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: callable name NOT found by any of 3 methods (literal/small-string). Request key user_uids EXISTS in model (__cstring 0x2e01066, userUids at 0x2ebf23f) but that does not prove the callable — UNVERIFIED whether iOS uses batch at all"
         }
       },
       "request_fields": [
@@ -1834,7 +1834,7 @@
       "response_notes": "",
       "request_fields_ios": [],
       "request_fields_source": "unknown",
-      "ios_notes": "UNVERIFIED: iOS may fetch single users via fetchUserV2 or read Firestore users/{uid} instead of a batch callable; needs runtime traffic. Android request_fields (for comparison only, NOT iOS): ['user_uids'].",
+      "ios_notes": "2.74.0: fetchUsers/fetchUserV2 share small-string word1 'fetchUse', selected by flag; candidate request field include_friendship_scoped_data (xref x7), RC fetch_users_batching; field not live-verified.",
       "success_response": {
         "data": [
           {
@@ -1864,10 +1864,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x1, literal 0x2f14ed0, xref 0x101c1d93c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x1, literal 0x2f14ed0, xref 0x101c1d93c"
         }
       },
       "request_fields": [
@@ -1891,10 +1891,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x1, literal 0x2f05550, xref 0x101a06f68"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x1, literal 0x2f05550, xref 0x101a06f68"
         }
       },
       "request_fields": [
@@ -1918,10 +1918,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x1, literal 0x2dfa2e0, xref 0x100010288"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x1, literal 0x2dfa2e0, xref 0x100010288"
         }
       },
       "request_fields": [
@@ -1946,10 +1946,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.6: XREF x2, literal 0x2e971d0, xref 0x100964314, 0x100fd8c90"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.6: XREF x2, literal 0x2e971d0, xref 0x100964314, 0x100fd8c90"
         }
       },
       "request_fields": [
@@ -1973,10 +1973,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "literal_only",
-          "evidence": "part2 §1.7: literal 0x2eee400 present; NO call site found by ADRP+ADD scan — UNVERIFIED real call vs dead code"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: literal 0x2eee400 present; NO call site found by ADRP+ADD scan — UNVERIFIED real call vs dead code"
         }
       },
       "request_fields": [
@@ -2005,10 +2005,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "literal_only",
-          "evidence": "part2 §1.7: literal 0x2eee420 present; no call site found"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: literal 0x2eee420 present; no call site found"
         }
       },
       "request_fields": [
@@ -2035,10 +2035,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: XREF x1, literal 0x2eee3a0, xref 0x101485d9c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: XREF x1, literal 0x2eee3a0, xref 0x101485d9c"
         }
       },
       "request_fields": [
@@ -2072,10 +2072,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "literal_only",
-          "evidence": "part2 §1.7: literal 0x2eee380 present; no call site found"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: literal 0x2eee380 present; no call site found"
         }
       },
       "request_fields": [
@@ -2105,10 +2105,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: SMALL, small-string at 0x101487274 (\"postRoll\"+\"call\"+count 12), tail-call helper"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: SMALL, small-string at 0x101487274 (\"postRoll\"+\"call\"+count 12), tail-call helper"
         }
       },
       "request_fields": [
@@ -2135,10 +2135,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: XREF x1, literal 0x2eee280, xref 0x101487b70"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: XREF x1, literal 0x2eee280, xref 0x101487b70"
         }
       },
       "request_fields": [
@@ -2169,10 +2169,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: XREF x1, literal 0x2eee260, xref 0x1014883f4"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: XREF x1, literal 0x2eee260, xref 0x1014883f4"
         }
       },
       "request_fields": [
@@ -2206,10 +2206,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: XREF x1, literal 0x2eee200, xref 0x101489b4c"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: XREF x1, literal 0x2eee200, xref 0x101489b4c"
         }
       },
       "request_fields": [
@@ -2235,10 +2235,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.7: XREF x1, literal 0x2eee220, xref 0x101489360"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.7: XREF x1, literal 0x2eee220, xref 0x101489360"
         }
       },
       "request_fields": [
@@ -2262,11 +2262,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
+          "present": true,
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings (only AdMob rewardedAd, unrelated)"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.8: 0 hit for Referral/referral in whole main binary strings (only AdMob rewardedAd, unrelated)"
         }
       },
       "request_fields": [
@@ -2292,11 +2292,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
-          "verified": "live",
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
         }
       },
       "request_fields": [],
@@ -2324,11 +2324,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
+          "present": true,
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
         }
       },
       "request_fields": [
@@ -2354,11 +2354,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
+          "present": true,
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
         }
       },
       "request_fields": [
@@ -2388,11 +2388,11 @@
           "evidence": "static REA (Hermes bundle + dex)"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
+          "present": true,
+          "version": "2.74.0",
           "verified": "static",
           "location": "absent",
-          "evidence": "part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.8: 0 hit for Referral/referral in whole main binary strings"
         }
       },
       "request_fields": [
@@ -2422,10 +2422,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: XREF x2, literal 0x2e93790, xref 0x10092f6c0, 0x100a12530; response type FetchUserForInviteTokenResponse (0x31442d0)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: XREF x2, literal 0x2e93790, xref 0x10092f6c0, 0x100a12530; response type FetchUserForInviteTokenResponse (0x31442d0)"
         }
       },
       "request_fields": [
@@ -2449,10 +2449,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: XREF x1, literal 0x2e93db0, xref 0x1009359ec"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: XREF x1, literal 0x2e93db0, xref 0x1009359ec"
         }
       },
       "request_fields": [],
@@ -2474,10 +2474,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: XREF x1, literal 0x2f54a10, xref 0x1029155ac"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: XREF x1, literal 0x2f54a10, xref 0x1029155ac"
         }
       },
       "request_fields": [
@@ -2501,10 +2501,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: SMALL, small-string at 0x100e24274 (x1=\"reportAd\", count byte 8); tail-call helper; __cstring only has AdModerationClient.reportAd (0x2eb7490) + Google URL https://badad.googleplex.com/s/reportAd (0x2f5a760)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: SMALL, small-string at 0x100e24274 (x1=\"reportAd\", count byte 8); tail-call helper; __cstring only has AdModerationClient.reportAd (0x2eb7490) + Google URL https://badad.googleplex.com/s/reportAd (0x2f5a760)"
         }
       },
       "request_fields": [
@@ -2534,10 +2534,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
-          "verified": "live",
+          "version": "2.74.0",
+          "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: XREF x1, literal 0x2f54a30, xref 0x102914fb0"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: XREF x1, literal 0x2f54a30, xref 0x102914fb0"
         }
       },
       "request_fields": [
@@ -2566,10 +2566,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: XREF x2, literal 0x2ebc430, xref 0x100f3efa4, 0x100f3fe40"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: XREF x2, literal 0x2ebc430, xref 0x100f3efa4, 0x100f3fe40"
         }
       },
       "request_fields": [
@@ -2599,10 +2599,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.9: SMALL, small-string at 0x101a34510"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.9: SMALL, small-string at 0x101a34510"
         }
       },
       "request_fields": [
@@ -2627,10 +2627,10 @@
         },
         "ios": {
           "present": true,
-          "version": "2.34.0",
+          "version": "2.74.0",
           "verified": "static",
           "location": "main_binary",
-          "evidence": "part2 §1.10 + §5.3: literal __cstring 0x2f168f0 (MomentUploadClient/MomentPostTask.swift 0x2f16830), 3 xrefs (0x101c582c4, 0x101c5847c, 0x101c589a0) in upload func 0x101c57630-0x101c58958; csel at 0x101c5847c chooses small-string \"postMomentV2\" vs \"postCelebrityMoment\" by a boolean flag (byte at [x23, #0x22] — guessed celebrity flag)"
+          "evidence": "2.74.0 static REA 2026-12-09: present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: part2 §1.10 + §5.3: literal __cstring 0x2f168f0 (MomentUploadClient/MomentPostTask.swift 0x2f16830), 3 xrefs (0x101c582c4, 0x101c5847c, 0x101c589a0) in upload func 0x101c57630-0x101c58958; csel at 0x101c5847c chooses small-string \"postMomentV2\" vs \"postCelebrityMoment\" by a boolean flag (byte at [x23, #0x22] — guessed celebrity flag)"
         }
       },
       "request_fields": [
@@ -2662,11 +2662,11 @@
           "evidence": "live-discovered, not in static REA"
         },
         "ios": {
-          "present": false,
-          "version": "2.34.0",
-          "verified": null,
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
           "location": null,
-          "evidence": "not covered by iOS REA 2.34.0"
+          "evidence": "2.74.0 static REA 2026-12-09: NEWLY present on iOS (absent/unverified on 2.34.0); present (literal+xref or small-string site, see rea-2.74.0-api-diff.md) | 2.34.0: not covered by iOS REA 2.34.0"
         }
       },
       "request_fields": {},
@@ -2677,6 +2677,241 @@
         "date": "2026-11-30",
         "source": "rollcall-view-test.py"
       }
+    },
+    {
+      "name": "getMomentOverlayData",
+      "group": "overlay",
+      "function": "Fetches overlay/caption data (weather/location/etc.) for a moment caption. Android callable #81 previously outside spec; absent on iOS 2.34.0 (WeatherKit on-device), present on iOS 2.74.0.",
+      "platforms": {
+        "android": {
+          "present": true,
+          "version": "1.247.3",
+          "verified": "static",
+          "evidence": "Android REA 1.247.3"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal __cstring 0x2b3a200, xref 0xe69ff8, field categories adjacent"
+        }
+      },
+      "request_fields": [
+        "categories"
+      ],
+      "request_fields_unknown": true,
+      "ios_notes": "Request field list incomplete (only categories extracted statically); needs live verify.",
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "getMomentOverlayRecommendations",
+      "group": "overlay",
+      "function": "AI overlay/caption recommendations for a moment (new on iOS 2.74.0).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal 0x2b3a170, xref 0xe6fb88; near RC overlay_ai_caption_prompts, recommendation_threshold"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "getFriendSuggestions",
+      "group": "friend",
+      "function": "V2 friend suggestions (replaces suggestFriends on iOS 2.74.0; cached, RC friend_suggestions_v2 / suggestion_v2_enabled).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal 0x2adb400, xref 0x6451f8; ServerFriendSuggestionsClientLive"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "getDailyMomentMetric",
+      "group": "misc",
+      "function": "Daily moment metric for journal/calendar surfaces (new on iOS 2.74.0, purpose inferred from name/context).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal 0x2b19670, xref 0xba6dc4"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "getPendingGroupInvitePreview",
+      "group": "group",
+      "function": "Preview of a pending group invite before accepting (new on iOS 2.74.0; RC groups_onboarding_accept_invite_preview_enabled).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal 0x2b0a6e0, xref 0x98e400"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "setBirthdaySharingEnabled",
+      "group": "user",
+      "function": "Toggles birthday sharing visibility (new on iOS 2.74.0).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: literal 0x2adc960, xref 0x666ff8"
+        }
+      },
+      "request_fields": [
+        "enabled (inferred, unverified)"
+      ],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "fetchInviteResponseByDynamicLink",
+      "group": "invite",
+      "function": "Fetches invite response from a dynamic link (new on iOS 2.74.0).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "2.74.0 static REA 2026-12-09: xref 0xb05bf8"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "createFilter",
+      "group": "camera_filter",
+      "function": "Creates a server-backed camera filter (FilterClient). Present on iOS since <=2.34.0, previously missing from spec endpoints. Live FAIL recorded 2026-11-28 (user_input/userInput variants) - do not retry blindly.",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "iOS literal+xref on 2.74.0, name present in 2.34.0 strings; log \"Cloud function createFilter\""
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "deleteFilter",
+      "group": "camera_filter",
+      "function": "Deletes a server-backed camera filter (FilterClient; present on iOS since <=2.34.0).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "iOS literal+xref on 2.74.0, name present in 2.34.0 strings"
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
+    },
+    {
+      "name": "generateFilteredImage",
+      "group": "camera_filter",
+      "function": "Generates a filtered image server-side (FilterClient; present on iOS since <=2.34.0).",
+      "platforms": {
+        "android": {
+          "present": false,
+          "version": null,
+          "verified": "not_checked",
+          "evidence": "not checked on Android in 2.74.0 iOS REA"
+        },
+        "ios": {
+          "present": true,
+          "version": "2.74.0",
+          "verified": "static",
+          "evidence": "iOS literal+xref on 2.74.0; log \"Invoked generateFilteredImage\""
+        }
+      },
+      "request_fields": [],
+      "request_fields_unknown": true,
+      "response_notes": "",
+      "verified": "static"
     }
   ],
   "storage": {
@@ -2845,7 +3080,14 @@
           "file_type": "mp4"
         }
       },
-      "remotely_enabled_amplitude_events": "khong co default (RC getString, JSON array)"
+      "remotely_enabled_amplitude_events": "khong co default (RC getString, JSON array)",
+      "overlays_v2_config": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "overlay_ai_caption_prompts": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "friend_suggestions_v2": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "suggestion_v2_enabled": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "username_suggestions_enabled": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "fetch_users_batching": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted",
+      "websocket_chat_heartbeat_interval": "present on iOS 2.74.0 (static REA 2026-12-09), default not extracted"
     },
     "note": "Default false o day la fallback khi server khong day RC — gia tri that tren production do server RC quyet. Bang default day du ~90 keys xem flows_extracted.md muc 8."
   },
@@ -3198,22 +3440,61 @@
     "Original-image upload: server never resizes/recompresses (SHA-256 match 12/12); the only limit is Storage < 1 MiB."
   ],
   "outside_spec_notes": {
-    "getMomentOverlayData": {
-      "getMomentOverlayData": "Android callable #81 (outside the 80-callable spec). ABSENT on iOS 2.34.0 — 0 hits in the main binary. iOS fetches weather directly on-device via Apple WeatherKit instead (part2 §5.2)."
-    },
     "ios_only": [
-      "postCelebrityMoment"
-    ]
+      "postCelebrityMoment",
+      "getMomentOverlayRecommendations",
+      "getFriendSuggestions",
+      "getDailyMomentMetric",
+      "getPendingGroupInvitePreview",
+      "setBirthdaySharingEnabled",
+      "fetchInviteResponseByDynamicLink"
+    ],
+    "ios_2_74_referral_short_name_candidates": {
+      "names": [
+        "createRewardedReferral",
+        "initiateRewardedReferral",
+        "cashOutRewardedReferrals",
+        "markRewardedReferralCompleted",
+        "checkLinkReferralRedemption",
+        "fetchLinkReferralSenderState",
+        "sendLinkReferralSenderCode",
+        "verifyLinkReferralSenderPhone",
+        "sendLinkReferralRecipientCode"
+      ],
+      "status": "UNVERIFIED callable vs internal RewardedReferralClient method calling the long-name callables with an operation field (initiate/create/cashOut/send_code/verify/redeem; nearby fields referral_token, verification_code, is_retry). Do not treat as verified endpoints until live-probed."
+    },
+    "ios_present_since_2_34_unlisted": {
+      "names": [
+        "getCelebrityInbox",
+        "checkRollcallTaggedUser",
+        "createRollcallPreupload",
+        "fetchRollcallPostForToken",
+        "deleteRollcallAsset",
+        "uploadRollcallAsset",
+        "getMemoryMoments",
+        "markLegalNoticeViewed",
+        "removeProfilePicture",
+        "removeProfileBadge",
+        "fetchLatestMomentFromFriend",
+        "fetchPostForToken",
+        "setSharedPassword",
+        "getSpotifyCurrentlyPlayingTrack",
+        "getNewSpotifyAccessToken"
+      ],
+      "status": "Literal+xref on iOS 2.74.0 and present in 2.34.0 strings; callable confidence medium (medium-high for Rollcall family). Not yet promoted to endpoints; request fields unknown."
+    }
   },
   "known_differences_ios_vs_android": [
     "sendChatMessageV2: moment_uid null-vs-omit for plain chat NOT VERIFIED on iOS (Swift synthesized Codable uses encodeIfPresent, which would DROP a nil key; encode(to:) of SendChatMessageInput not located — needs runtime traffic). client_token = UUID v4 VERIFIED by disassembly.",
-    "Weather: iOS uses Apple WeatherKit directly on-device; no getMomentOverlayData callable (Android fetches weather via that callable). Weather payload keys identical (cloud_cover, is_daylight, temperature, wk_condition, symbol_name).",
-    "Thumbnail: iOS quality 0.6, no WebP; Android 0.83 + WebP. Max size 1020 on both.",
-    "Referral: 0/5 referral callables present on iOS (feature absent or removed).",
     "Main app reads moments via Firestore listeners (HistoryManagerV2); getLatestMomentV2 survives only in the Widget extension.",
     "Overlays: same envelope; review payload {rating, comment} same shape; iOS caption enum adds link, product, cameraFilter; poll/status not in the iOS enum (poll is Rollcall-only on Android).",
     "iOS-only callable: postCelebrityMoment (chosen vs postMomentV2 by a flag in the upload function).",
-    "V2/recaptcha auth variants (createAccountWithEmailPasswordV2, validateUsernameV2, setUsernameV2, sendFriendRequestV2) do not exist on iOS."
+    "V2/recaptcha auth variants (createAccountWithEmailPasswordV2, validateUsernameV2, setUsernameV2, sendFriendRequestV2) do not exist on iOS.",
+    "Referral: PRESENT on iOS 2.74.0 (5/5 spec callables literal+xref; 0/5 on 2.34.0). A short-name referral family also exists (createRewardedReferral etc.) - callable vs internal method unresolved statically, see outside_spec_notes.",
+    "Weather/overlay: iOS 2.74.0 calls getMomentOverlayData + getMomentOverlayRecommendations (absent on 2.34.0, which used Apple WeatherKit on-device only). Caption ids: caption:standard/location/color_palette/party_time/locket_count/star_sign/good_morning/goodnight/miss_you/alt_text/legacy.",
+    "Thumbnail: iOS 2.34.0 quality 0.6, no WebP, size 1020. On 2.74.0 RC keys upload_thumbnail_image_quality/size remain but default values were NOT extracted statically - 0.6 not re-verified.",
+    "Friend suggestions: suggestFriends present on iOS 2.34.0, ABSENT on 2.74.0, replaced by getFriendSuggestions (V2 + cache + RC friend_suggestions_v2).",
+    "suggestUsernames, getRollcallHistory, fetchUsers: absent/unverified on iOS 2.34.0, present on 2.74.0."
   ],
   "unverified_needs_runtime_traffic": [
     "3 rollcall literal-only callables (deleteRollcallComment, deleteRollcallPost, likeRollcallComment): real call vs dead code (part2 §7.3)",
@@ -3232,7 +3513,14 @@
     "grant_type/expiresIn cua refresh token (native SDK)",
     "sendChatMessageV2 moment_uid: explicit null vs omitted key (part2 §5.1, §7.1)",
     "sendVerificationCode operation ngoai 'sign_in'/'change_number'; validateEmailAddress operation tai call site truyen bang bien",
-    "setAnalyticsUserId dung Amplitude hay Firebase Analytics; ten event bi isAmplitudeEventRemotelyEnabled gate"
+    "setAnalyticsUserId dung Amplitude hay Firebase Analytics; ten event bi isAmplitudeEventRemotelyEnabled gate",
+    "iOS 2.74.0: getMomentOverlayData/getMomentOverlayRecommendations request fields + response shape (only categories extracted statically)",
+    "iOS 2.74.0: getFriendSuggestions request/response; whether contacts are uploaded",
+    "iOS 2.74.0: referral short-name family - real callables or internal methods (live probe with garbage token)",
+    "iOS 2.74.0: createGroup still the callable name (not directly extracted statically)",
+    "iOS 2.74.0: fetchUsers include_friendship_scoped_data effect on response",
+    "iOS 2.74.0: setBirthdaySharingEnabled payload field name (enabled is inferred)",
+    "iOS 2.74.0: thumbnail quality/size RC defaults (0.6/1020 from 2.34.0 not re-verified)"
   ],
   "sources": [
     "~/apk-tools/locket-wan-rea/locket-api-1.247.3.json",
@@ -3243,6 +3531,7 @@
     "~/apk-tools/locket/LOCKET-ORIGINAL-UPLOAD-TEST.md",
     "~/apk-tools/locket/rollcall-view-test.py",
     "~/apk-tools/locket/verify-friend-accept.py",
-    "~/apk-tools/locket/verify-v2-live-write-results.md"
+    "~/apk-tools/locket/verify-v2-live-write-results.md",
+    "~/apk-tools/locket-ios/rea-2.74.0-api-diff.md (iOS 2.74.0 static REA, 2026-12-09)"
   ]
 }
