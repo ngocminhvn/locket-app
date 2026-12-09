@@ -706,38 +706,6 @@ private fun MonthCardDynamic(
                 }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = selectedEvent != null,
-            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it / 2 },
-            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it / 2 }
-        ) {
-            val event = selectedEvent
-            if (event != null) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF30291F))
-                        .border(1.dp, LocketYellow.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                        .padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(11.dp)
-                ) {
-                    Box(Modifier.size(38.dp).clip(CircleShape)
-                        .background(LocketYellow.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        Text(event.emoji, fontSize = 21.sp)
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(event.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text(event.subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 11.sp)
-                    }
-                    IconButton(onClick = { selectedEvent = null }, modifier = Modifier.size(30.dp)) {
-                        Icon(Icons.Default.Close, "Đóng thông tin sự kiện", tint = Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.size(17.dp))
-                    }
-                }
-            }
-        }
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(rows) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -761,7 +729,11 @@ private fun MonthCardDynamic(
                             CalendarEventInfo(emoji, eventTitle, monthData.monthTitle + " · ngày $day")
                         }
                         val eventDescription = eventTitle
-                        Box(Modifier.weight(1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier.weight(1f).aspectRatio(1f)
+                                .zIndex(if (eventInfo != null && selectedEvent == eventInfo) 2f else 0f),
+                            contentAlignment = Alignment.Center
+                        ) {
                             val shape = RoundedCornerShape(11.dp)
                             when {
                                 !valid -> Unit
@@ -798,6 +770,32 @@ private fun MonthCardDynamic(
                                 CalendarEventEmoji(primaryEmoji, null, compact = true,
                                     modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
                                         .clickable { eventInfo?.let { selectedEvent = it } })
+                            }
+                            // The event label is anchored directly beside its calendar emoji.
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = eventInfo != null && selectedEvent == eventInfo,
+                                modifier = Modifier.align(if (ownMoment != null) Alignment.TopEnd else Alignment.Center)
+                                    .offset(x = if (ownMoment != null) 18.dp else 12.dp),
+                                enter = androidx.compose.animation.fadeIn() +
+                                    androidx.compose.animation.scaleIn(initialScale = 0.92f),
+                                exit = androidx.compose.animation.fadeOut() +
+                                    androidx.compose.animation.scaleOut(targetScale = 0.92f)
+                            ) {
+                                Row(
+                                    Modifier.widthIn(max = 190.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF30291F))
+                                        .border(1.dp, LocketYellow.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
+                                        .clickable { selectedEvent = null }
+                                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Text(selectedEvent?.emoji.orEmpty(), fontSize = 17.sp, maxLines = 1)
+                                    Text(selectedEvent?.title.orEmpty(), color = Color.White, fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold, maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                }
                             }
                             // Keep the holiday visible even when a birthday falls on the same day.
                             if (birthday && holiday != null) {
