@@ -601,11 +601,7 @@ internal fun rememberMomentReviewSlots(
         recipients = {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val itemWidth = maxWidth * 0.208f
-                if (!recipientsReady) {
-                    Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White)
-                    }
-                } else {
+                // Keep the recipient row visible while its data synchronizes.
                 LazyRow(
                     modifier = if (streakRecovery) Modifier.fillMaxWidth()
                         else Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
@@ -613,7 +609,7 @@ internal fun rememberMomentReviewSlots(
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
                 item(key = "all-recipients") {
-                    RecipientAvatar("Tất cả", "", sendAll, true, !isPosting, itemWidth) {
+                    RecipientAvatar("Tất cả", "", sendAll, true, (!isPosting && recipientsReady), itemWidth) {
                         sendAll = true
                         selfOnly = false
                         selectedGroupId = null
@@ -621,7 +617,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 if (selfUid.isNotBlank()) item(key = "self-recipient") {
-                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, !isPosting, itemWidth, avatarName = selfAvatarName, uid = selfUid) {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, (!isPosting && recipientsReady), itemWidth, avatarName = selfAvatarName, uid = selfUid) {
                         sendAll = false
                         selfOnly = true
                         selectedGroupId = null
@@ -629,7 +625,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 items(if (streakRecovery) emptyList() else groups, key = { "group:${it.id}" }) { group ->
-                    RecipientAvatar(group.name, "", selectedGroupId == group.id, false, !isPosting, itemWidth,
+                    RecipientAvatar(group.name, "", selectedGroupId == group.id, false, (!isPosting && recipientsReady), itemWidth,
                         groupContent = {
                             GroupAvatar(group.imageUrl, group.memberUids, group.memberProfiles, selfUid, Modifier.fillMaxSize())
                         }) {
@@ -642,7 +638,7 @@ internal fun rememberMomentReviewSlots(
                 }
                 items(if (streakRecovery) emptyList() else recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
-                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, !isPosting, itemWidth, uid = friend.uid) {
+                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, (!isPosting && recipientsReady), itemWidth, uid = friend.uid) {
                         if (sendAll || selfOnly || selectedGroupId != null) {
                             sendAll = false
                             selfOnly = false
@@ -650,7 +646,6 @@ internal fun rememberMomentReviewSlots(
                             selected = setOf(friend.uid)
                         } else selected = if (friend.uid in selected) selected - friend.uid else selected + friend.uid
                     }
-                }
                 }
                 }
             }
