@@ -550,15 +550,13 @@ private fun MomentReplyDialog(
 }
 
 
-/** Activity sheet shares the same cached gradient as the moment viewer. */
-@Composable
-internal fun MomentBackdrop(url: String) {
-    AmbientBackground(url, AmbientMode.ACTIVITY)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
+internal fun OwnMomentActivityBar(
+    viewModel: LocketViewModel,
+    moment: Moment,
+    ambientPalette: AmbientPalette? = null
+) {
     val viewersByMoment by viewModel.momentViewers.collectAsState()
     val cursors by viewModel.momentViewCursors.collectAsState()
     val errors by viewModel.momentViewErrors.collectAsState()
@@ -589,15 +587,14 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
         Spacer(Modifier.height(58.dp))
     }
     if (open && showViews) {
+        val sheetPalette = ambientPalette ?: rememberAmbientPalette(moment.thumbnailUrl, AmbientMode.HOME)
         ModalBottomSheet(onDismissRequest = { open = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = LocketSheetBg,
+            containerColor = sheetPalette.bottom,
+            contentColor = Color.White,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.55f)) },
             shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)) {
             Box(Modifier.fillMaxWidth().clipToBounds()) {
-                Box(Modifier.matchParentSize()) {
-                    if (moment.thumbnailUrl.isNotBlank()) MomentBackdrop(moment.thumbnailUrl)
-                    Box(Modifier.matchParentSize().background(Color.White.copy(alpha = 0.055f)))
-                }
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Hoạt động", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
@@ -630,19 +627,21 @@ internal fun OwnMomentActivityBar(viewModel: LocketViewModel, moment: Moment) {
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             items(viewers, key = { it.uid }) { viewer ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(150),
+                                        placementSpec = null,
+                                        fadeOutSpec = tween(120)
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                                     ViewerAvatar(viewer, 44.dp)
                                     Column(Modifier.weight(1f)) {
                                         Text(viewer.displayName.trim().substringBefore(' ').ifBlank { viewer.username.ifBlank { viewer.uid } },
                                             color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                         Text("Đã xem! ✨", color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp)
                                     }
-                                }
-                            }
-                            if (nextCursor != null && isLoading) item {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(
-                                        Modifier.size(24.dp), color = LocketYellow, strokeWidth = 2.dp)
                                 }
                             }
                         }
