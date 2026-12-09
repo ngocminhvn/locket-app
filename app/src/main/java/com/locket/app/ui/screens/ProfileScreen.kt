@@ -403,9 +403,6 @@ fun ProfileScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại", tint = LocketTextDim)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isSyncing) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = LocketYellow, strokeWidth = 2.dp)
-                }
                 IconButton(onClick = { showAppInfo = true }) {
                     Icon(Icons.Default.Info, "Giới thiệu ứng dụng", tint = LocketYellow)
                 }
