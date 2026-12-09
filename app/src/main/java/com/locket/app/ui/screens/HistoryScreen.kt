@@ -268,7 +268,7 @@ fun HistoryScreen(
                     Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.15f)))
                     Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = if (!streakState.authoritative && serverHasMore && (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())) "Đang tải" else "$streak ngày chuỗi",
+                        text = if (!streakState.authoritative && serverHasMore && (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())) "— ngày chuỗi" else "$streak ngày chuỗi",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
@@ -482,11 +482,7 @@ private fun RewindOptionsDialog(
                 }
                 when {
                     error != null -> com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error, onRetry = onRetry)
-                    moments == null -> Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CircularProgressIndicator(Modifier.size(22.dp))
-                        Text("Đang lấy kỷ niệm…")
-                    }
+                    moments == null -> Spacer(Modifier.height(22.dp))
                     count == 0 -> Text("Không có Locket phù hợp trong tháng này.")
                     else -> Text("$count Locket", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -726,8 +722,9 @@ private fun MonthCardDynamic(
                                     .clickable(onClick = onTodayAddClick), contentAlignment = Alignment.Center) {
                                     Icon(Icons.Default.Add, "Thêm khoảnh khắc", tint = todayColor, modifier = Modifier.size(24.dp))
                                 }
-                                isLoading || future -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
+                                future -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(dayColor))
                                 holiday != null -> Text(holiday, fontSize = 20.sp)
+                                isLoading -> Unit
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
                             val dayBirthdays = if (valid) birthdays[day].orEmpty() else emptyList()
