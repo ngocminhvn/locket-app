@@ -1903,7 +1903,14 @@ fun CameraScreen(
                             key(engine) {
                                 AndroidView(
                                     modifier = Modifier.fillMaxSize(),
-                                    factory = { engine.textureView }
+                                    factory = { context ->
+                                        // Apply the look on the parent layer, so
+                                        // TextureView readback stays unfiltered.
+                                        android.widget.FrameLayout(context).apply {
+                                            addView(engine.textureView, android.widget.FrameLayout.LayoutParams(-1, -1))
+                                        }
+                                    },
+                                    update = { container -> setLiveCameraLook(container, previewLook) }
                                 )
                             }
                         }

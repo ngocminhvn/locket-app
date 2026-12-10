@@ -6,7 +6,6 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.view.View
-import androidx.camera.view.PreviewView
 import kotlin.math.pow
 
 internal enum class CameraColorPreset(val label: String, val saturation: Float = 1f,
@@ -65,7 +64,7 @@ internal data class CameraLook(
 
 // PreviewView uses COMPATIBLE (TextureView). The view layer changes
 // display colors, while bitmap readback supplies the underlying camera.
-internal fun setLiveCameraLook(view: PreviewView, look: CameraLook) {
+internal fun setLiveCameraLook(view: View, look: CameraLook) {
     if(!look.active) {
         if (view.layerType != View.LAYER_TYPE_NONE) view.setLayerType(View.LAYER_TYPE_NONE,null)
     } else {

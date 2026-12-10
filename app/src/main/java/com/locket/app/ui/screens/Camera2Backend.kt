@@ -19,6 +19,7 @@ import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.StreamConfigurationMap
+import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaRecorder
 import android.os.Build
@@ -30,6 +31,7 @@ import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import com.locket.app.model.MomentVideoLimits
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -83,7 +85,7 @@ internal class Camera2Engine(
     @Volatile private var device: CameraDevice? = null
     @Volatile private var session: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
-    private var recorder: MediaRecorder? = null
+    @Volatile private var recorder: MediaRecorder? = null
     private var previewSurface: Surface? = null
     @Volatile private var characteristics: CameraCharacteristics? = null
     @Volatile private var sensorOrientation = 0
@@ -96,7 +98,10 @@ internal class Camera2Engine(
     private var stillSize = Size(960, 720)
     private var videoSize = Size(1280, 720)
     private var activeArray: Rect? = null
-    private var exposureIndex = 0
+    @Volatile private var exposureIndex = 0
+    private var sessionRevision = 0
+    private var meteringRegion: MeteringRectangle? = null
+    private val repeatingQueued = AtomicBoolean(false)
     @Volatile private var recordingActive = false
     @Volatile private var lowLightBoostRequested = false
     private var readyNotified = false
@@ -232,14 +237,18 @@ internal class Camera2Engine(
 
     fun setZoom(ratio: Float) {
         val caps = caps()
-        zoomRatio = ratio.coerceIn(caps.minZoom, caps.maxZoom)
+        val next = ratio.coerceIn(caps.minZoom, caps.maxZoom)
+        if (next == zoomRatio) return
+        zoomRatio = next
         if (session != null && !recordingActive) startPreviewRepeating()
         else if (session != null) startRecordingRepeating()
     }
 
     fun setExposure(index: Int) {
         val range = caps().exposureRange ?: return
-        exposureIndex = index.coerceIn(range.first, range.last)
+        val next = index.coerceIn(range.first, range.last)
+        if (next == exposureIndex) return
+        exposureIndex = next
         if (session != null && !recordingActive) startPreviewRepeating()
         else if (session != null) startRecordingRepeating()
     }
@@ -268,7 +277,10 @@ internal class Camera2Engine(
             270 -> 1f - fy to fx
             else -> fx to fy
         }
-        val crop = cropRegion()
+        // On CONTROL_ZOOM_RATIO devices the coordinate system is already
+        // zoom-adjusted; applying the software crop again double-counts zoom.
+        val crop = if (Build.VERSION.SDK_INT >= 30 &&
+            chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE) != null) array else cropRegion()
         val cx = crop.left + sx * crop.width()
         val cy = crop.top + sy * crop.height()
         val half = (minOf(crop.width(), crop.height()) * 0.06f).roundToInt().coerceAtLeast(1)
@@ -286,14 +298,25 @@ internal class Camera2Engine(
             val dev = device ?: return@post
             val sess = session ?: return@post
             runCatching {
-                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                val builder = dev.createCaptureRequest(if (recordingActive) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 previewSurface?.let { builder.addTarget(it) }
                 if (recordingActive) recorder?.surface?.let { builder.addTarget(it) }
+                meteringRegion = region
                 applyCommon(builder, recording = recordingActive)
-                if (maxAf > 0) builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
-                if (maxAe > 0) builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
-                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+                if (maxAf > 0 && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+                        ?.any { it == CaptureRequest.CONTROL_AF_MODE_AUTO ||
+                            it == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE ||
+                            it == CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO } == true) {
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START)
+                }
                 sess.capture(builder.build(), null, handler)
+                // Release tap metering after a bounded interval like CameraX.
+                handler?.postDelayed({
+                    if (!closed.get() && meteringRegion === region) {
+                        meteringRegion = null
+                        queueRepeating()
+                    }
+                }, 5_000L)
                 // Restore continuous AF/AE repeating after the trigger.
                 if (recordingActive) startRecordingRepeating() else startPreviewRepeating()
             }
@@ -432,23 +455,29 @@ internal class Camera2Engine(
                 }
                 rec.setOnErrorListener { _, _, _ -> stopRecording(error = true) }
                 rec.prepare()
-                val surfaces = listOfNotNull(previewSurface, imageReader?.surface, rec.surface)
+                // Recording needs only two streams; a third high-resolution
+                // JPEG output can exceed the device's stream combination budget.
+                val surfaces = listOfNotNull(previewSurface, rec.surface)
                 createSession(surfaces, gen) { configured ->
                     if (!configured) {
                         finishRecording("session-configuration")
                         return@createSession
                     }
                     handler?.post {
-                        if (closed.get() || gen != generation) {
-                            finishRecording("cancelled")
+                        if (closed.get() || gen != generation || recorder !== rec) {
                             return@post
                         }
                         try {
                             recordingActive = true
-                            startRecordingRepeating()
+                            val builder = checkNotNull(device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                            builder.addTarget(checkNotNull(previewSurface))
+                            builder.addTarget(rec.surface)
+                            applyCommon(builder, recording = true)
+                            checkNotNull(session).setRepeatingRequest(builder.build(), null, handler)
                             rec.start()
-                            recordStarted?.invoke()
+                            val started = recordStarted
                             recordStarted = null
+                            if (started != null) textureView.post { if (!closed.get() && recordingActive) started() }
                         } catch (e: Exception) {
                             Log.w(TAG, "Camera2 recorder start failed", e)
                             recordingActive = false
@@ -464,10 +493,9 @@ internal class Camera2Engine(
     }
 
     fun stopRecording(limitReached: Boolean = false, error: Boolean = false) {
-        if (!recordingActive && recorder == null) return
         val gen = generation
         handler?.post {
-            if (gen != generation && !closed.get()) return@post
+            if (gen != generation || closed.get() || recordFinalize == null) return@post
             val wasActive = recordingActive
             recordingActive = false
             var stopError = error
@@ -492,8 +520,9 @@ internal class Camera2Engine(
             recordFinalize = null
             recordStarted = null
             val error = when {
-                limitReached -> null // valid file at the configured limit
                 stopError -> "recorder-error"
+                !wasActive -> "cancelled"
+                limitReached -> null // valid file at the configured limit
                 else -> null
             }
             if (finalize != null) textureView.post { finalize(error) }
@@ -550,7 +579,7 @@ internal class Camera2Engine(
                     it.width.toLong() * stillSize.height == stillSize.width.toLong() * it.height
                 }?.takeIf { it.isNotEmpty() }?.toTypedArray() else null
                 previewSize = chooseSize(matchingPreview ?: previewOptions, 1600, 1200)
-                videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720)
+                videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720, preferVideoAspect = true)
                 val texture = textureView.surfaceTexture
                     ?: run {
                         fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
@@ -573,7 +602,20 @@ internal class Camera2Engine(
                         try {
                             val buffer = image.planes[0].buffer.duplicate()
                             val bytes = ByteArray(buffer.remaining()).also { buffer.get(it) }
-                            val still = Still(bytes, jpegOrientation(), image.width, image.height)
+                            // The HAL may rotate pixels OR write EXIF orientation.
+                            // Decode the JPEG's actual orientation, not the requested
+                            // angle (which would rotate some devices twice).
+                            val rotation = runCatching {
+                                when (ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
+                                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)) {
+                                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                                    ExifInterface.ORIENTATION_NORMAL -> 0
+                                    else -> jpegOrientation()
+                                }
+                            }.getOrDefault(jpegOrientation())
+                            val still = Still(bytes, rotation, image.width, image.height)
                             stillContinuation?.invoke(Result.success(still))
                         } catch (e: Exception) {
                             stillContinuation?.invoke(Result.failure(e))
@@ -640,13 +682,14 @@ internal class Camera2Engine(
             onConfigured(false)
             return
         }
+        val revision = ++sessionRevision
         runCatching { session?.close() }
         session = null
         try {
             @Suppress("DEPRECATION")
             dev.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(configured: CameraCaptureSession) {
-                    if (closed.get() || gen != generation) {
+                    if (closed.get() || gen != generation || revision != sessionRevision) {
                         configured.close()
                         return
                     }
@@ -655,7 +698,7 @@ internal class Camera2Engine(
                 }
                 override fun onConfigureFailed(failed: CameraCaptureSession) {
                     failed.close()
-                    if (!closed.get() && gen == generation) onConfigured(false)
+                    if (!closed.get() && gen == generation && revision == sessionRevision) onConfigured(false)
                 }
             }, handler)
         } catch (e: Exception) {
@@ -664,45 +707,48 @@ internal class Camera2Engine(
         }
     }
 
-    private fun startPreviewRepeating() {
-        val dev = device ?: return
-        val sess = session ?: return
-        val surface = previewSurface ?: return
-        if (closed.get()) return
-        handler?.post {
-            if (closed.get() || recordingActive) return@post
-            runCatching {
-                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
-                builder.addTarget(surface)
-                applyCommon(builder, recording = false)
-                sess.setRepeatingRequest(builder.build(), null, handler)
-            }.onFailure { Log.w(TAG, "Camera2 preview request failed", it) }
-        }
-    }
+    private fun startPreviewRepeating() = queueRepeating()
+    private fun startRecordingRepeating() = queueRepeating()
 
-    private fun startRecordingRepeating() {
-        val dev = device ?: return
-        val sess = session ?: return
-        val surface = previewSurface ?: return
-        val recSurface = recorder?.surface ?: return
-        if (closed.get()) return
-        handler?.post {
-            if (closed.get() || !recordingActive) return@post
+    // Coalesce rapid pinch/EV changes into one pending request. Resolve the
+    // current session on the worker, never submit against a captured old one.
+    private fun queueRepeating() {
+        val worker = handler ?: return
+        if (closed.get() || !repeatingQueued.compareAndSet(false, true)) return
+        if (!worker.post {
+            repeatingQueued.set(false)
+            if (closed.get()) return@post
+            val dev = device ?: return@post
+            val sess = session ?: return@post
+            val surface = previewSurface ?: return@post
+            val recording = recordingActive
             runCatching {
-                val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                val builder = dev.createCaptureRequest(if (recording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 builder.addTarget(surface)
-                builder.addTarget(recSurface)
-                applyCommon(builder, recording = true)
-                sess.setRepeatingRequest(builder.build(), null, handler)
-            }.onFailure { Log.w(TAG, "Camera2 record request failed", it) }
-        }
+                if (recording) builder.addTarget(checkNotNull(recorder).surface)
+                applyCommon(builder, recording = recording)
+                sess.setRepeatingRequest(builder.build(), null, worker)
+            }.onFailure { Log.w(TAG, "Camera2 repeating request failed", it) }
+        }) repeatingQueued.set(false)
     }
 
     private fun applyCommon(builder: CaptureRequest.Builder, recording: Boolean, stillCapture: Boolean = false) {
         val chars = characteristics
         val boostRange = if (lowLightBoostRequested && !stillCapture) nativeLowLightRange(chars) else null
         builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
-        builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+        val afModes = chars?.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+        val preferredAf = if (recording) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
+            else CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+        val afMode = listOf(preferredAf, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+            CaptureRequest.CONTROL_AF_MODE_AUTO, CaptureRequest.CONTROL_AF_MODE_OFF)
+            .firstOrNull { afModes?.contains(it) == true }
+        afMode?.let { builder.set(CaptureRequest.CONTROL_AF_MODE, it) }
+        meteringRegion?.let { region ->
+            if ((chars?.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0)
+                builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+            if ((chars?.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0) > 0)
+                builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+        }
         builder.set(CaptureRequest.CONTROL_AE_MODE,
             if (Build.VERSION.SDK_INT >= 35 && boostRange != null)
                 CaptureRequest.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
@@ -820,7 +866,7 @@ internal class Camera2Engine(
         }
     }
 
-    private fun chooseSize(sizes: Array<Size>?, targetWidth: Int, targetHeight: Int): Size {
+    private fun chooseSize(sizes: Array<Size>?, targetWidth: Int, targetHeight: Int, preferVideoAspect: Boolean = false): Size {
         val options = sizes?.filter { it.width > 0 && it.height > 0 }.orEmpty()
         if (options.isEmpty()) return Size(targetWidth, targetHeight)
         val targetArea = targetWidth.toLong() * targetHeight
@@ -828,7 +874,8 @@ internal class Camera2Engine(
         // never upscale beyond a sane bound for preview-sized targets.
         return options.minWithOrNull(
             compareBy<Size> { size ->
-                val aspectPenalty = abs(size.width.toFloat() / size.height - 4f / 3f) * 10_000_000L
+                val targetAspect = if (preferVideoAspect) 16f / 9f else 4f / 3f
+                val aspectPenalty = abs(size.width.toFloat() / size.height - targetAspect) * 10_000_000L
                 val area = size.width.toLong() * size.height
                 aspectPenalty + abs(area - targetArea)
             }

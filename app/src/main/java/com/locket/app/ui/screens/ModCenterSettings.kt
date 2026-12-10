@@ -657,7 +657,8 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 CameraOption("Hiển thị thông tin ảnh", "Xem thông tin ảnh sau xử lý ở màn hình gửi", settings.showPhotoInfo, true) {
                     save(settings.copy(showPhotoInfo = it))
                 }
-                CameraOption("Lật ảnh selfie", "Lưu ảnh giống khung xem trước", settings.mirror, true) {
+                CameraOption("Lật ảnh selfie", if (native) "Lưu ảnh giống khung xem trước; video Camera2 chưa hỗ trợ lật"
+                    else "Lưu ảnh giống khung xem trước", settings.mirror, true) {
                     save(settings.copy(mirror = it))
                 }
                 CameraOption("Flash màn hình", hint(frontSupported, "Chiếu sáng khi chụp camera trước"), settings.selfieFlash,
