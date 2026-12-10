@@ -599,8 +599,14 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
     val settings by rememberCameraPreferences()
     var experimentalVideo by remember { mutableStateOf(com.locket.app.ui.VideoUploadSettings.enabled(context)) }
     var support by remember { mutableStateOf<CameraFeatureSupport?>(null) }
+    var nativeSupport by remember { mutableStateOf<NativeCameraSettingsSupport?>(null) }
+    var nativeFailed by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
+        try {
+            nativeSupport = withContext(Dispatchers.IO) { queryNativeCameraSettingsSupport(context) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { nativeFailed = true }
         try {
             val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context).get() }
             val selectors = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
@@ -625,7 +631,14 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
     }
     fun save(value: CameraPreferences) = saveCameraPreferences(context, value)
     val caps = support
-    val unavailable = if (failed) "Không kiểm tra được thiết bị" else "Đang kiểm tra thiết bị..."
+    val native = settings.engine == CameraEnginePreference.CAMERA2
+    val frontSupported = if (native) nativeSupport?.front else caps?.front
+    val lowLightSupported = if (native) nativeSupport?.lowLight else caps?.lowLight
+    val stabilizationSupported = if (native) nativeSupport?.stabilization else caps?.stabilization
+    // The stored OEM extension remains available on CameraX. Native Camera2
+    // uses the ordinary photo mode until it has an extension-session backend.
+    val effectiveExtension = if (native) ExtensionMode.NONE else settings.extension
+    val unavailable = if (if (native) nativeFailed else failed) "Không kiểm tra được thiết bị" else "Đang kiểm tra thiết bị..."
     fun hint(supported: Boolean?, text: String): String = when (supported) {
         true -> text
         false -> "Thiết bị không hỗ trợ"
@@ -647,15 +660,13 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 CameraOption("Lật ảnh selfie", "Lưu ảnh giống khung xem trước", settings.mirror, true) {
                     save(settings.copy(mirror = it))
                 }
-                CameraOption("Flash màn hình", hint(caps?.front, "Chiếu sáng khi chụp camera trước"), settings.selfieFlash,
-                    caps?.front == true || settings.selfieFlash) { save(settings.copy(selfieFlash = it)) }
+                CameraOption("Flash màn hình", hint(frontSupported, "Chiếu sáng khi chụp camera trước"), settings.selfieFlash,
+                    frontSupported == true || settings.selfieFlash) { save(settings.copy(selfieFlash = it)) }
                 CameraOption("Tăng sáng khi thiếu sáng",
-                    if (settings.engine == CameraEnginePreference.CAMERA2) "Không áp dụng với engine Camera2"
-                    else hint(caps?.lowLight, "Low Light Boost trên camera hỗ trợ"), settings.lowLight,
-                    settings.engine != CameraEnginePreference.CAMERA2 &&
-                        (caps?.lowLight == true || settings.lowLight)) { save(settings.copy(lowLight = it)) }
-                CameraOption("Chống rung xem trước", hint(caps?.stabilization, "Ổn định khung hình khi thiết bị hỗ trợ"), settings.stabilization,
-                    caps?.stabilization == true || settings.stabilization) { save(settings.copy(stabilization = it)) }
+                    hint(lowLightSupported, "Low Light Boost trên camera hỗ trợ (tối đa 30 FPS)"), settings.lowLight,
+                    lowLightSupported == true || settings.lowLight) { save(settings.copy(lowLight = it)) }
+                CameraOption("Chống rung xem trước", hint(stabilizationSupported, "Ổn định khung hình khi thiết bị hỗ trợ"), settings.stabilization,
+                    stabilizationSupported == true || settings.stabilization) { save(settings.copy(stabilization = it)) }
                 CameraOption("Video HDR",
                     if (settings.engine == CameraEnginePreference.CAMERA2) "Camera2 quay SDR; HDR chỉ có ở CameraX"
                     else hint(caps?.videoHdr, "HLG 10-bit khi quay video"), settings.videoHdr,
@@ -669,16 +680,16 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 Text("Chế độ xử lý ảnh", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Text("Chọn một chế độ. Áp dụng khi chụp ảnh; video dùng camera thường.", color = LocketTextDim, fontSize = 12.sp)
                 CameraOption("Chụp nhanh", "Lấy khung xem trước, độ trễ thấp",
-                    settings.extension == ExtensionMode.NONE && !settings.highQualityPhoto, true) { enabled ->
+                    effectiveExtension == ExtensionMode.NONE && !settings.highQualityPhoto, true) { enabled ->
                     if (enabled) save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = false))
                 }
                 CameraOption("Chất lượng cao", "Chụp ảnh tĩnh độ phân giải cao, không dùng Extension",
-                    settings.extension == ExtensionMode.NONE && settings.highQualityPhoto, true) { enabled ->
+                    effectiveExtension == ExtensionMode.NONE && settings.highQualityPhoto, true) { enabled ->
                     save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = enabled))
                 }
                 cameraExtensionOptions.forEach { (mode, title) ->
                     val supported = caps?.let { if (it.extensionQueryOk) mode in it.extensions else null }
-                    val selected = settings.extension == mode
+                    val selected = effectiveExtension == mode
                     CameraOption(title,
                         if (settings.engine == CameraEnginePreference.CAMERA2) "Không áp dụng với engine Camera2"
                         else hint(supported, "Xử lý ảnh bằng camera của hãng"), selected,
@@ -686,6 +697,9 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                             (supported == true || selected)) { enabled ->
                         save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE, highQualityPhoto = false))
                     }
+                }
+                if (native && settings.extension != ExtensionMode.NONE) {
+                    Text("Chế độ xử lý ảnh của hãng được giữ cho CameraX; Camera2 đang dùng chế độ thường.", color = LocketTextDim, fontSize = 12.sp)
                 }
                 Text("Tùy chọn chỉ áp dụng trên camera trước/sau và cấu hình được hỗ trợ. Nếu không tương thích, ứng dụng dùng camera thường.",
                     color = LocketTextDim, fontSize = 12.sp)

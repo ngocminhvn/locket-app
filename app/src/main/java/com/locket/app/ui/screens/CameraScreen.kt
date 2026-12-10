@@ -943,7 +943,11 @@ fun CameraScreen(
         }
     }
     val lowLightEnabled = cameraPreferences.lowLight && !requestedVideoHdr && flashMode == ImageCapture.FLASH_MODE_OFF
-    LaunchedEffect(controlSession, lowLightEnabled) {
+    LaunchedEffect(controlSession, lowLightEnabled, extensionActive) {
+        if (effectiveBackend == CameraBackend.CAMERA2) {
+            camera2Engine?.setLowLightBoost(lowLightEnabled)
+            return@LaunchedEffect
+        }
         val camera = boundCamera ?: return@LaunchedEffect
         if (!extensionActive && capabilities[cameraSelector]?.lowLightBoost == true) {
             camera.cameraControl.enableLowLightBoostAsync(lowLightEnabled)

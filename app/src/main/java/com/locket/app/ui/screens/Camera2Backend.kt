@@ -95,7 +95,8 @@ internal class Camera2Engine(
     private var videoSize = Size(1280, 720)
     private var activeArray: Rect? = null
     private var exposureIndex = 0
-    private var recordingActive = false
+    @Volatile private var recordingActive = false
+    @Volatile private var lowLightBoostRequested = false
     private var readyNotified = false
     private var stillContinuation: ((Result<Still>) -> Unit)? = null
     private var recordFinalize: ((String?) -> Unit)? = null
@@ -270,6 +271,13 @@ internal class Camera2Engine(
         return true
     }
 
+    /** Apply the shared preference without replacing the session or lens. */
+    fun setLowLightBoost(enabled: Boolean) {
+        if (lowLightBoostRequested == enabled) return
+        lowLightBoostRequested = enabled
+        if (recordingActive) startRecordingRepeating() else startPreviewRepeating()
+    }
+
     suspend fun captureStill(flashOn: Boolean, flashAuto: Boolean): Still {
         check(!closed.get() && device != null && session != null && imageReader != null) {
             "Camera2 chưa sẵn sàng chụp"
@@ -300,7 +308,7 @@ internal class Camera2Engine(
                     runCatching {
                         val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
                         builder.addTarget(reader.surface)
-                        applyCommon(builder, recording = false)
+                        applyCommon(builder, recording = false, stillCapture = true)
                         builder.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
                         builder.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                         val hasFlash = caps().hasFlash
@@ -654,14 +662,18 @@ internal class Camera2Engine(
         }
     }
 
-    private fun applyCommon(builder: CaptureRequest.Builder, recording: Boolean) {
+    private fun applyCommon(builder: CaptureRequest.Builder, recording: Boolean, stillCapture: Boolean = false) {
         val chars = characteristics
+        val boostRange = if (lowLightBoostRequested && !stillCapture) nativeLowLightRange(chars) else null
         builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
         builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
-        builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
+        builder.set(CaptureRequest.CONTROL_AE_MODE,
+            if (Build.VERSION.SDK_INT >= 35 && boostRange != null)
+                CaptureRequest.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
+            else CaptureRequest.CONTROL_AE_MODE_ON)
         builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-        // Preview 30-60, recording pinned to a supported 30 fps range.
-        fpsRange(recording)?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        // Native low-light boost requires an advertised FPS range capped at 30.
+        (boostRange ?: fpsRange(recording))?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
         if (caps().exposureRange != null) {
             builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
         }
@@ -675,21 +687,28 @@ internal class Camera2Engine(
         } else {
             builder.set(CaptureRequest.SCALER_CROP_REGION, cropRegion())
         }
-        if (stabilization) {
-            val videoModes = chars?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
-            if (videoModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) {
-                builder.set(
-                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                )
-            }
-            val optical = chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
-            if (optical?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) {
-                builder.set(
-                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                    CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON
-                )
-            }
+        // Match the CameraX preview policy: do not crop the HQ photo preview
+        // through electronic stabilization. Prefer preview stabilization where
+        // supported; do not request competing optical and electronic modes.
+        val videoModes = chars?.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+        val optical = chars?.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+        val stabilize = stabilization && !stillCapture && (recording || !highQualityStill)
+        val electronicMode = when {
+            !stabilize -> CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+            Build.VERSION.SDK_INT >= 33 && videoModes?.contains(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION) == true ->
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION
+            videoModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true ->
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
+            else -> CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+        }
+        if (videoModes?.contains(electronicMode) == true) {
+            builder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, electronicMode)
+        }
+        val opticalMode = if (stabilize && electronicMode == CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
+            CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON else CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+        if (!stillCapture && optical?.contains(opticalMode) == true) {
+            builder.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, opticalMode)
         }
     }
 
@@ -833,4 +852,40 @@ internal class Camera2Engine(
     private companion object {
         const val TAG = "LocketCamera2"
     }
+}
+
+/** The same advertised native capabilities drive Settings and capture requests. */
+internal fun nativeLowLightRange(chars: CameraCharacteristics?): Range<Int>? {
+    if (Build.VERSION.SDK_INT < 35 || chars == null) return null
+    if (chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES)?.contains(
+            CaptureRequest.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY) != true) return null
+    return chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        ?.filter { it.upper <= 30 }
+        ?.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+}
+
+internal data class NativeCameraSettingsSupport(
+    val front: Boolean, val lowLight: Boolean, val stabilization: Boolean
+)
+
+internal fun queryNativeCameraSettingsSupport(context: Context): NativeCameraSettingsSupport {
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val cameras = manager.cameraIdList.mapNotNull { id ->
+        runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
+    }.filter {
+        val facing = it.get(CameraCharacteristics.LENS_FACING)
+        facing == CameraCharacteristics.LENS_FACING_FRONT || facing == CameraCharacteristics.LENS_FACING_BACK
+    }
+    return NativeCameraSettingsSupport(
+        front = cameras.any { it.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT },
+        lowLight = cameras.any { nativeLowLightRange(it) != null },
+        stabilization = cameras.any { chars ->
+            val video = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+            val optical = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+            video?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true ||
+                (Build.VERSION.SDK_INT >= 33 && video?.contains(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION) == true) ||
+                optical?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
+        }
+    )
 }
