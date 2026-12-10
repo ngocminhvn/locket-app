@@ -539,7 +539,7 @@ internal data class CameraPreferences(
     val extension: Int = ExtensionMode.NONE,
     val highQualityPhoto: Boolean = false,
     val showPhotoInfo: Boolean = false,
-    val engine: CameraEnginePreference = CameraEnginePreference.AUTO
+    val engine: CameraEnginePreference = CameraEnginePreference.CAMERAX
 )
 private fun cameraPrefs(context: Context) = context.applicationContext.getSharedPreferences("camera_settings", Context.MODE_PRIVATE)
 private fun readCameraPreferences(context: Context): CameraPreferences {
@@ -600,13 +600,11 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
     var experimentalVideo by remember { mutableStateOf(com.locket.app.ui.VideoUploadSettings.enabled(context)) }
     var support by remember { mutableStateOf<CameraFeatureSupport?>(null) }
     var nativeSupport by remember { mutableStateOf<NativeCameraSettingsSupport?>(null) }
-    var nativeFailed by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
             nativeSupport = withContext(Dispatchers.IO) { queryNativeCameraSettingsSupport(context) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { nativeFailed = true }
+        catch (_: Exception) { nativeSupport = null }
         try {
             val provider = withContext(Dispatchers.IO) { ProcessCameraProvider.getInstance(context).get() }
             val selectors = listOf(CameraSelector.DEFAULT_FRONT_CAMERA, CameraSelector.DEFAULT_BACK_CAMERA)
@@ -627,7 +625,7 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                 extensionQueryOk = manager != null
             )
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
+        catch (_: Exception) { support = null }
     }
     fun save(value: CameraPreferences) = saveCameraPreferences(context, value)
     val caps = support
@@ -638,12 +636,6 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
     // The stored OEM extension remains available on CameraX. Native Camera2
     // uses the ordinary photo mode until it has an extension-session backend.
     val effectiveExtension = if (native) ExtensionMode.NONE else settings.extension
-    val unavailable = if (if (native) nativeFailed else failed) "Không kiểm tra được thiết bị" else "Đang kiểm tra thiết bị..."
-    fun hint(supported: Boolean?, text: String): String = when (supported) {
-        true -> text
-        false -> "Thiết bị không hỗ trợ"
-        null -> unavailable
-    }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Cài đặt Camera", fontWeight = FontWeight.Bold) },
@@ -654,56 +646,44 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                     save(settings.copy(engine = it))
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
-                CameraOption("Hiển thị thông tin ảnh", "Xem thông tin ảnh sau xử lý ở màn hình gửi", settings.showPhotoInfo, true) {
+                CameraOption("Hiển thị thông tin ảnh", null, settings.showPhotoInfo, true) {
                     save(settings.copy(showPhotoInfo = it))
                 }
-                CameraOption("Lật ảnh selfie", if (native) "Lưu ảnh giống khung xem trước; video Camera2 chưa hỗ trợ lật"
-                    else "Lưu ảnh giống khung xem trước", settings.mirror, true) {
+                CameraOption("Lật ảnh selfie", null, settings.mirror, true) {
                     save(settings.copy(mirror = it))
                 }
-                CameraOption("Flash màn hình", hint(frontSupported, "Chiếu sáng khi chụp camera trước"), settings.selfieFlash,
-                    frontSupported == true || settings.selfieFlash) { save(settings.copy(selfieFlash = it)) }
-                CameraOption("Tăng sáng khi thiếu sáng",
-                    hint(lowLightSupported, "Low Light Boost trên camera hỗ trợ (tối đa 30 FPS)"), settings.lowLight,
-                    lowLightSupported == true || settings.lowLight) { save(settings.copy(lowLight = it)) }
-                CameraOption("Chống rung xem trước", hint(stabilizationSupported, "Ổn định khung hình khi thiết bị hỗ trợ"), settings.stabilization,
-                    stabilizationSupported == true || settings.stabilization) { save(settings.copy(stabilization = it)) }
-                CameraOption("Video HDR",
-                    if (settings.engine == CameraEnginePreference.CAMERA2) "Camera2 quay SDR; HDR chỉ có ở CameraX"
-                    else hint(caps?.videoHdr, "HLG 10-bit khi quay video"), settings.videoHdr,
-                    settings.engine != CameraEnginePreference.CAMERA2 &&
-                        (caps?.videoHdr == true || settings.videoHdr)) { save(settings.copy(videoHdr = it)) }
-                CameraOption("Tối ưu tải video (thử nghiệm)", "Nén thích ứng và tiếp tục tải khi mất mạng", experimentalVideo, true) {
+                CameraOption("Flash màn hình", null, settings.selfieFlash, frontSupported == true) {
+                    save(settings.copy(selfieFlash = it))
+                }
+                CameraOption("Tăng sáng khi thiếu sáng", null, settings.lowLight, lowLightSupported == true) {
+                    save(settings.copy(lowLight = it))
+                }
+                CameraOption("Chống rung xem trước", null, settings.stabilization, stabilizationSupported == true) {
+                    save(settings.copy(stabilization = it))
+                }
+                CameraOption("Video HDR", null, settings.videoHdr, !native && caps?.videoHdr == true) {
+                    save(settings.copy(videoHdr = it))
+                }
+                CameraOption("Tối ưu tải video (thử nghiệm)", null, experimentalVideo, true) {
                     com.locket.app.ui.VideoUploadSettings.set(context, it)
                     experimentalVideo = it
                 }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
                 Text("Chế độ xử lý ảnh", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                Text("Chọn một chế độ. Áp dụng khi chụp ảnh; video dùng camera thường.", color = LocketTextDim, fontSize = 12.sp)
-                CameraOption("Chụp nhanh", "Lấy khung xem trước, độ trễ thấp",
+                CameraOption("Chụp nhanh", null,
                     effectiveExtension == ExtensionMode.NONE && !settings.highQualityPhoto, true) { enabled ->
                     if (enabled) save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = false))
                 }
-                CameraOption("Chất lượng cao", "Chụp ảnh tĩnh độ phân giải cao, không dùng Extension",
+                CameraOption("Chất lượng cao", null,
                     effectiveExtension == ExtensionMode.NONE && settings.highQualityPhoto, true) { enabled ->
                     save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = enabled))
                 }
                 cameraExtensionOptions.forEach { (mode, title) ->
-                    val supported = caps?.let { if (it.extensionQueryOk) mode in it.extensions else null }
-                    val selected = effectiveExtension == mode
-                    CameraOption(title,
-                        if (settings.engine == CameraEnginePreference.CAMERA2) "Không áp dụng với engine Camera2"
-                        else hint(supported, "Xử lý ảnh bằng camera của hãng"), selected,
-                        settings.engine != CameraEnginePreference.CAMERA2 &&
-                            (supported == true || selected)) { enabled ->
+                    val supported = !native && caps?.extensionQueryOk == true && mode in caps.extensions
+                    CameraOption(title, null, effectiveExtension == mode, supported) { enabled ->
                         save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE, highQualityPhoto = false))
                     }
                 }
-                if (native && settings.extension != ExtensionMode.NONE) {
-                    Text("Chế độ xử lý ảnh của hãng được giữ cho CameraX; Camera2 đang dùng chế độ thường.", color = LocketTextDim, fontSize = 12.sp)
-                }
-                Text("Tùy chọn chỉ áp dụng trên camera trước/sau và cấu hình được hỗ trợ. Nếu không tương thích, ứng dụng dùng camera thường.",
-                    color = LocketTextDim, fontSize = 12.sp)
             }
         },
         containerColor = LocketModalBg,
@@ -719,39 +699,31 @@ private fun CameraEngineOptions(
     onSelect: (CameraEnginePreference) -> Unit
 ) {
     Text("Engine camera", color = LocketYellow, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-    Text("Áp dụng khi mở lại camera.", color = LocketTextDim, fontSize = 12.sp)
-    val options = listOf(
-        Triple(CameraEnginePreference.AUTO, "Tự động (Khuyên dùng)", "Ưu tiên CameraX, chuyển sang Camera2 khi gặp lỗi khởi tạo phù hợp"),
-        Triple(CameraEnginePreference.CAMERAX, "CameraX", "Chỉ sử dụng CameraX"),
-        Triple(CameraEnginePreference.CAMERA2, "Camera2", "Sử dụng trực tiếp API Camera2 của Android")
-    )
-    Column(Modifier.fillMaxWidth().selectableGroup()) {
-        options.forEach { (engine, title, subtitle) ->
-            Row(
-                Modifier.fillMaxWidth().selectable(
-                    selected = selected == engine,
-                    onClick = { if (selected != engine) onSelect(engine) },
-                    role = Role.RadioButton
-                ).padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(selected = selected == engine, onClick = null,
-                    colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
-                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                    Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Text(subtitle, color = LocketTextDim, fontSize = 12.sp, lineHeight = 16.sp)
+    Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(CameraEnginePreference.CAMERAX to "CameraX", CameraEnginePreference.CAMERA2 to "Camera2")
+            .forEach { (engine, title) ->
+                Row(
+                    Modifier.weight(1f).selectable(
+                        selected = selected == engine,
+                        onClick = { if (selected != engine) onSelect(engine) },
+                        role = Role.RadioButton
+                    ).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = selected == engine, onClick = null,
+                        colors = RadioButtonDefaults.colors(selectedColor = LocketYellow))
+                    Text(title, Modifier.padding(start = 8.dp), color = Color.White, fontSize = 15.sp)
                 }
             }
-        }
     }
 }
 
 @Composable
-private fun CameraOption(title: String, subtitle: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun CameraOption(title: String, subtitle: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, color = if (enabled) Color.White else LocketTextDim, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Text(subtitle, color = LocketTextDim, fontSize = 12.sp, lineHeight = 16.sp)
+            if (subtitle != null) Text(subtitle, color = LocketTextDim, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocketYellow))
