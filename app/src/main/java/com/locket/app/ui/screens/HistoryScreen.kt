@@ -167,6 +167,18 @@ fun HistoryScreen(
     }
     // Old -> new, open at the current month and stats, just like the reference.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = calendarMonths.lastIndex)
+    // Older months prepend as history loads back to the first moment; keep
+    // the month on screen anchored instead of jumping by the prepended count.
+    var previousFirstMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
+    LaunchedEffect(firstMonth) {
+        val previous = previousFirstMonth
+        previousFirstMonth = firstMonth
+        if (previous != null && firstMonth < previous) {
+            val delta = java.time.temporal.ChronoUnit.MONTHS.between(firstMonth, previous).toInt()
+            if (delta > 0) listState.scrollToItem(
+                listState.firstVisibleItemIndex + delta, listState.firstVisibleItemScrollOffset)
+        }
+    }
     val totalCount by remember(viewModel, currentUser.uid) {
         viewModel.observeOwnMomentCount(currentUser.uid)
     }.collectAsState(initial = null)
@@ -199,11 +211,19 @@ fun HistoryScreen(
         }
         viewModel.prefetchThumbnailWindow(urls.distinct().take(7).toList(), cellPx)
     }
-    val neededTs = remember(oldestVisibleMonth, zone) { monthStart(oldestVisibleMonth, zone) }
-    val needsMore = tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && viewModel.isLoggedIn && historyHasMore && historyError == null &&
-        (coveredThrough == null || coveredThrough!! >= neededTs)
-    LaunchedEffect(needsMore, historyLoading, historyError, coveredThrough) {
+    // Load own history all the way back to the first moment, like the
+    // original: the calendar extends as older months arrive instead of
+    // stopping at the default 15-month window.
+    val needsMore = tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && viewModel.isLoggedIn && historyHasMore && historyError == null
+    LaunchedEffect(needsMore, historyLoading, historyError) {
         if (needsMore && !historyLoading) viewModel.loadOwnHistory()
+    }
+    // One retry per tab entry after a failed page, instead of staying capped
+    // behind an error item at the far end of the list.
+    LaunchedEffect(tabActive, currentUser.uid) {
+        if (tabActive && historyError != null && historyHasMore && !historyLoading) {
+            viewModel.loadOwnHistory()
+        }
     }
 
 
@@ -218,6 +238,13 @@ fun HistoryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
         ) {
+            if (historyError != null) {
+                item(key = "history-error") {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp, onRetry = { viewModel.loadOwnHistory() })
+                    }
+                }
+            }
             // Month Cards
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
                 val monthLoading = historyHasMore && historyError == null &&
@@ -245,14 +272,6 @@ fun HistoryScreen(
                     MemoryConnector()
                 }
             }
-            if (historyError != null) {
-                item(key = "history-error") {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp, onRetry = { viewModel.loadOwnHistory() })
-                    }
-                }
-            }
-
             // Stats Pill: "💛 {totalCount} Locket | 🔥 {streak} ngày chuỗi"
             item {
                 Spacer(modifier = Modifier.height(12.dp))
