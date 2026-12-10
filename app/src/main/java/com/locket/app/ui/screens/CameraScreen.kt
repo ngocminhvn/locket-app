@@ -355,7 +355,9 @@ fun CameraScreen(
     }
 
     // Video keeps its own standard session when a photo extension is selected.
-    val requestedExtension = if (videoSession || effectiveBackend == CameraBackend.CAMERA2) {
+    val nativeExtensionFailures = remember { mutableStateOf(emptySet<Pair<Boolean, Int>>()) }
+    val requestedExtension = if (videoSession ||
+        (effectiveBackend == CameraBackend.CAMERA2 && (frontCamera to cameraPreferences.extension) in nativeExtensionFailures.value)) {
         ExtensionMode.NONE
     } else cameraPreferences.extension
     val requestedHighQuality = !videoSession && requestedExtension == ExtensionMode.NONE && cameraPreferences.highQualityPhoto
@@ -648,7 +650,7 @@ fun CameraScreen(
     // Only the active backend owns preview state. Await the actual previous
     // device closure, including when this screen was disposed and recreated.
     DisposableEffect(effectiveBackend, frontCamera, cameraPaused, hasCameraPermission,
-        cameraPreferences.stabilization, requestedHighQuality) {
+        cameraPreferences.stabilization, requestedHighQuality, requestedExtension) {
         if (effectiveBackend != CameraBackend.CAMERA2) {
             onDispose { }
         } else {
@@ -682,9 +684,12 @@ fun CameraScreen(
                     frontCamera = frontCamera,
                     stabilization = cameraPreferences.stabilization,
                     highQualityStill = requestedHighQuality,
+                    requestedExtension = requestedExtension,
                     onReady = { caps ->
                         if (active) {
                             hasFlash = caps.hasFlash
+                            extensionActive = caps.extensionActive
+                            if (caps.extensionActive) flashMode = ImageCapture.FLASH_MODE_OFF
                             exposureRange = caps.exposureRange
                             exposureIndex = 0
                             focusRegionSupported = caps.focusSupported
@@ -698,11 +703,14 @@ fun CameraScreen(
                             returnFrame = null
                         }
                     },
-                    onFailure = { _, message ->
+                    onFailure = { failure, message ->
                         if (active) {
                             videoStreamReady = false
                             returnFrame = null
-                            cameraError = message
+                            if (requestedExtension != ExtensionMode.NONE && failure == CameraOpenFailure.SESSION_CONFIGURATION) {
+                                nativeExtensionFailures.value = nativeExtensionFailures.value + (frontCamera to requestedExtension)
+                                resumeZoom = cameraZoomRatio
+                            } else cameraError = message
                             camera2Engine?.let { failed ->
                                 CameraReleaseGate.native = failed.close()
                             }
@@ -725,7 +733,10 @@ fun CameraScreen(
                     delay(5_000L)
                     if (active && !engine.isReady && cameraError == null) {
                         returnFrame = null
-                        cameraError = "Camera2 chưa có khung hình, hãy thử đổi camera"
+                        if (requestedExtension != ExtensionMode.NONE) {
+                            nativeExtensionFailures.value = nativeExtensionFailures.value + (frontCamera to requestedExtension)
+                            resumeZoom = cameraZoomRatio
+                        } else cameraError = "Camera2 chưa có khung hình, hãy thử đổi camera"
                         CameraReleaseGate.native = engine.close()
                     }
                 }
@@ -930,6 +941,7 @@ fun CameraScreen(
         val zoomAtCapture = if (camera2) cameraZoomRatio
             else boundCamera?.cameraInfo?.zoomState?.value?.zoomRatio
         val captureMode = when {
+            camera2 && extensionActive -> "Camera2 Extension (${cameraPreferences.extension})"
             camera2 && requestedHighQuality -> "Camera2 ImageReader · Chất lượng cao"
             camera2 -> "Camera2 ImageReader"
             extensionActive -> "CameraX Extension (${cameraPreferences.extension})"
@@ -1016,7 +1028,7 @@ fun CameraScreen(
                 return
             }
             val mirrorPhoto2 = frontCamera && cameraPreferences.mirror
-            val screenFlash = frontCamera && cameraPreferences.selfieFlash &&
+            val screenFlash = frontCamera && !extensionActive && cameraPreferences.selfieFlash &&
                 flashMode != ImageCapture.FLASH_MODE_OFF
             scope.launch {
                 var photo: Bitmap? = null
@@ -1137,37 +1149,46 @@ fun CameraScreen(
 
     fun restorePhotoSession() {
         if (videoSession) {
-            resumeZoom = if (boundCamera != null) cameraZoomRatio else resumeZoom
+            resumeZoom = if (boundCamera != null || camera2Engine?.isReady == true) cameraZoomRatio else resumeZoom
             videoSession = false
         }
     }
 
-    fun processRecordedVideo(file: File) {
+    fun processRecordedVideo(file: File, mirrorVideo: Boolean = false) {
         holdingShutter = false
         processingVideo = true
         scope.launch {
+            var resultFile = file
             try {
+                // Only native selfie video with mirror enabled needs a transform.
+                // CameraX already mirrors; keep the normal video path unchanged.
+                if (mirrorVideo) {
+                    resultFile = mirrorNativeVideo(context, file)
+                    file.delete()
+                }
                 val thumbnail = withContext(Dispatchers.IO) {
                     val retriever = MediaMetadataRetriever()
                     try {
-                        check(file.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
-                        retriever.setDataSource(file.absolutePath)
+                        check(resultFile.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
+                        retriever.setDataSource(resultFile.absolutePath)
                         val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                         check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây" }
                         retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     } finally { retriever.release() }
                 }
                 if (thumbnail == null || !screenActive) {
-                    file.delete()
+                    resultFile.delete()
                     if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
                 } else {
-                    capturedVideo = file
+                    capturedVideo = resultFile
                     capturedBitmap = thumbnail
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
+                resultFile.delete()
                 file.delete()
                 throw e
             } catch (e: Exception) {
+                resultFile.delete()
                 file.delete()
                 if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
             } finally {
@@ -1183,10 +1204,12 @@ fun CameraScreen(
             val engine = camera2Engine
             if (engine == null || !engine.isReady) {
                 holdingShutter = false
+                restorePhotoSession()
                 com.locket.app.ui.components.reportFailure("Camera này chưa sẵn sàng quay video")
                 return
             }
             val file = File.createTempFile("locket-video-", ".mp4", context.cacheDir)
+            val mirrorVideo = frontCamera && cameraPreferences.mirror
             camera2Recording = true
             recordingElapsedMs = 0L
             recordingStartedAt = 0L
@@ -1205,11 +1228,12 @@ fun CameraScreen(
                     if (!screenActive || error != null) {
                         file.delete()
                         holdingShutter = false
+                        if (screenActive) restorePhotoSession()
                         if (screenActive && error != "cancelled") {
                             com.locket.app.ui.components.reportFailure("Không thể quay video")
                         }
                     } else {
-                        processRecordedVideo(file)
+                        processRecordedVideo(file, mirrorVideo)
                     }
                 }
             )
@@ -1340,7 +1364,7 @@ fun CameraScreen(
             }
             return@LaunchedEffect
         }
-        if (videoSession && cameraPreferences.videoHdr && !boundVideoHdr) {
+        if (effectiveBackend == CameraBackend.CAMERAX && videoSession && cameraPreferences.videoHdr && !boundVideoHdr) {
             Toast.makeText(context, "Đang quay SDR do HDR không khả dụng", Toast.LENGTH_SHORT).show()
         }
         startVideo()
@@ -1512,8 +1536,9 @@ fun CameraScreen(
                 audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 holdingShutter = true
-                if (effectiveBackend == CameraBackend.CAMERAX &&
-                    (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null)) {
+                if ((effectiveBackend == CameraBackend.CAMERA2 && extensionActive) ||
+                    (effectiveBackend == CameraBackend.CAMERAX &&
+                    (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null))) {
                     returnFrame = previewSnapshot()?.takeIf { hasPreviewPixels(it) }
                     resumeZoom = cameraZoomRatio
                     boundVideoSession = false

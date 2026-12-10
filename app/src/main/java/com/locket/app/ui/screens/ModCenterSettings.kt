@@ -633,9 +633,8 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
     val frontSupported = if (native) nativeSupport?.front else caps?.front
     val lowLightSupported = if (native) nativeSupport?.lowLight else caps?.lowLight
     val stabilizationSupported = if (native) nativeSupport?.stabilization else caps?.stabilization
-    // The stored OEM extension remains available on CameraX. Native Camera2
-    // uses the ordinary photo mode until it has an extension-session backend.
-    val effectiveExtension = if (native) ExtensionMode.NONE else settings.extension
+    val effectiveExtension = if (native && nativeSupport?.extensions?.contains(settings.extension) != true)
+        ExtensionMode.NONE else settings.extension
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Cài đặt Camera", fontWeight = FontWeight.Bold) },
@@ -679,7 +678,8 @@ private fun CameraSettingsDialog(onClose: () -> Unit) {
                     save(settings.copy(extension = ExtensionMode.NONE, highQualityPhoto = enabled))
                 }
                 cameraExtensionOptions.forEach { (mode, title) ->
-                    val supported = !native && caps?.extensionQueryOk == true && mode in caps.extensions
+                    val supported = if (native) nativeSupport?.extensions?.contains(mode) == true
+                        else caps?.extensionQueryOk == true && mode in caps.extensions
                     CameraOption(title, null, effectiveExtension == mode, supported) { enabled ->
                         save(settings.copy(extension = if (enabled) mode else ExtensionMode.NONE, highQualityPhoto = false))
                     }

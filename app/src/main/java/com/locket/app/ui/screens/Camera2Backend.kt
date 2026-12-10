@@ -12,12 +12,16 @@ import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
+import android.hardware.camera2.CameraExtensionCharacteristics
+import android.hardware.camera2.CameraExtensionSession
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.MeteringRectangle
+import android.hardware.camera2.params.ExtensionSessionConfiguration
+import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.ExifInterface
 import android.media.ImageReader
@@ -33,7 +37,9 @@ import android.view.TextureView
 import com.locket.app.model.MomentVideoLimits
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.camera.extensions.ExtensionMode
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
@@ -56,6 +62,7 @@ internal class Camera2Engine(
     private val frontCamera: Boolean,
     private val stabilization: Boolean,
     private val highQualityStill: Boolean,
+    private val requestedExtension: Int,
     private val onReady: (Caps) -> Unit,
     private val onFailure: (CameraOpenFailure, String) -> Unit
 ) {
@@ -64,7 +71,8 @@ internal class Camera2Engine(
         val exposureRange: IntRange?,
         val minZoom: Float,
         val maxZoom: Float,
-        val focusSupported: Boolean
+        val focusSupported: Boolean,
+        val extensionActive: Boolean
     )
 
     internal data class Still(val bytes: ByteArray, val rotationDegrees: Int, val width: Int, val height: Int)
@@ -84,6 +92,10 @@ internal class Camera2Engine(
     private var handler: Handler? = null
     @Volatile private var device: CameraDevice? = null
     @Volatile private var session: CameraCaptureSession? = null
+    @Volatile private var extensionSession: CameraExtensionSession? = null
+    private var extensionSpec: NativeExtensionSpec? = null
+    @Volatile private var extensionKeys: Set<CaptureRequest.Key<*>> = emptySet()
+    private fun workerExecutor(): Executor = Executor { command -> handler?.post(command) }
     private var imageReader: ImageReader? = null
     @Volatile private var recorder: MediaRecorder? = null
     private var previewSurface: Surface? = null
@@ -126,7 +138,7 @@ internal class Camera2Engine(
             return true
         }
         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-            if (!readyNotified && !closed.get() && geometryReady && session != null && surface.timestamp > 0L) {
+            if (!readyNotified && !closed.get() && geometryReady && (session != null || extensionSession != null) && surface.timestamp > 0L) {
                 configureTransform(textureView.width, textureView.height)
                 readyNotified = true
                 isReady = true
@@ -175,6 +187,8 @@ internal class Camera2Engine(
             if (finalize != null) Handler(android.os.Looper.getMainLooper()).post { finalize("cancelled") }
             // Closing the session/device cancels pending requests. Avoid a
             // synchronous abortCaptures binder call on every lens flip.
+            if (Build.VERSION.SDK_INT >= 31) runCatching { extensionSession?.close() }
+            extensionSession = null
             runCatching { session?.close() }
             session = null
             runCatching { device?.close() }
@@ -240,7 +254,7 @@ internal class Camera2Engine(
         val next = ratio.coerceIn(caps.minZoom, caps.maxZoom)
         if (next == zoomRatio) return
         zoomRatio = next
-        if (session != null && !recordingActive) startPreviewRepeating()
+        if ((session != null || extensionSession != null) && !recordingActive) startPreviewRepeating()
         else if (session != null) startRecordingRepeating()
     }
 
@@ -249,7 +263,7 @@ internal class Camera2Engine(
         val next = index.coerceIn(range.first, range.last)
         if (next == exposureIndex) return
         exposureIndex = next
-        if (session != null && !recordingActive) startPreviewRepeating()
+        if ((session != null || extensionSession != null) && !recordingActive) startPreviewRepeating()
         else if (session != null) startRecordingRepeating()
     }
 
@@ -328,14 +342,15 @@ internal class Camera2Engine(
     fun setLowLightBoost(enabled: Boolean) {
         if (lowLightBoostRequested == enabled) return
         lowLightBoostRequested = enabled
+        if (extensionSession != null) return
         if (recordingActive) startRecordingRepeating() else startPreviewRepeating()
     }
 
     suspend fun captureStill(flashOn: Boolean, flashAuto: Boolean): Still {
-        check(!closed.get() && device != null && session != null && imageReader != null) {
+        check(!closed.get() && device != null && (session != null || extensionSession != null) && imageReader != null) {
             "Camera2 chưa sẵn sàng chụp"
         }
-        val result = withTimeoutOrNull(8_000L) {
+        val result = withTimeoutOrNull(if (extensionSession != null) 25_000L else 8_000L) {
             suspendCancellableCoroutine<Result<Still>> { continuation ->
                 stillContinuation = { outcome ->
                     if (continuation.isActive) continuation.resume(outcome)
@@ -353,7 +368,7 @@ internal class Camera2Engine(
                     val dev = device
                     val sess = session
                     val reader = imageReader
-                    if (dev == null || sess == null || reader == null) {
+                    if (dev == null || (sess == null && extensionSession == null) || reader == null) {
                         stillContinuation?.invoke(Result.failure(IllegalStateException("Camera2 chưa sẵn sàng")))
                         stillContinuation = null
                         return@post
@@ -361,6 +376,21 @@ internal class Camera2Engine(
                     runCatching {
                         val builder = dev.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
                         builder.addTarget(reader.surface)
+                        if (Build.VERSION.SDK_INT >= 31 && extensionSession != null) {
+                            applyExtensionControls(builder, still = true)
+                            checkNotNull(extensionSession).capture(builder.build(), workerExecutor(),
+                                object : CameraExtensionSession.ExtensionCaptureCallback() {
+                                    override fun onCaptureFailed(session: CameraExtensionSession, request: CaptureRequest) {
+                                        stillContinuation?.invoke(Result.failure(IllegalStateException("Chụp Extension thất bại")))
+                                        stillContinuation = null
+                                    }
+                                    override fun onCaptureSequenceAborted(session: CameraExtensionSession, sequenceId: Int) {
+                                        stillContinuation?.invoke(Result.failure(IllegalStateException("Chụp Extension bị hủy")))
+                                        stillContinuation = null
+                                    }
+                                })
+                            return@runCatching
+                        }
                         applyCommon(builder, recording = false, stillCapture = true)
                         builder.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
                         builder.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
@@ -373,7 +403,7 @@ internal class Camera2Engine(
                                 else -> CaptureRequest.CONTROL_AE_MODE_ON
                             }
                         )
-                        sess.capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {
+                        checkNotNull(sess).capture(builder.build(), object : CameraCaptureSession.CaptureCallback() {
                             override fun onCaptureFailed(
                                 session: CameraCaptureSession,
                                 request: CaptureRequest,
@@ -399,7 +429,10 @@ internal class Camera2Engine(
                     }
                 }
             }
-        } ?: throw IllegalStateException("Chụp ảnh quá thời gian chờ")
+        } ?: run {
+            if (extensionSession != null) fail(CameraOpenFailure.SESSION_CONFIGURATION, "Chụp Extension quá thời gian chờ")
+            throw IllegalStateException("Chụp ảnh quá thời gian chờ")
+        }
         return result.getOrThrow()
     }
 
@@ -415,7 +448,7 @@ internal class Camera2Engine(
         onStarted: () -> Unit,
         onFinalize: (String?) -> Unit
     ) {
-        if (closed.get() || recordingActive || device == null) {
+        if (closed.get() || recordingActive || device == null || extensionSession != null) {
             onFinalize("not-ready")
             return
         }
@@ -579,6 +612,17 @@ internal class Camera2Engine(
                     it.width.toLong() * stillSize.height == stillSize.width.toLong() * it.height
                 }?.takeIf { it.isNotEmpty() }?.toTypedArray() else null
                 previewSize = chooseSize(matchingPreview ?: previewOptions, 1600, 1200)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    extensionSpec = nativeExtensionSpec(manager, cameraId, requestedExtension)
+                    extensionSpec?.let { spec ->
+                        stillSize = chooseSize(spec.jpegSizes.toTypedArray(), 4096, 3072)
+                        val matching = spec.previewSizes.filter {
+                            it.width.toLong() * stillSize.height == stillSize.width.toLong() * it.height
+                        }
+                        previewSize = chooseSize((matching.ifEmpty { spec.previewSizes }).toTypedArray(), 1600, 1200)
+                        extensionKeys = spec.keys
+                    }
+                }
                 videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720, preferVideoAspect = true)
                 val texture = textureView.surfaceTexture
                     ?: run {
@@ -638,9 +682,13 @@ internal class Camera2Engine(
                         }
                         device = camera
                         val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
-                        createSession(surfaces, gen) { configured ->
-                            if (configured) startPreviewRepeating()
-                            else fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không cấu hình được phiên camera")
+                        if (Build.VERSION.SDK_INT >= 31 && extensionSpec != null) {
+                            createExtensionSession(camera, surfaces, gen, checkNotNull(extensionSpec))
+                        } else {
+                            createSession(surfaces, gen) { configured ->
+                                if (configured) startPreviewRepeating()
+                                else fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không cấu hình được phiên camera")
+                            }
                         }
                     }
                     override fun onDisconnected(camera: CameraDevice) {
@@ -674,6 +722,46 @@ internal class Camera2Engine(
                 fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không thể mở camera: ${e.message ?: "lỗi không xác định"}")
             }
         }
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun createExtensionSession(dev: CameraDevice, surfaces: List<Surface>, gen: Int, spec: NativeExtensionSpec) {
+        try {
+            val config = ExtensionSessionConfiguration(spec.mode, surfaces.map { OutputConfiguration(it) },
+                workerExecutor(), object : CameraExtensionSession.StateCallback() {
+                    override fun onConfigured(session: CameraExtensionSession) {
+                        if (closed.get() || gen != generation) {
+                            session.close()
+                            return
+                        }
+                        extensionSession = session
+                        queueRepeating()
+                    }
+                    override fun onConfigureFailed(session: CameraExtensionSession) {
+                        runCatching { session.close() }
+                        if (!closed.get() && gen == generation)
+                            fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không cấu hình được Extension")
+                    }
+                })
+            dev.createExtensionSession(config)
+        } catch (e: Exception) {
+            Log.w(TAG, "Camera2 extension session failed", e)
+            fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không mở được Extension")
+        }
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun applyExtensionControls(builder: CaptureRequest.Builder, still: Boolean) {
+        // API 31/32 do not expose request-key negotiation. Use OEM defaults.
+        if (Build.VERSION.SDK_INT < 33) return
+        if (CaptureRequest.CONTROL_ZOOM_RATIO in extensionKeys)
+            builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoomRatio)
+        if (CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION in extensionKeys)
+            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+        if (still && CaptureRequest.JPEG_ORIENTATION in extensionKeys)
+            builder.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation())
+        if (still && CaptureRequest.JPEG_QUALITY in extensionKeys)
+            builder.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
     }
 
     private fun createSession(surfaces: List<Surface>, gen: Int, onConfigured: (Boolean) -> Unit) {
@@ -719,8 +807,24 @@ internal class Camera2Engine(
             repeatingQueued.set(false)
             if (closed.get()) return@post
             val dev = device ?: return@post
-            val sess = session ?: return@post
             val surface = previewSurface ?: return@post
+            if (Build.VERSION.SDK_INT >= 31) {
+                val ext = extensionSession
+                if (ext != null) {
+                    runCatching {
+                        val request = dev.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                        request.addTarget(surface)
+                        applyExtensionControls(request, still = false)
+                        ext.setRepeatingRequest(request.build(), workerExecutor(),
+                            object : CameraExtensionSession.ExtensionCaptureCallback() {})
+                    }.onFailure {
+                        Log.w(TAG, "Camera2 extension preview failed", it)
+                        fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không chạy được Extension")
+                    }
+                    return@post
+                }
+            }
+            val sess = session ?: return@post
             val recording = recordingActive
             runCatching {
                 val builder = dev.createCaptureRequest(if (recording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
@@ -831,40 +935,17 @@ internal class Camera2Engine(
             chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
         } else null
         return Caps(
-            hasFlash = chars?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
-            exposureRange = exposure?.takeIf { it.upper > it.lower }?.let { it.lower..it.upper },
-            minZoom = zoomRange?.lower ?: 1f,
-            maxZoom = (zoomRange?.upper ?: maxDigitalZoom).coerceAtLeast(1f),
-            focusSupported = (chars?.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0
+            hasFlash = extensionSession == null && chars?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
+            exposureRange = exposure?.takeIf { it.upper > it.lower &&
+                (extensionSession == null || CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION in extensionKeys) }?.let { it.lower..it.upper },
+            minZoom = if (extensionSession != null && CaptureRequest.CONTROL_ZOOM_RATIO !in extensionKeys) 1f else zoomRange?.lower ?: 1f,
+            maxZoom = if (extensionSession != null && CaptureRequest.CONTROL_ZOOM_RATIO !in extensionKeys) 1f else (zoomRange?.upper ?: maxDigitalZoom).coerceAtLeast(1f),
+            focusSupported = extensionSession == null && (chars?.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0,
+            extensionActive = extensionSession != null
         )
     }
 
-    private fun selectCameraId(): String? {
-        val wanted = if (frontCamera) {
-            CameraCharacteristics.LENS_FACING_FRONT
-        } else {
-            CameraCharacteristics.LENS_FACING_BACK
-        }
-        val candidates = manager.cameraIdList.filter { id ->
-            manager.getCameraCharacteristics(id)
-                .get(CameraCharacteristics.LENS_FACING) == wanted
-        }
-        if (candidates.isEmpty()) return null
-        // Prefer a logical multi-camera / main lens: largest active array with
-        // a full hardware level, instead of assuming IDs "0"/"1".
-        return candidates.maxByOrNull { id ->
-            val chars = manager.getCameraCharacteristics(id)
-            val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-            val area = (array?.width()?.toLong() ?: 0L) * (array?.height()?.toLong() ?: 0L)
-            val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> 2L
-                CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> 1L
-                else -> 0L
-            }
-            level * 1_000_000_000_000L + area
-        }
-    }
+    private fun selectCameraId(): String? = selectNativeCameraId(manager, frontCamera)
 
     private fun chooseSize(sizes: Array<Size>?, targetWidth: Int, targetHeight: Int, preferVideoAspect: Boolean = false): Size {
         val options = sizes?.filter { it.width > 0 && it.height > 0 }.orEmpty()
@@ -952,20 +1033,23 @@ internal fun nativeLowLightRange(chars: CameraCharacteristics?): Range<Int>? {
 }
 
 internal data class NativeCameraSettingsSupport(
-    val front: Boolean, val lowLight: Boolean, val stabilization: Boolean
+    val front: Boolean, val lowLight: Boolean, val stabilization: Boolean,
+    val extensions: Set<Int>
 )
 
 internal fun queryNativeCameraSettingsSupport(context: Context): NativeCameraSettingsSupport {
     val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    val cameras = manager.cameraIdList.mapNotNull { id ->
+    val ids = listOfNotNull(selectNativeCameraId(manager, false), selectNativeCameraId(manager, true)).distinct()
+    val cameras = ids.mapNotNull { id ->
         runCatching { manager.getCameraCharacteristics(id) }.getOrNull()
-    }.filter {
-        val facing = it.get(CameraCharacteristics.LENS_FACING)
-        facing == CameraCharacteristics.LENS_FACING_FRONT || facing == CameraCharacteristics.LENS_FACING_BACK
     }
     return NativeCameraSettingsSupport(
         front = cameras.any { it.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT },
         lowLight = cameras.any { nativeLowLightRange(it) != null },
+        extensions = if (Build.VERSION.SDK_INT >= 31) {
+            listOf(ExtensionMode.HDR, ExtensionMode.NIGHT, ExtensionMode.BOKEH, ExtensionMode.FACE_RETOUCH, ExtensionMode.AUTO)
+                .filter { mode -> ids.any { id -> nativeExtensionSpec(manager, id, mode) != null } }.toSet()
+        } else emptySet(),
         stabilization = cameras.any { chars ->
             val video = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
             val optical = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
@@ -975,4 +1059,59 @@ internal fun queryNativeCameraSettingsSupport(context: Context): NativeCameraSet
                 optical?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true
         }
     )
+}
+
+private data class NativeExtensionSpec(
+    val mode: Int, val previewSizes: List<Size>, val jpegSizes: List<Size>,
+    val keys: Set<CaptureRequest.Key<*>>
+)
+
+@android.annotation.TargetApi(31)
+private fun nativeExtensionSpec(manager: CameraManager, id: String, preference: Int): NativeExtensionSpec? {
+    if (Build.VERSION.SDK_INT < 31) return null
+    val mode = when (preference) {
+        ExtensionMode.HDR -> CameraExtensionCharacteristics.EXTENSION_HDR
+        ExtensionMode.NIGHT -> CameraExtensionCharacteristics.EXTENSION_NIGHT
+        ExtensionMode.BOKEH -> CameraExtensionCharacteristics.EXTENSION_BOKEH
+        ExtensionMode.FACE_RETOUCH -> CameraExtensionCharacteristics.EXTENSION_FACE_RETOUCH
+        ExtensionMode.AUTO -> CameraExtensionCharacteristics.EXTENSION_AUTOMATIC
+        else -> return null
+    }
+    return runCatching {
+        val chars = manager.getCameraExtensionCharacteristics(id)
+        if (mode !in chars.supportedExtensions) return@runCatching null
+        val previews = chars.getExtensionSupportedSizes(mode, SurfaceTexture::class.java)
+        val jpegs = chars.getExtensionSupportedSizes(mode, ImageFormat.JPEG)
+        if (previews.isEmpty() || jpegs.isEmpty()) return@runCatching null
+        val keys: Set<CaptureRequest.Key<*>> = if (Build.VERSION.SDK_INT >= 33)
+            chars.getAvailableCaptureRequestKeys(mode) else emptySet()
+        NativeExtensionSpec(mode, previews, jpegs, keys)
+    }.getOrNull()
+}
+
+private fun selectNativeCameraId(manager: CameraManager, frontCamera: Boolean): String? {
+    val wanted = if (frontCamera) {
+        CameraCharacteristics.LENS_FACING_FRONT
+    } else {
+        CameraCharacteristics.LENS_FACING_BACK
+    }
+    val candidates = manager.cameraIdList.filter { id ->
+        manager.getCameraCharacteristics(id)
+            .get(CameraCharacteristics.LENS_FACING) == wanted
+    }
+    if (candidates.isEmpty()) return null
+    // Prefer a logical multi-camera / main lens: largest active array with
+    // a full hardware level, instead of assuming IDs "0"/"1".
+    return candidates.maxByOrNull { id ->
+        val chars = manager.getCameraCharacteristics(id)
+        val array = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val area = (array?.width()?.toLong() ?: 0L) * (array?.height()?.toLong() ?: 0L)
+        val level = when (chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)) {
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL,
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> 2L
+            CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> 1L
+            else -> 0L
+        }
+        level * 1_000_000_000_000L + area
+    }
 }
