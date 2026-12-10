@@ -45,6 +45,13 @@ internal object AvatarImages {
     private fun memoryKey(account: AvatarProfiles.Account, uid: String, size: Int) =
         "avatar:${account.uid}:$uid:$size"
 
+    /** Whether a friend avatar is already on disk, without decoding it. */
+    fun hasDiskCache(account: AvatarProfiles.Account, uid: String): Boolean =
+        runCatching {
+            LocketApplication.instance.imageLoader.diskCache
+                ?.openSnapshot(diskKey(account, uid))?.use { true } ?: false
+        }.getOrDefault(false)
+
     fun request(
         context: Context,
         account: AvatarProfiles.Account,

@@ -362,7 +362,19 @@ object LocketWidgetUpdater {
             if (!stillCurrent(id, selection)) continue
             var rendered = named
             var signature = signatureFor(rendered, newCount)
-            if (!forceRender && active() && session.readAux(owner, renderKey) == signature) continue
+            val priorRenderKey = if (active()) session.readAux(owner, renderKey) else null
+            // A pending marker commits an initials render without poisoning
+            // it: cache-only events skip it (no full re-render, no repeated
+            // network refresh) until the avatar reaches the disk cache or a
+            // network render retries it.
+            val avatarNowCached = when {
+                named == null || account == null -> false
+                named.userUid == owner -> ownFile != null
+                else -> AvatarImages.hasDiskCache(account, named.userUid)
+            }
+            if (!forceRender && active() && (priorRenderKey == signature ||
+                    (priorRenderKey == "$signature|avatar-pending" &&
+                        !avatarNetwork && !avatarNowCached))) continue
             val file = artworkFile(context, id, owner, signature)
             val composite = if (active() && named != null) readArtwork(file) else null
             val bitmap = if (composite != null) null else named?.let {
@@ -396,13 +408,16 @@ object LocketWidgetUpdater {
                 session.readAux(owner, structuralKey) == structural
             if (partial) manager.partiallyUpdateAppWidget(id, views)
             else manager.updateAppWidget(id, views)
-            if (!avatarResolved) avatarMiss = true
+            // Only the first miss of this render earns a network refresh;
+            // a pending render that misses again stays quiet.
+            if (!avatarResolved && priorRenderKey != "$signature|avatar-pending") avatarMiss = true
             if (active()) {
                 session.writeAux(owner, "widget_displayed_moment:$id", rendered?.let { gson.toJson(it) })
-                // Initials from a transient avatar miss must not become the
-                // committed render: leave the signature unset and skip the
-                // artwork cache so the next event retries the real avatar.
-                session.writeAux(owner, renderKey, signature.takeIf { avatarResolved })
+                // Initials from a transient avatar miss commit as pending,
+                // never into the artwork cache, so the real avatar replaces
+                // them on the next network render or disk-cache hit.
+                session.writeAux(owner, renderKey,
+                    if (avatarResolved) signature else "$signature|avatar-pending")
                 session.writeAux(owner, structuralKey, structural)
                 if (rendered == null) clearRenderedCache(context, id)
                 else if (output != null && composite == null && avatarResolved) {
@@ -414,7 +429,7 @@ object LocketWidgetUpdater {
             android.util.Log.i("LocketWidget",
                 "Widget committed one complete render; photo=${rendered != null}; partial=$partial")
         }
-        // A cache-only render that missed the avatar gets one event-driven
+        // A cache-only render's first avatar miss gets one event-driven
         // network refresh, mirroring the photo localMiss path. A network
         // render that still missed does not reschedule itself.
         if (avatarMiss && !avatarNetwork && active()) {
