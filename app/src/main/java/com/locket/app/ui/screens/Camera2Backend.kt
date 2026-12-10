@@ -3,6 +3,8 @@ package com.locket.app.ui.screens
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
@@ -193,11 +195,39 @@ internal class Camera2Engine(
         handler = null
     }
 
-    /** TextureView readback includes its content transform and the platform
-     * front-camera mirror. The caller applies the saved export mirror policy. */
+    /**
+     * Keep the TextureView content transform at identity. Some implementations
+     * return the raw surface from getBitmap even when setTransform is active.
+     * Read the untransformed surface, then render the exact same view matrix
+     * used by the live preview into the visible viewport.
+     */
     fun snapshot(): Bitmap? {
         if (closed.get() || !isReady) return null
-        return runCatching { textureView.bitmap }.getOrNull()
+        val width = textureView.width
+        val height = textureView.height
+        if (width <= 0 || height <= 0) return null
+        return runCatching {
+            val matrix = Matrix(textureView.matrix)
+            if (matrix.isIdentity) return@runCatching textureView.bitmap
+            // Sample at the displayed scale before cropping, rather than
+            // stretching a viewport-sized readback and losing detail.
+            val readWidth = maxOf(width, (width * abs(textureView.scaleX)).roundToInt())
+            val readHeight = maxOf(height, (height * abs(textureView.scaleY)).roundToInt())
+            val raw = textureView.getBitmap(readWidth, readHeight) ?: return@runCatching null
+            try {
+                matrix.preScale(width.toFloat() / raw.width, height.toFloat() / raw.height)
+                val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                try {
+                    Canvas(output).drawBitmap(raw, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
+                    output
+                } catch (error: Throwable) {
+                    output.recycle()
+                    throw error
+                }
+            } finally {
+                raw.recycle()
+            }
+        }.getOrNull()
     }
 
     fun setZoom(ratio: Float) {
@@ -226,7 +256,7 @@ internal class Camera2Engine(
         // Invert the actual view transform rather than assuming the long
         // sensor axis is horizontal in the displayed square.
         val inverse = Matrix()
-        if (!textureView.getTransform(null).invert(inverse)) return false
+        if (!textureView.matrix.invert(inverse)) return false
         val point = floatArrayOf(x, y)
         inverse.mapPoints(point)
         var fx = (point[0] / viewWidth).coerceIn(0f, 1f)
@@ -508,12 +538,18 @@ internal class Camera2Engine(
                         fail(CameraOpenFailure.BACKEND_UNSUPPORTED, "Camera không hỗ trợ stream")
                         return@post
                     }
-                previewSize = chooseSize(map.getOutputSizes(SurfaceTexture::class.java), 1600, 1200)
                 stillSize = chooseSize(
                     map.getOutputSizes(ImageFormat.JPEG),
                     if (highQualityStill) 4096 else 960,
                     if (highQualityStill) 3072 else 720
                 )
+                val previewOptions = map.getOutputSizes(SurfaceTexture::class.java)
+                // For HQ stills, use the same stream aspect when available so
+                // the ISP's centered stream crop covers the same sensor region.
+                val matchingPreview = if (highQualityStill) previewOptions?.filter {
+                    it.width.toLong() * stillSize.height == stillSize.width.toLong() * it.height
+                }?.takeIf { it.isNotEmpty() }?.toTypedArray() else null
+                previewSize = chooseSize(matchingPreview ?: previewOptions, 1600, 1200)
                 videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720)
                 val texture = textureView.surfaceTexture
                     ?: run {
@@ -836,11 +872,15 @@ internal class Camera2Engine(
         val scale = maxOf(viewWidth / orientedWidth, viewHeight / orientedHeight)
         val cx = viewWidth / 2f
         val cy = viewHeight / 2f
-        val matrix = Matrix().apply {
-            setScale(naturalWidth * scale / viewWidth, naturalHeight * scale / viewHeight, cx, cy)
-            postRotate(-rotation.toFloat(), cx, cy)
-        }
-        textureView.setTransform(matrix)
+        // View properties transform the rendered content, not the surface
+        // readback. The containing square clips the expanded view. snapshot()
+        // and tap metering use this same matrix, avoiding OEM-dependent
+        // double/missing application of TextureView.setTransform().
+        textureView.pivotX = cx
+        textureView.pivotY = cy
+        textureView.scaleX = naturalWidth * scale / viewWidth
+        textureView.scaleY = naturalHeight * scale / viewHeight
+        textureView.rotation = -rotation.toFloat()
     }
 
     private fun fail(failure: CameraOpenFailure, message: String) {
