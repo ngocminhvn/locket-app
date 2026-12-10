@@ -136,6 +136,7 @@ fun CameraScreen(
         mutableStateOf(cameraPreferences.engine.initialBackend())
     }
     var camera2Engine by remember { mutableStateOf<Camera2Engine?>(null) }
+    var stopCameraXForFallback by remember { mutableStateOf<(() -> CompletableDeferred<Boolean>)?>(null) }
     var screenFlashActive by remember { mutableStateOf(false) }
     var autoFallbackTried by remember { mutableStateOf(false) }
     val activity = remember(context) {
@@ -270,7 +271,10 @@ fun CameraScreen(
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
-    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen
+    var cameraLifecycleStarted by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
+    }
+    val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen || !cameraLifecycleStarted
     val cameraPaused = cameraCovered || capturedBitmap != null
     var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
     val creativeMode = if (creativeTemplate == null) CreativeCaptureMode.NORMAL else CreativeCaptureMode.BOOTH
@@ -307,9 +311,11 @@ fun CameraScreen(
     LaunchedEffect(cameraCovered) { if (cameraCovered) creativeJob?.cancel() }
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            cameraLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) creativeJob?.cancel()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        cameraLifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             creativeJob?.cancel()
@@ -318,14 +324,19 @@ fun CameraScreen(
     androidx.activity.compose.BackHandler(enabled = creativeBusy) { creativeJob?.cancel() }
     val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto && capturedBitmap == null && galleryCrop == null
     val engineReady = boundCamera != null || camera2Engine?.isReady == true
+    var lastEnginePreference by remember { mutableStateOf(cameraPreferences.engine) }
     // Engine preference applies at the next safe opening: never interrupt an
     // active capture, recording, creative run or review transition.
-    LaunchedEffect(cameraPreferences.engine, frontCamera) {
-        autoFallbackTried = false
+    LaunchedEffect(cameraPreferences.engine, cameraPaused, capturingPhoto, isRecording, holdingShutter, creativeBusy, capturedBitmap == null) {
+        // Keep Auto's chosen backend across lens flips and capture/review cycles.
+        if (capturingPhoto || isRecording || holdingShutter || creativeBusy || capturedBitmap != null) return@LaunchedEffect
+        if (lastEnginePreference != cameraPreferences.engine) {
+            lastEnginePreference = cameraPreferences.engine
+            autoFallbackTried = false
+        }
         val wanted = cameraPreferences.engine.initialBackend()
-        if (wanted != effectiveBackend && !capturingPhoto && !isRecording &&
-            !holdingShutter && !creativeBusy && capturedBitmap == null) {
-            effectiveBackend = wanted
+        if (cameraPreferences.engine != CameraEnginePreference.AUTO || !autoFallbackTried) {
+            if (wanted != effectiveBackend) effectiveBackend = wanted
         }
     }
     SideEffect {
@@ -369,14 +380,24 @@ fun CameraScreen(
         videoSession, requestedVideoHdr, requestedHighQuality, cameraPreferences.stabilization,
         cameraPreferences.selfieFlash && frontCamera, cameraPreferences.mirror && frontCamera, activity, cameraPaused,
         effectiveBackend) {
+        if (effectiveBackend != CameraBackend.CAMERAX) return@DisposableEffect onDispose { }
         var active = true
         var provider: ProcessCameraProvider? = null
         var ownedUseCases = emptyArray<UseCase>()
+        var ownedCameraInfo: CameraInfo? = null
         fun unbindOwned() {
             if (ownedUseCases.isEmpty()) return
             provider?.unbind(*ownedUseCases)
             ownedUseCases = emptyArray()
         }
+        fun releaseOwned(): CompletableDeferred<Boolean> {
+            if (ownedUseCases.isEmpty()) return CameraReleaseGate.cameraX ?: CompletableDeferred(true)
+            val release = awaitCameraXRelease(ownedCameraInfo) { unbindOwned() }
+            CameraReleaseGate.cameraX = release
+            ownedCameraInfo = null
+            return release
+        }
+        if (effectiveBackend == CameraBackend.CAMERAX) stopCameraXForFallback = { releaseOwned() }
         val openingStarted = SystemClock.elapsedRealtime()
         var firstStreamLogged = false
         val streamObserver = androidx.lifecycle.Observer<PreviewView.StreamState> { state ->
@@ -389,7 +410,7 @@ fun CameraScreen(
         }
         // A covered camera releases hardware while retaining the selected lens.
         if (cameraCovered) returnFrame = null
-        if (cameraPaused && resumeZoom == null && boundCamera != null) {
+        if (cameraPaused && resumeZoom == null && (boundCamera != null || camera2Engine?.isReady == true)) {
             resumeZoom = cameraZoomRatio
         }
         boundCamera = null
@@ -416,6 +437,11 @@ fun CameraScreen(
         val job = if (hasCameraPermission && !cameraPaused &&
             effectiveBackend == CameraBackend.CAMERAX) scope.launch {
             try {
+                val nativeRelease = CameraReleaseGate.native
+                if (nativeRelease != null && withTimeoutOrNull(8_500L) { nativeRelease.await() } != true) {
+                    cameraError = "Camera2 chưa giải phóng camera, hãy mở lại ứng dụng"
+                    return@launch
+                }
                 val cameraProvider = ProcessCameraProvider.awaitInstance(context.applicationContext)
                 android.util.Log.d("LocketCamera", "provider ready after ${SystemClock.elapsedRealtime() - openingStarted}ms")
                 if (!active) return@launch
@@ -425,10 +451,12 @@ fun CameraScreen(
                         capabilities[cameraSelector] = it
                     }
                 } catch (_: IllegalArgumentException) {
+                    val previous = CameraReleaseGate.cameraX
+                    val confirmed = previous == null || withTimeoutOrNull(8_500L) { previous.await() } == true
                     val fallback = if (!autoFallbackTried) {
                         cameraPreferences.engine.fallbackBackend(
                             CameraBackend.CAMERAX, CameraOpenFailure.BACKEND_UNSUPPORTED,
-                            releaseConfirmed = true,
+                            releaseConfirmed = confirmed,
                             captureInFlight = capturingPhoto || isRecording || holdingShutter
                         )
                     } else null
@@ -517,7 +545,14 @@ fun CameraScreen(
                         }.build().also { group.addUseCase(it) }
                     } else null
                     ownedUseCases = listOfNotNull<UseCase>(preview, photo, video).toTypedArray()
-                    return cameraProvider.bindToLifecycle(lifecycleOwner, selector, group.build()).also {
+                    ownedCameraInfo = cameraProvider.getCameraInfo(selector)
+                    val bound = try {
+                        cameraProvider.bindToLifecycle(lifecycleOwner, selector, group.build())
+                    } catch (e: IllegalArgumentException) {
+                        throw CameraSessionConfigurationException(e)
+                    }
+                    return bound.also {
+                        ownedCameraInfo = it.cameraInfo
                         imageCapture = photo
                         videoCapture = video
                         extensionActive = extension
@@ -608,27 +643,24 @@ fun CameraScreen(
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) {
                 if (active) {
-                    unbindOwned()
+                    val closing = releaseOwned()
                     returnFrame = null
                     boundCamera = null
                     imageCapture = null
                     videoCapture = null
-                    // Auto: one CameraX -> Camera2 fallback for a genuine
-                    // session-configuration failure, after unbinding above.
-                    // Permission/in-use/disconnect errors never reach here as
-                    // bind exceptions with an eligible classification.
-                    val fallback = if (!autoFallbackTried) {
+                    val fallback = if (e is CameraSessionConfigurationException &&
+                        cameraPreferences.engine == CameraEnginePreference.AUTO && !autoFallbackTried) {
+                        val confirmed = withTimeoutOrNull(8_500L) { closing.await() } == true
                         cameraPreferences.engine.fallbackBackend(
-                            failedBackend = CameraBackend.CAMERAX,
-                            failure = CameraOpenFailure.SESSION_CONFIGURATION,
-                            releaseConfirmed = true,
+                            CameraBackend.CAMERAX, CameraOpenFailure.SESSION_CONFIGURATION,
+                            releaseConfirmed = confirmed,
                             captureInFlight = capturingPhoto || isRecording || holdingShutter
                         )
                     } else null
+                    if (!active) return@launch
                     if (fallback == CameraBackend.CAMERA2) {
                         autoFallbackTried = true
-                        android.util.Log.w("LocketCamera", "CameraX open failed; Auto fallback to Camera2", e)
-                        effectiveBackend = CameraBackend.CAMERA2
+                        effectiveBackend = fallback
                     } else {
                         cameraError = "Không thể mở camera: ${e.localizedMessage ?: "lỗi không xác định"}"
                     }
@@ -639,7 +671,8 @@ fun CameraScreen(
             active = false
             job?.cancel()
             previewView.previewStreamState.removeObserver(streamObserver)
-            unbindOwned()
+            releaseOwned()
+            stopCameraXForFallback = null
             previewView.setScreenFlashWindow(null)
         }
     }
@@ -652,63 +685,118 @@ fun CameraScreen(
         if (effectiveBackend == CameraBackend.CAMERAX && boundCamera != null &&
             !videoStreamReady && !cameraPaused && !capturingPhoto &&
             !isRecording && !holdingShutter) {
+            if (cameraPreferences.engine != CameraEnginePreference.AUTO) return@LaunchedEffect
+            val closing = stopCameraXForFallback?.invoke() ?: return@LaunchedEffect
+            imageCapture = null
+            videoCapture = null
+            val confirmed = withTimeoutOrNull(8_500L) { closing.await() } == true
+            if (cameraPaused || capturingPhoto || isRecording || holdingShutter || effectiveBackend != CameraBackend.CAMERAX) return@LaunchedEffect
             val fallback = cameraPreferences.engine.fallbackBackend(
                 CameraBackend.CAMERAX, CameraOpenFailure.PREVIEW_TIMEOUT,
-                releaseConfirmed = true, captureInFlight = false
+                releaseConfirmed = confirmed, captureInFlight = false
             )
             if (fallback == CameraBackend.CAMERA2) {
                 autoFallbackTried = true
                 android.util.Log.w("LocketCamera", "CameraX preview timeout; Auto fallback to Camera2")
                 effectiveBackend = CameraBackend.CAMERA2
+            } else if (!confirmed) {
+                cameraError = "CameraX chưa giải phóng camera, hãy mở lại ứng dụng"
             }
         }
     }
 
-    // Native Camera2 session. Exactly one backend owns hardware: this effect
-    // only runs while effectiveBackend is CAMERA2, and the CameraX effect
-    // above is disposed (unbound) before this one opens the device.
+    // Only the active backend owns preview state. Await the actual previous
+    // device closure, including when this screen was disposed and recreated.
     DisposableEffect(effectiveBackend, frontCamera, cameraPaused, hasCameraPermission,
-        cameraPreferences.mirror, cameraPreferences.stabilization, requestedHighQuality) {
-        if (effectiveBackend != CameraBackend.CAMERA2 || !hasCameraPermission || cameraPaused) {
+        cameraPreferences.stabilization, requestedHighQuality) {
+        if (effectiveBackend != CameraBackend.CAMERA2) {
             onDispose { }
         } else {
-            var active = true
-            val engine = Camera2Engine(
-                context = context,
-                frontCamera = frontCamera,
-                mirrorPreview = cameraPreferences.mirror,
-                stabilization = cameraPreferences.stabilization,
-                highQualityStill = requestedHighQuality,
-                onReady = { caps ->
-                    if (active) {
-                        hasFlash = caps.hasFlash
-                        exposureRange = caps.exposureRange
-                        exposureIndex = 0
-                        focusRegionSupported = caps.focusSupported
-                        zoomLimits = camera2ZoomState(1f, caps.minZoom, caps.maxZoom)
-                        cameraZoomRatio = resumeZoom?.coerceIn(caps.minZoom, caps.maxZoom) ?: 1f
-                        if (cameraZoomRatio != 1f) camera2Engine?.setZoom(cameraZoomRatio)
-                        resumeZoom = null
-                        videoStreamReady = true
-                        boundVideoSession = videoSession
-                        cameraError = null
-                        returnFrame = null
+            if (cameraCovered) returnFrame = null
+            if (cameraPaused && resumeZoom == null) resumeZoom = cameraZoomRatio
+            boundCamera = null
+            imageCapture = null
+            videoCapture = null
+            pinchingCamera = false
+            focusPoint = null
+            focusRegionSupported = false
+            exposureDragging = false
+            exposureIndex = 0
+            exposureRange = null
+            hasFlash = false
+            if (resumeZoom == null) {
+                cameraZoomRatio = 1f
+                zoomLimits = null
+            }
+            cameraError = null
+            extensionActive = false
+            boundVideoSession = false
+            boundVideoHdr = false
+            videoStreamReady = false
+            if (!hasCameraPermission || cameraPaused) {
+                onDispose { }
+            } else {
+                var active = true
+                val engine = Camera2Engine(
+                    context = context,
+                    frontCamera = frontCamera,
+                    stabilization = cameraPreferences.stabilization,
+                    highQualityStill = requestedHighQuality,
+                    onReady = { caps ->
+                        if (active) {
+                            hasFlash = caps.hasFlash
+                            exposureRange = caps.exposureRange
+                            exposureIndex = 0
+                            focusRegionSupported = caps.focusSupported
+                            zoomLimits = camera2ZoomState(1f, caps.minZoom, caps.maxZoom)
+                            cameraZoomRatio = resumeZoom?.coerceIn(caps.minZoom, caps.maxZoom) ?: 1f
+                            if (cameraZoomRatio != 1f) camera2Engine?.setZoom(cameraZoomRatio)
+                            resumeZoom = null
+                            videoStreamReady = true
+                            boundVideoSession = videoSession
+                            cameraError = null
+                            returnFrame = null
+                        }
+                    },
+                    onFailure = { _, message ->
+                        if (active) {
+                            videoStreamReady = false
+                            returnFrame = null
+                            cameraError = message
+                            camera2Engine?.let { failed ->
+                                CameraReleaseGate.native = failed.close()
+                            }
+                        }
                     }
-                },
-                onFailure = { _, message ->
-                    if (active) {
-                        videoStreamReady = false
-                        cameraError = message
+                )
+                camera2Engine = engine
+                var opened = false
+                val opening = scope.launch {
+                    val previous = listOfNotNull(CameraReleaseGate.cameraX, CameraReleaseGate.native)
+                    val released = withTimeoutOrNull(8_500L) { previous.all { it.await() } } == true
+                    if (!active) return@launch
+                    if (!released) {
+                        returnFrame = null
+                        cameraError = "Camera trước chưa giải phóng, hãy mở lại ứng dụng"
+                        return@launch
+                    }
+                    opened = true
+                    engine.open()
+                    delay(5_000L)
+                    if (active && !engine.isReady && cameraError == null) {
+                        returnFrame = null
+                        cameraError = "Camera2 chưa có khung hình, hãy thử đổi camera"
+                        CameraReleaseGate.native = engine.close()
                     }
                 }
-            )
-            camera2Engine = engine
-            engine.open()
-            onDispose {
-                active = false
-                if (camera2Engine === engine) camera2Engine = null
-                videoStreamReady = false
-                engine.close()
+                onDispose {
+                    active = false
+                    opening.cancel()
+                    if (camera2Engine === engine) camera2Engine = null
+                    videoStreamReady = false
+                    val release = engine.close()
+                    if (opened) CameraReleaseGate.native = release
+                }
             }
         }
     }
@@ -873,19 +961,13 @@ fun CameraScreen(
         }
     }
 
-    // Transformed preview snapshot for the active backend. CameraX
-    // PreviewView.bitmap already matches the displayed (mirrored) frame;
-    // Camera2 TextureView content is raw, so the flip rule inverts.
+    // Both preview implementations return the displayed, mirrored front frame.
     fun previewSnapshot(): Bitmap? = if (effectiveBackend == CameraBackend.CAMERA2) {
         camera2Engine?.snapshot()
     } else {
         runCatching { previewView.bitmap }.getOrNull()
     }
-    fun previewFlip(): Boolean = if (effectiveBackend == CameraBackend.CAMERA2) {
-        frontCamera && cameraPreferences.mirror
-    } else {
-        frontCamera && !cameraPreferences.mirror
-    }
+    fun previewFlip(): Boolean = frontCamera && !cameraPreferences.mirror
     fun previewStreaming(): Boolean = if (effectiveBackend == CameraBackend.CAMERA2) {
         camera2Engine?.isReady == true && videoStreamReady
     } else {
@@ -895,7 +977,7 @@ fun CameraScreen(
     fun takePhoto() {
         val capture = imageCapture
         val camera2 = effectiveBackend == CameraBackend.CAMERA2
-        if ((capture == null && !camera2) || (camera2 && camera2Engine == null) ||
+        if ((capture == null && !camera2) || (camera2 && camera2Engine?.isReady != true) ||
             holdingShutter || videoSession || isRecording || processingVideo || capturingPhoto || capturedBitmap != null) return
         capturingPhoto = true
         val lookAtCapture = cameraLook
@@ -1814,10 +1896,12 @@ fun CameraScreen(
                 if (hasCameraPermission) {
                     if (effectiveBackend == CameraBackend.CAMERA2) {
                         camera2Engine?.let { engine ->
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { engine.textureView }
-                            )
+                            key(engine) {
+                                AndroidView(
+                                    modifier = Modifier.fillMaxSize(),
+                                    factory = { engine.textureView }
+                                )
+                            }
                         }
                     } else {
                         AndroidView(
@@ -2220,9 +2304,12 @@ fun CameraScreen(
                             // Booth capture reads and snapshots the bitmap and lens on the main
                             // thread before background processing. Switching during processing
                             // or fill is safe; the next shot waits for the new preview.
-                            // Ignore repeated flips only while CameraX is rebinding.
-                            if (creativeMode == CreativeCaptureMode.BOOTH && !videoStreamReady) return@clickable
-                            returnFrame = null
+                            // Keep one last displayed frame until the new stream is ready;
+                            // never queue repeated flips while either backend is opening.
+                            if (!videoStreamReady && cameraError == null) return@clickable
+                            returnFrame = if (videoStreamReady) previewSnapshot()?.let { frame ->
+                                if (hasPreviewPixels(frame)) frame else { frame.recycle(); null }
+                            } else null
                             resumeZoom = null
                             videoStreamReady = false
                             frontCamera = !frontCamera
@@ -2467,6 +2554,43 @@ private fun hasPreviewPixels(bitmap: Bitmap): Boolean =
         (bitmap.getPixel(bitmap.width / 2, bitmap.height / 2) ushr 24 != 0 ||
             bitmap.getPixel(bitmap.width / 4, bitmap.height / 4) ushr 24 != 0 ||
             bitmap.getPixel(bitmap.width * 3 / 4, bitmap.height * 3 / 4) ushr 24 != 0)
+
+// Main-thread-only release handles, retained across CameraScreen instances.
+// Never retain a CameraDevice, View, Activity or media in this gate.
+private object CameraReleaseGate {
+    var native: CompletableDeferred<Boolean>? = null
+    var cameraX: CompletableDeferred<Boolean>? = null
+}
+
+private class CameraSessionConfigurationException(cause: IllegalArgumentException) : Exception(cause.message, cause)
+
+/** Observe hardware closure on the main thread; unbind alone is not proof. */
+private fun awaitCameraXRelease(info: CameraInfo?, unbind: () -> Unit): CompletableDeferred<Boolean> {
+    val released = CompletableDeferred<Boolean>()
+    val state = info?.cameraState
+    if (state == null) {
+        unbind()
+        released.complete(false)
+        return released
+    }
+    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    lateinit var observer: androidx.lifecycle.Observer<androidx.camera.core.CameraState>
+    val timeout = Runnable {
+        state.removeObserver(observer)
+        released.complete(false)
+    }
+    observer = androidx.lifecycle.Observer { value ->
+        if (value.type == androidx.camera.core.CameraState.Type.CLOSED) {
+            state.removeObserver(observer)
+            handler.removeCallbacks(timeout)
+            released.complete(true)
+        }
+    }
+    unbind()
+    handler.postDelayed(timeout, 8_000L)
+    state.observeForever(observer)
+    return released
+}
 
 private fun camera2ZoomState(ratio: Float, min: Float, max: Float): ZoomState = object : ZoomState {
     override fun getZoomRatio(): Float = ratio

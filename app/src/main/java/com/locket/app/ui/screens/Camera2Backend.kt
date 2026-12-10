@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -35,6 +34,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -50,7 +50,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class Camera2Engine(
     context: Context,
     private val frontCamera: Boolean,
-    private val mirrorPreview: Boolean,
     private val stabilization: Boolean,
     private val highQualityStill: Boolean,
     private val onReady: (Caps) -> Unit,
@@ -79,14 +78,19 @@ internal class Camera2Engine(
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
-    private var device: CameraDevice? = null
-    private var session: CameraCaptureSession? = null
+    @Volatile private var device: CameraDevice? = null
+    @Volatile private var session: CameraCaptureSession? = null
     private var imageReader: ImageReader? = null
     private var recorder: MediaRecorder? = null
     private var previewSurface: Surface? = null
-    private var characteristics: CameraCharacteristics? = null
-    private var sensorOrientation = 0
-    private var previewSize = Size(1440, 1080)
+    @Volatile private var characteristics: CameraCharacteristics? = null
+    @Volatile private var sensorOrientation = 0
+    @Volatile private var previewSize = Size(1440, 1080)
+    @Volatile private var geometryReady = false
+    private val release = CompletableDeferred<Boolean>()
+    // Only the camera worker mutates these two ownership flags.
+    private var openingOrOpen = false
+    private var cleanupDone = false
     private var stillSize = Size(960, 720)
     private var videoSize = Size(1280, 720)
     private var activeArray: Rect? = null
@@ -100,11 +104,13 @@ internal class Camera2Engine(
     private val previewListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
             if (closed.get()) return
-            configureTransform(width, height)
             openCamera()
         }
         override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-            configureTransform(width, height)
+            if (geometryReady && !closed.get()) {
+                surface.setDefaultBufferSize(previewSize.width, previewSize.height)
+                configureTransform(width, height)
+            }
         }
         override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
             // The engine owns teardown; returning true lets TextureView release
@@ -112,7 +118,8 @@ internal class Camera2Engine(
             return true
         }
         override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-            if (!readyNotified && !closed.get() && session != null) {
+            if (!readyNotified && !closed.get() && geometryReady && session != null && surface.timestamp > 0L) {
+                configureTransform(textureView.width, textureView.height)
                 readyNotified = true
                 isReady = true
                 val caps = caps()
@@ -128,48 +135,65 @@ internal class Camera2Engine(
         handler = Handler(worker.looper)
         textureView.surfaceTextureListener = previewListener
         if (textureView.isAvailable) {
-            configureTransform(textureView.width, textureView.height)
             openCamera()
         }
     }
 
-    fun close() {
-        if (!closed.compareAndSet(false, true)) return
+    /** Release on the owning worker, not the UI thread. The next engine may
+     * open only after CameraDevice.onClosed (or proof no open was pending). */
+    fun close(): CompletableDeferred<Boolean> {
+        if (!closed.compareAndSet(false, true)) return release
         generation++
         isReady = false
-        val pendingStill = stillContinuation
-        stillContinuation = null
-        pendingStill?.invoke(Result.failure(IllegalStateException("Camera đã đóng")))
-        val finalize = recordFinalize
-        recordFinalize = null
-        recordStarted = null
-        // Stop the recorder first so the file is finalized or discarded by the
-        // caller through the finalize callback, then release hardware in order.
-        val wasRecording = recordingActive
-        recordingActive = false
-        runCatching { if (wasRecording) recorder?.stop() }
-        runCatching { recorder?.reset() }
-        runCatching { recorder?.release() }
-        recorder = null
-        if (wasRecording) finalize?.invoke("cancelled")
-        runCatching { session?.stopRepeating() }
-        runCatching { session?.abortCaptures() }
-        runCatching { session?.close() }
-        session = null
-        runCatching { device?.close() }
-        device = null
-        runCatching { imageReader?.close() }
-        imageReader = null
-        runCatching { previewSurface?.release() }
-        previewSurface = null
         textureView.surfaceTextureListener = null
+        val worker = handler
+        if (worker == null) {
+            release.complete(true)
+            return release
+        }
+        worker.post {
+            val pendingStill = stillContinuation
+            stillContinuation = null
+            pendingStill?.invoke(Result.failure(IllegalStateException("Camera đã đóng")))
+            val finalize = recordFinalize
+            recordFinalize = null
+            recordStarted = null
+            val wasRecording = recordingActive
+            recordingActive = false
+            runCatching { if (wasRecording) recorder?.stop() }
+            runCatching { recorder?.reset() }
+            runCatching { recorder?.release() }
+            recorder = null
+            if (finalize != null) Handler(android.os.Looper.getMainLooper()).post { finalize("cancelled") }
+            // Closing the session/device cancels pending requests. Avoid a
+            // synchronous abortCaptures binder call on every lens flip.
+            runCatching { session?.close() }
+            session = null
+            runCatching { device?.close() }
+            device = null
+            runCatching { imageReader?.close() }
+            imageReader = null
+            runCatching { previewSurface?.release() }
+            previewSurface = null
+            cleanupDone = true
+            if (!openingOrOpen) finishClose(true)
+            // Callers bound their wait; retain the callback looper until a
+            // late onOpened can close its device and onClosed confirms it.
+        }
+        return release
+    }
+
+    private fun finishClose(confirmed: Boolean) {
+        if (!release.complete(confirmed)) return
+        // Remove the watchdog before quitting; no idle thread is retained.
+        handler?.removeCallbacksAndMessages(null)
         thread?.quitSafely()
         thread = null
         handler = null
     }
 
-    /** Displayed-frame snapshot. Raw TextureView content is unmirrored; the
-     * caller flips when the mirrored preview must be preserved. */
+    /** TextureView readback includes its content transform and the platform
+     * front-camera mirror. The caller applies the saved export mirror policy. */
     fun snapshot(): Bitmap? {
         if (closed.get() || !isReady) return null
         return runCatching { textureView.bitmap }.getOrNull()
@@ -198,21 +222,16 @@ internal class Camera2Engine(
         val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
         if (maxAf == 0 && maxAe == 0) return false
         if (session == null || viewWidth <= 0 || viewHeight <= 0) return false
-        // The preview fills a square view from a 4:3 stream, center-cropped.
-        // Convert view fractions to stream fractions, undo the front mirror,
-        // then rotate into sensor coordinates.
-        var fx = (x / viewWidth).coerceIn(0f, 1f)
-        var fy = (y / viewHeight).coerceIn(0f, 1f)
-        val streamAspect = previewSize.width.toFloat() / previewSize.height
-        // Sensor stream is landscape; displayed portrait. Visible square is the
-        // center crop of the long axis.
-        if (streamAspect > 1f) {
-            val visible = 1f / streamAspect
-            fx = (1f - visible) / 2f + fx * visible
-        }
-        if (frontCamera && mirrorPreview) fx = 1f - fx
-        val rotation = displayRotationDegrees()
-        val (sx, sy) = when ((sensorOrientation - rotation + 360) % 360) {
+        // Invert the actual view transform rather than assuming the long
+        // sensor axis is horizontal in the displayed square.
+        val inverse = Matrix()
+        if (!textureView.getTransform(null).invert(inverse)) return false
+        val point = floatArrayOf(x, y)
+        inverse.mapPoints(point)
+        var fx = (point[0] / viewWidth).coerceIn(0f, 1f)
+        val fy = (point[1] / viewHeight).coerceIn(0f, 1f)
+        if (frontCamera) fx = 1f - fx
+        val (sx, sy) = when (sensorOrientation % 360) {
             90 -> fy to 1f - fx
             180 -> 1f - fx to 1f - fy
             270 -> 1f - fy to fx
@@ -494,6 +513,10 @@ internal class Camera2Engine(
                         return@post
                     }
                 texture.setDefaultBufferSize(previewSize.width, previewSize.height)
+                geometryReady = true
+                textureView.post {
+                    if (!closed.get()) configureTransform(textureView.width, textureView.height)
+                }
                 previewSurface?.release()
                 previewSurface = Surface(texture)
                 imageReader?.close()
@@ -516,7 +539,12 @@ internal class Camera2Engine(
                         }
                     }, handler)
                 }
+                openingOrOpen = true
                 manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                    override fun onClosed(camera: CameraDevice) {
+                        openingOrOpen = false
+                        if (closed.get() && cleanupDone) finishClose(true)
+                    }
                     override fun onOpened(camera: CameraDevice) {
                         if (closed.get() || gen != generation) {
                             camera.close()
@@ -552,8 +580,10 @@ internal class Camera2Engine(
                     }
                 }, handler)
             } catch (e: SecurityException) {
+                openingOrOpen = false
                 fail(CameraOpenFailure.PERMISSION, "Chưa có quyền camera")
             } catch (e: Exception) {
+                openingOrOpen = false
                 Log.w(TAG, "Camera2 open failed", e)
                 fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không thể mở camera: ${e.message ?: "lỗi không xác định"}")
             }
@@ -772,40 +802,32 @@ internal class Camera2Engine(
         }
     }
 
-    /** Center-crop transform: fill the square view with the 4:3 stream,
-     * rotate for sensor orientation, mirror the front preview when asked. */
+    /** TextureView already applies the camera's natural sensor orientation
+     * and front mirror via the producer transform. Undo its implicit stretch,
+     * center-crop with one physical scale, then compensate display rotation. */
     private fun configureTransform(viewWidth: Int, viewHeight: Int) {
-        if (viewWidth <= 0 || viewHeight <= 0) return
-        val rotation = textureView.display?.rotation ?: Surface.ROTATION_0
-        val matrix = Matrix()
-        val viewRect = RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
-        val centerX = viewRect.centerX()
-        val centerY = viewRect.centerY()
-        // Buffer is landscape sensor space; in portrait it is shown rotated.
-        val bufferRect = if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
-            RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
-        } else {
-            RectF(0f, 0f, previewSize.width.toFloat(), previewSize.height.toFloat())
-        }
-        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
-        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
-        val scale = maxOf(
-            viewHeight.toFloat() / previewSize.height,
-            viewWidth.toFloat() / previewSize.width
-        )
-        matrix.postScale(scale, scale, centerX, centerY)
-        if (rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270) {
-            matrix.postRotate((90 * (rotation - 2)).toFloat(), centerX, centerY)
-        }
-        if (frontCamera && mirrorPreview) {
-            matrix.postScale(-1f, 1f, centerX, centerY)
+        if (!geometryReady || viewWidth <= 0 || viewHeight <= 0) return
+        val rotation = displayRotationDegrees()
+        val sensorSwaps = sensorOrientation % 180 != 0
+        val naturalWidth = if (sensorSwaps) previewSize.height.toFloat() else previewSize.width.toFloat()
+        val naturalHeight = if (sensorSwaps) previewSize.width.toFloat() else previewSize.height.toFloat()
+        val displaySwaps = rotation % 180 != 0
+        val orientedWidth = if (displaySwaps) naturalHeight else naturalWidth
+        val orientedHeight = if (displaySwaps) naturalWidth else naturalHeight
+        val scale = maxOf(viewWidth / orientedWidth, viewHeight / orientedHeight)
+        val cx = viewWidth / 2f
+        val cy = viewHeight / 2f
+        val matrix = Matrix().apply {
+            setScale(naturalWidth * scale / viewWidth, naturalHeight * scale / viewHeight, cx, cy)
+            postRotate(-rotation.toFloat(), cx, cy)
         }
         textureView.setTransform(matrix)
     }
 
     private fun fail(failure: CameraOpenFailure, message: String) {
         if (closed.get()) return
-        textureView.post { if (!closed.get()) onFailure(failure, message) }
+        isReady = false
+        Handler(android.os.Looper.getMainLooper()).post { if (!closed.get()) onFailure(failure, message) }
     }
 
     private companion object {
