@@ -144,6 +144,7 @@ object LocketWidgetUpdater {
         val checkedAt = if (active()) badges.open(owner) else null
         var scannedBadges = false
         var success = true
+        var avatarMiss = false
         fun stillCurrent(id: Int, selection: String): Boolean =
             app.avatarProfiles.account() == account &&
                 (!active() || badges.open(owner) == checkedAt) &&
@@ -314,7 +315,8 @@ object LocketWidgetUpdater {
             }
             val scale = side / 150f
             val avatarSource = if (named != null && account != null) {
-                val fallback = friends[named.userUid]?.avatarUrl ?: named.userAvatarUrl
+                val fallback = friends[named.userUid]?.avatarUrl.orEmpty()
+                    .ifBlank { named.userAvatarUrl }
                 app.avatarProfiles.source(account, named.userUid, fallback)
             } else AvatarProfiles.Source("")
             // The photo is the critical path. Own-avatar revalidation must not
@@ -337,7 +339,9 @@ object LocketWidgetUpdater {
             }
             val newCount = if (named == null || !eligibleSelection) 0
                 else badges.counts.value.takeIf { it.owner == owner }?.forFriend(selection)?.coerceAtMost(100) ?: 0
-            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v12-widget-storage", selection, moment?.id,
+            // v13: artwork saved by earlier builds may have initials baked in
+            // from a transient avatar miss; never replay it.
+            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v13-widget-storage", selection, moment?.id,
                 moment?.thumbnailUrl, moment?.userName, moment?.caption, moment?.overlaysJson,
                 avatarSource.url, ownFile?.name, side, count,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),
@@ -377,7 +381,7 @@ object LocketWidgetUpdater {
                 rendered = null
                 signature = signatureFor(null, 0)
             }
-            val (views, output) = buildViews(context, rendered, scale, side, avatarSource,
+            val (views, output, avatarResolved) = buildViews(context, rendered, scale, side, avatarSource,
                 if (rendered == null) 0 else newCount, bitmap.takeIf { rendered != null },
                 avatarNetwork, id, account, composite.takeIf { rendered != null })
             if (!stillCurrent(id, selection)) continue
@@ -392,12 +396,16 @@ object LocketWidgetUpdater {
                 session.readAux(owner, structuralKey) == structural
             if (partial) manager.partiallyUpdateAppWidget(id, views)
             else manager.updateAppWidget(id, views)
+            if (!avatarResolved) avatarMiss = true
             if (active()) {
                 session.writeAux(owner, "widget_displayed_moment:$id", rendered?.let { gson.toJson(it) })
-                session.writeAux(owner, renderKey, signature)
+                // Initials from a transient avatar miss must not become the
+                // committed render: leave the signature unset and skip the
+                // artwork cache so the next event retries the real avatar.
+                session.writeAux(owner, renderKey, signature.takeIf { avatarResolved })
                 session.writeAux(owner, structuralKey, structural)
                 if (rendered == null) clearRenderedCache(context, id)
-                else if (output != null && composite == null) {
+                else if (output != null && composite == null && avatarResolved) {
                     saveArtwork(artworkFile(context, id, owner, signature), output)
                     if (!active() || !stillCurrent(id, selection) || rendered.id in deletedIds(session, owner))
                         clearRenderedCache(context, id)
@@ -406,14 +414,23 @@ object LocketWidgetUpdater {
             android.util.Log.i("LocketWidget",
                 "Widget committed one complete render; photo=${rendered != null}; partial=$partial")
         }
+        // A cache-only render that missed the avatar gets one event-driven
+        // network refresh, mirroring the photo localMiss path. A network
+        // render that still missed does not reschedule itself.
+        if (avatarMiss && !avatarNetwork && active()) {
+            WidgetRefreshJob.schedule(context, immediate = true, automatic = true)
+        }
         success
     }
 
+    // Third component: whether the footer avatar is final (real avatar, or
+    // genuinely no avatar URL). False means initials stand in for a missed
+    // load and the render must not be committed to the artwork cache.
     private suspend fun buildViews(
         context: Context, latest: Moment?, scale: Float, width: Int, avatarSource: AvatarProfiles.Source,
         newCount: Int, bitmap: Bitmap?, avatarNetwork: Boolean, widgetId: Int, account: AvatarProfiles.Account?,
         cachedArtwork: Bitmap? = null
-    ): Pair<RemoteViews, Bitmap?> {
+    ): Triple<RemoteViews, Bitmap?, Boolean> {
         val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
         // Temporarily hide manual refresh; automatic widget updates are unchanged.
@@ -467,7 +484,7 @@ object LocketWidgetUpdater {
             views.setViewVisibility(R.id.widget_image, View.GONE)
             views.setViewVisibility(R.id.widget_footer, View.GONE)
             views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            return views to null
+            return Triple(views, null, true)
         }
 
         views.setViewVisibility(R.id.widget_image, View.VISIBLE)
@@ -480,7 +497,7 @@ object LocketWidgetUpdater {
         }
         if (cachedArtwork != null) {
             bindArtwork(cachedArtwork)
-            return views to cachedArtwork
+            return Triple(views, cachedArtwork, true)
         }
 
         val avatarDp = 32f * scale
@@ -543,7 +560,7 @@ object LocketWidgetUpdater {
                 outputSize - padding, padding + w), paint)
         }
         bindArtwork(output)
-        return views to output
+        return Triple(views, output, realAvatar != null || avatarSource.url.isBlank())
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {
