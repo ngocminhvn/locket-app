@@ -17,12 +17,18 @@ import com.locket.app.widget.WidgetRefreshJob
  */
 class LocketPushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
+        if (!PushBridge.isPushAllowed(applicationContext)) {
+            PushBridge.logPushIsolation(applicationContext); return
+        }
         Log.i(PushBridge.TAG, "FCM token refresh callback")
         PushBridge.reconcileWidgetTopic(applicationContext, tokenChanged = true)
         PushBridge.schedule(applicationContext)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (!PushBridge.isPushAllowed(applicationContext)) {
+            PushBridge.logPushIsolation(applicationContext); return
+        }
         val app = application as LocketApplication
         val session = app.sessionManager
         if (!session.isLoggedIn || session.currentUser.uid.isBlank()) {

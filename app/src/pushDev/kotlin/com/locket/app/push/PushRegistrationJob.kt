@@ -135,6 +135,7 @@ internal object PushRegistrar {
     }
 
     suspend fun register(app: LocketApplication, force: Boolean = false) {
+        if (!PushBridge.isPushAllowed(app)) { PushBridge.logPushIsolation(app); return }
         val session = app.sessionManager
         val owner = session.currentUser.uid
         fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner

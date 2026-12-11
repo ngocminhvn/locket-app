@@ -18,6 +18,13 @@ if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 val applicationIdOverride = providers.environmentVariable("LOCKET_APPLICATION_ID")
     .orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "com.locket.app"
 
+// Push isolation: the server keeps one chat-notification token per account,
+// so only the published identities may register one. Side variants (any
+// other applicationId, e.g. com.locket.app.fpsdiag) ship with the FCM
+// service/job disabled in the manifest and are blocked again at runtime by
+// PushBridge.isPushAllowed.
+val pushAllowedIdentity = applicationIdOverride in setOf("com.locket.app", "com.locket.Locket")
+
 android {
     sourceSets.named("main") {
         kotlin.directories += if (pushConfigured) "src/pushDev/kotlin" else "src/pushDisabled/kotlin"
@@ -31,7 +38,7 @@ android {
 
     defaultConfig {
         applicationId = applicationIdOverride
-        manifestPlaceholders["locketFcmEnabled"] = pushConfigured.toString()
+        manifestPlaceholders["locketFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
         targetSdk = 34

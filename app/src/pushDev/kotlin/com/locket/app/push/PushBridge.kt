@@ -30,12 +30,27 @@ internal object PushBridge {
     private val immediateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val immediateRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    // The server keeps one chat-notification token per account, so a side
+    // variant (e.g. com.locket.app.fpsdiag) logged into the same account
+    // steals chat push from the main build the moment it registers. Only
+    // the published identities may touch push-token operations; every
+    // other applicationId is fully isolated.
+    private val PUSH_ALLOWED_PACKAGES = setOf("com.locket.app", "com.locket.Locket")
+
+    internal fun isPushAllowed(context: Context): Boolean =
+        context.packageName in PUSH_ALLOWED_PACKAGES
+
+    internal fun logPushIsolation(context: Context) {
+        Log.i(TAG, "Push isolation: package ${context.packageName} may not register notification token")
+    }
+
     /**
      * Register in the foreground as soon as the app is visible. JobScheduler is
      * only a retry path: on many devices the job is deferred until long after
      * the user has closed the app, which leaves the server without a token.
      */
     fun registerNow(context: Context) {
+        if (!isPushAllowed(context)) { logPushIsolation(context); return }
         val app = context.applicationContext as LocketApplication
         if (loggingOut || !app.sessionManager.isLoggedIn ||
             app.sessionManager.currentUser.uid.isBlank()) return
@@ -73,6 +88,7 @@ internal object PushBridge {
 
     @Synchronized
     fun reconcileWidgetTopic(context: Context, forceOff: Boolean = false, tokenChanged: Boolean = false) {
+        if (!isPushAllowed(context)) { logPushIsolation(context); return }
         val app = context.applicationContext as LocketApplication
         if (!isWidgetCronConfigured(app)) return
         val fcm = messaging(app) ?: return
@@ -97,6 +113,7 @@ internal object PushBridge {
     }
 
     fun schedule(context: Context) {
+        if (!isPushAllowed(context)) { logPushIsolation(context); return }
         val app = context.applicationContext as LocketApplication
         reconcileWidgetTopic(app)
         if (isWidgetCronConfigured(app)) {
@@ -122,6 +139,14 @@ internal object PushBridge {
     suspend fun beforeLogout(context: Context, switchingAccount: Boolean = false) {
         loggingOut = true
         WidgetRefreshJob.cancel(context)
+        if (!isPushAllowed(context)) {
+            // Isolated variant: never clear the server token or delete the
+            // local one — either could disturb the main build's registration.
+            context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+            FriendRequestPushJob.cancel(context)
+            logPushIsolation(context)
+            return
+        }
         if (isWidgetCronConfigured(context)) {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
             FriendRequestPushJob.cancel(context)
