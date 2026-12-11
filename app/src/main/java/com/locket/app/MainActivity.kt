@@ -422,7 +422,6 @@ class MainActivity : ComponentActivity() {
                 // Retain the last Home/Moment palette across chat-detail navigation.
                 var mainAmbient by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                 val momentBadges = (application as LocketApplication).momentBadgeStore
-                var lastFeedActive by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(false) }
                 LaunchedEffect(isLoggedIn, gridOwner.uid) {
                     if (isLoggedIn) momentBadges.open(gridOwner.uid)
                 }
@@ -712,19 +711,20 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            // Original clears the missed count on entering the moment
-                            // feed (its History), not the memories/calendar tab.
+                            // Original clears the missed count as soon as the screen
+                            // state becomes History (the moment feed), without waiting
+                            // for the pager to settle, and clears again on every
+                            // momentum-scroll end inside History (see onSettledMoment).
+                            val badges by momentBadges.counts.collectAsState()
+                            val newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0
                             val feedActive = currentScreen == "feed" || isGrid ||
-                                (homeNavFeed && pager.settledPage == 1)
+                                (homeNavFeed && pager.currentPage == 1)
                             val lifecycleState by lifecycle.currentStateFlow.collectAsState()
                             LaunchedEffect(feedActive, profile.uid, lifecycleState) {
-                                if (feedActive && !lastFeedActive && profile.uid.isNotBlank() &&
+                                if (feedActive && profile.uid.isNotBlank() &&
                                     lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                                     momentBadges.acknowledge(profile.uid)
                                     com.locket.app.widget.LocketWidgetUpdater.updateAll(applicationContext)
-                                    lastFeedActive = true
-                                } else if (!feedActive) {
-                                    lastFeedActive = false
                                 }
                             }
                             val homeSettled = pager.settledPage == 1
@@ -745,8 +745,6 @@ class MainActivity : ComponentActivity() {
                                 homeFilterOpen = false
                                 currentScreen = "grid"
                             }
-                            val badges by momentBadges.counts.collectAsState()
-                            val newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0
                             LocketScaffold(
                                 topBar = {
                             if (isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen) {
@@ -938,6 +936,14 @@ class MainActivity : ComponentActivity() {
                                                         onSettledMoment = {
                                                             lastViewedMomentId = it
                                                             if (it == widgetTargetId) widgetTargetId = null
+                                                            // Original re-clears on every momentum-scroll
+                                                            // end in History, so a missed clear or a moment
+                                                            // arriving while viewing self-heals here.
+                                                            if (newMoments > 0 && profile.uid.isNotBlank()) {
+                                                                momentBadges.acknowledge(profile.uid)
+                                                                com.locket.app.widget.LocketWidgetUpdater
+                                                                    .updateAll(applicationContext)
+                                                            }
                                                         },
                                                         newMoments = newMoments
                                                     )
