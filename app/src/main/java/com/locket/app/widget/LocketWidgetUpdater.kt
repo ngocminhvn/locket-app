@@ -66,9 +66,9 @@ object LocketWidgetUpdater {
         val dir = if (id == null) java.io.File(context.noBackupFilesDir, "widget-render") else artworkDir(context, id)
         runCatching { dir.deleteRecursively() }
     }
-    private fun readArtwork(file: java.io.File): Bitmap? = runCatching {
+    private fun readArtwork(file: java.io.File, densityDpi: Int): Bitmap? = runCatching {
         if (!file.isFile || file.length() > 8L * 1024 * 1024) null
-        else android.graphics.BitmapFactory.decodeFile(file.path)
+        else android.graphics.BitmapFactory.decodeFile(file.path)?.apply { density = densityDpi }
     }.getOrNull()
     private fun saveArtwork(file: java.io.File, bitmap: Bitmap) {
         runCatching {
@@ -376,7 +376,8 @@ object LocketWidgetUpdater {
                     (priorRenderKey == "$signature|avatar-pending" &&
                         !avatarNetwork && !avatarNowCached))) continue
             val file = artworkFile(context, id, owner, signature)
-            val composite = if (active() && named != null) readArtwork(file) else null
+            val composite = if (active() && named != null)
+                readArtwork(file, context.resources.displayMetrics.densityDpi) else null
             val bitmap = if (composite != null) null else named?.let {
                 val key = it.thumbnailUrl to pixels
                 if (!decoded.containsKey(key)) decoded[key] = loadBitmap(context, it.thumbnailUrl, pixels, network)
@@ -393,19 +394,19 @@ object LocketWidgetUpdater {
                 rendered = null
                 signature = signatureFor(null, 0)
             }
+            val structural = structuralFor(rendered)
+            val partial = !forceRender && active() && rendered != null && priorDisplayed != null &&
+                session.readAux(owner, renderKey) != null &&
+                session.readAux(owner, structuralKey) == structural
             val (views, output, avatarResolved) = buildViews(context, rendered, scale, side, avatarSource,
                 if (rendered == null) 0 else newCount, bitmap.takeIf { rendered != null },
-                avatarNetwork, id, account, composite.takeIf { rendered != null })
+                avatarNetwork, id, account, composite.takeIf { rendered != null }, partial)
             if (!stillCurrent(id, selection)) continue
             if (rendered != null && rendered.id in deletedIds(session, owner)) {
                 clearRenderedCache(context, id)
                 if (network) success = false
                 continue
             }
-            val structural = structuralFor(rendered)
-            val partial = !forceRender && active() && rendered != null && priorDisplayed != null &&
-                session.readAux(owner, renderKey) != null &&
-                session.readAux(owner, structuralKey) == structural
             if (partial) manager.partiallyUpdateAppWidget(id, views)
             else manager.updateAppWidget(id, views)
             // Only the first miss of this render earns a network refresh;
@@ -444,35 +445,44 @@ object LocketWidgetUpdater {
     private suspend fun buildViews(
         context: Context, latest: Moment?, scale: Float, width: Int, avatarSource: AvatarProfiles.Source,
         newCount: Int, bitmap: Bitmap?, avatarNetwork: Boolean, widgetId: Int, account: AvatarProfiles.Account?,
-        cachedArtwork: Bitmap? = null
+        cachedArtwork: Bitmap? = null, partial: Boolean = false
     ): Triple<RemoteViews, Bitmap?, Boolean> {
         val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
-        // Temporarily hide manual refresh; automatic widget updates are unchanged.
-        views.setViewVisibility(R.id.widget_refresh, View.GONE)
-        views.setViewVisibility(R.id.widget_refresh_loading, View.GONE)
-        // Keep the photo square inside non-square launcher cells on Android 12+.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-            views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
-            for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
-                views.setViewLayoutWidth(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
-                views.setViewLayoutHeight(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
+        // A partial update must stay minimal: bitmap, tap target and content
+        // description only. Re-applying layout/visibility/padding actions on
+        // every new moment makes the launcher relayout the existing tree and
+        // exposes the empty frame (black flash, then a stretch) before the
+        // new bitmap lands. Full renders keep every structural action.
+        if (!partial) {
+            // Temporarily hide manual refresh; automatic widget updates are unchanged.
+            views.setViewVisibility(R.id.widget_refresh, View.GONE)
+            views.setViewVisibility(R.id.widget_refresh_loading, View.GONE)
+            // Keep the photo square inside non-square launcher cells on Android 12+.
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                views.setViewLayoutWidth(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                views.setViewLayoutHeight(R.id.widget_content, width.toFloat(), android.util.TypedValue.COMPLEX_UNIT_DIP)
+                for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
+                    views.setViewLayoutWidth(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                    views.setViewLayoutHeight(refreshId, 40f * scale, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                }
             }
-        }
-        // Preserve the tap target; only shrink the visible refresh glyph.
-        val refreshScale = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) scale else 1f
-        val refreshPadding = (9f * refreshScale * context.resources.displayMetrics.density).toInt()
-        for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
-            views.setViewPadding(refreshId, refreshPadding, refreshPadding, refreshPadding, refreshPadding)
+            // Preserve the tap target; only shrink the visible refresh glyph.
+            val refreshScale = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) scale else 1f
+            val refreshPadding = (9f * refreshScale * context.resources.displayMetrics.density).toInt()
+            for (refreshId in intArrayOf(R.id.widget_refresh, R.id.widget_refresh_loading)) {
+                views.setViewPadding(refreshId, refreshPadding, refreshPadding, refreshPadding, refreshPadding)
+            }
         }
         require(latest == null || bitmap != null || cachedArtwork != null) { "Refusing incomplete widget photo" }
         val frame = com.locket.app.ui.screens.AppearancePrefs.frame(context)
-        // Render the decoration into the same bitmap as the photo instead
-        // of swapping several RemoteViews image layers on HyperOS Launcher.
-        views.setViewVisibility(R.id.widget_custom_frame, View.GONE)
-        views.setViewVisibility(R.id.widget_footer, View.GONE)
-        views.setViewVisibility(R.id.widget_new_count, View.GONE)
+        if (!partial) {
+            // Render the decoration into the same bitmap as the photo instead
+            // of swapping several RemoteViews image layers on HyperOS Launcher.
+            views.setViewVisibility(R.id.widget_custom_frame, View.GONE)
+            views.setViewVisibility(R.id.widget_footer, View.GONE)
+            views.setViewVisibility(R.id.widget_new_count, View.GONE)
+        }
 
         // Bam widget -> mo app dung man Home
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -491,19 +501,28 @@ object LocketWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
-        views.setOnClickPendingIntent(R.id.widget_refresh, null)
-        views.setOnClickPendingIntent(R.id.widget_refresh_loading, null)
+        if (!partial) {
+            views.setOnClickPendingIntent(R.id.widget_refresh, null)
+            views.setOnClickPendingIntent(R.id.widget_refresh_loading, null)
+        }
 
         if (latest == null) {
-            // Chua co du lieu that: hien trang thai trong that, khong dung anh mau
+            // Chua co du lieu that: hien trang thai trong that, khong dung anh mau.
+            // Only the empty state keeps the dark background; the photo state
+            // background is transparent so a transient empty frame shows the
+            // wallpaper instead of flashing black.
+            views.setInt(R.id.widget_content, "setBackgroundResource", R.drawable.widget_background_dark)
             views.setViewVisibility(R.id.widget_image, View.GONE)
             views.setViewVisibility(R.id.widget_footer, View.GONE)
             views.setViewVisibility(R.id.widget_empty, View.VISIBLE)
             return Triple(views, null, true)
         }
 
-        views.setViewVisibility(R.id.widget_image, View.VISIBLE)
-        views.setViewVisibility(R.id.widget_empty, View.GONE)
+        if (!partial) {
+            views.setInt(R.id.widget_content, "setBackgroundResource", R.drawable.widget_background)
+            views.setViewVisibility(R.id.widget_image, View.VISIBLE)
+            views.setViewVisibility(R.id.widget_empty, View.GONE)
+        }
         fun bindArtwork(output: Bitmap) {
             views.setImageViewBitmap(R.id.widget_image, output)
             views.setContentDescription(R.id.widget_image,
@@ -546,6 +565,7 @@ object LocketWidgetUpdater {
         val physical = (width * density).coerceAtLeast(1f)
         val outputSize = physical.toInt().coerceIn(128, 896)
         val output = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888)
+        output.density = context.resources.displayMetrics.densityDpi
         val canvas = android.graphics.Canvas(output)
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
         val cropSide = minOf(photo.width, photo.height)

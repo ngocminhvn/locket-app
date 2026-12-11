@@ -8,7 +8,7 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="0"
     android:configure="com.locket.app.widget.WidgetConfigActivity"
-    android:previewLayout="@layout/widget_locket"
+    android:previewLayout="@layout/widget_locket_preview"
     android:initialLayout="@layout/widget_locket"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

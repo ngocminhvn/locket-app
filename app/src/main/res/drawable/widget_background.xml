@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Transparent fill: the rounded outline still clips the photo, and a
+     transient empty frame shows the wallpaper instead of flashing black.
+     The empty state and picker preview use widget_background_dark. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#FF242424" />
+    <solid android:color="#00000000" />
     <corners android:radius="24dp" />
 </shape>
