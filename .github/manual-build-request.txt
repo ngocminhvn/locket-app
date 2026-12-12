@@ -1,2 +1,2 @@
-Build Dev: temporarily omit unavailable Photobooth frames
-Source: 1d9021ae9d27625454c67e701b6d7fde596c3a38
+Build Dev: Rust pixel kernel, typed JSON parse, emoji/color sampling
+Source: c52116ab931609cf94f649a4a7593e1038218777

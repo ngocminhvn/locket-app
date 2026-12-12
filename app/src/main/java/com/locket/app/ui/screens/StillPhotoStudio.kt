@@ -40,6 +40,9 @@ internal suspend fun applyStillEffect(bitmap:Bitmap,effect:StudioEffect) {
     val n=bitmap.width
     val overlay=effect in setOf(StudioEffect.SNOW,StudioEffect.HEART,StudioEffect.SPARKLE,StudioEffect.LIGHT)
     if(!overlay) {
+        // Rust kernel first (same math, locked bitmap); Kotlin loop below
+        // stays as the fallback for builds without the native library.
+        if(com.locket.app.rust.RustLocketCore.applyEffect(bitmap,effect.ordinal))return
         val data=IntArray(n*n);bitmap.getPixels(data,0,n,0,0,n,n)
         val raw=data.copyOf()
         for(y in 0 until n) {

@@ -247,8 +247,11 @@ private object EmojiSearchIndex {
 
     fun search(context: Context, query: String): List<String> {
         val list = entries ?: synchronized(this) {
-            entries ?: context.assets.open("emoji-search.tsv").bufferedReader().useLines { lines ->
-                lines.filter { !it.startsWith("#") }.mapNotNull { line ->
+            entries ?: context.assets.open("emoji-search.tsv").use { it.readBytes() }.let { bytes ->
+                // Rust scans the same table; Kotlin keeps normalization,
+                // glyph checks and the fallback scan below.
+                com.locket.app.rust.RustLocketCore.emojiLoad(bytes)
+                bytes.decodeToString().lineSequence().filter { !it.startsWith("#") }.mapNotNull { line ->
                     val split = line.indexOf('\t')
                     if (split <= 0) null else line.substring(0, split) to line.substring(split + 1)
                 }.toList()
@@ -257,6 +260,10 @@ private object EmojiSearchIndex {
         val raw = query.trim()
         val words = normalize(raw).split(spaces).filter { it.isNotBlank() }
         val paint = Paint()
+        com.locket.app.rust.RustLocketCore.emojiSearch(raw, words)?.let { indices ->
+            return indices.asSequence().mapNotNull { list.getOrNull(it)?.first }
+                .distinct().filter { paint.hasGlyph(it) }.toList()
+        }
         return list.asSequence().filter { (emoji, keywords) ->
             emoji.contains(raw) || (words.isNotEmpty() && words.all { keywords.contains(it) })
         }.map { it.first }.distinct().filter { paint.hasGlyph(it) }.toList()

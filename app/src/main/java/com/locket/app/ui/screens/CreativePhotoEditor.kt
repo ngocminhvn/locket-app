@@ -72,66 +72,76 @@ private suspend fun renderPhoto(source: Bitmap, edit: PhotoEdit, frame: Bitmap?,
         val preset = presets[edit.preset]
         val a = edit.adjust
         if (edit.preset != 0 || a.any { it != 0f }) {
-            val data = IntArray(side*side)
-            result.getPixels(data,0,side,0,0,side,side)
-            val raw = if (a[8] > 0f) data.copyOf() else data
-            val exposure = 2.0.pow(a[0]*.8).toFloat()
-            val contrast = 1f+a[1]*.5f
-            val tintR = channel(preset.tint,16); val tintG = channel(preset.tint,8); val tintB = channel(preset.tint,0)
-            for (y in 0 until side) {
-                currentCoroutineContext().ensureActive()
-                for (x in 0 until side) {
-                    val i = y*side+x
-                    val p = raw[i]
-                    var r = channel(p,16); var g = channel(p,8); var b = channel(p,0)
-                    if (a[8] > 0f) {
-                        val l=raw[y*side+(x-1).coerceAtLeast(0)]
-                        val rr=raw[y*side+(x+1).coerceAtMost(side-1)]
-                        val u=raw[(y-1).coerceAtLeast(0)*side+x]
-                        val d=raw[(y+1).coerceAtMost(side-1)*side+x]
-                        fun sharp(v:Float,s:Int) = (v+(v-(channel(l,s)+channel(rr,s)+channel(u,s)+channel(d,s))*.25f)*a[8]*2f).coerceIn(0f,1f)
-                        r=sharp(r,16); g=sharp(g,8); b=sharp(b,0)
-                    }
-                    for ((op,v) in preset.ops) {
-                        when(op) {
-                            "b" -> {r*=v;g*=v;b*=v}
-                            "c" -> {r=(r-.5f)*v+.5f;g=(g-.5f)*v+.5f;b=(b-.5f)*v+.5f}
-                            "s" -> { val l=.213f*r+.715f*g+.072f*b;r=l+(r-l)*v;g=l+(g-l)*v;b=l+(b-l)*v }
-                            "p" -> { val nr=.393f*r+.769f*g+.189f*b;val ng=.349f*r+.686f*g+.168f*b;val nb=.272f*r+.534f*g+.131f*b;r+=(nr-r)*v;g+=(ng-g)*v;b+=(nb-b)*v }
-                        }
-                        r=r.coerceIn(0f,1f);g=g.coerceIn(0f,1f);b=b.coerceIn(0f,1f)
-                    }
-                    if (preset.amount > 0f) {
-                        r+=(blend(r,tintR,preset.screen)-r)*preset.amount
-                        g+=(blend(g,tintG,preset.screen)-g)*preset.amount
-                        b+=(blend(b,tintB,preset.screen)-b)*preset.amount
-                    }
-                    r=(r*exposure-.5f)*contrast+.5f;g=(g*exposure-.5f)*contrast+.5f;b=(b*exposure-.5f)*contrast+.5f
-                    val l=.2126f*r+.7152f*g+.0722f*b
-                    r=l+(r-l)*(1f+a[2]);g=l+(g-l)*(1f+a[2]);b=l+(b-l)*(1f+a[2])
-                    r=(r*(1f+a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
-                    g=(g*(1f+a[3]*.015f)*(1f-a[4]*.07f)).coerceIn(0f,1f)
-                    b=(b*(1f-a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
-                    val lum=.3f*r+.59f*g+.11f*b
-                    val high=a[5]*.35f*smooth(.45f,1f,lum);val low=a[6]*.35f*(1f-smooth(0f,.55f,lum))
-                    fun tone(v:Float):Float { val h=v+high*(if(high>0)1f-v else v);val k=h+low*(if(low>0)1f-h else h);return (k+(k*.8f+.13f-k)*a[7]).coerceIn(0f,1f) }
-                    r=tone(r);g=tone(g);b=tone(b)
-                    if (a[9]!=0f) {
-                        val dx=(x+.5f)/side-.5f;val dy=(y+.5f)/side-.5f
-                        val v=smooth(.35f,1f,sqrt(dx*dx+dy*dy)/.7071068f)
-                        fun vig(c:Float)=if(a[9]>0f)c*(1f-a[9]*.75f*v) else c+(1f-c)*(-a[9])*.6f*v
-                        r=vig(r);g=vig(g);b=vig(b)
-                    }
-                    if(a[10]>0f) {
-                        val hash=(x*73856093 xor y*19349663).let { it xor (it ushr 13) }
-                        val noise=(((hash and 1023)/1023f)-.5f)*a[10]*.16f
-                        r+=noise;g+=noise;b+=noise
-                    }
-                    fun byte(v:Float)=(v.coerceIn(0f,1f)*255).roundToInt()
-                    data[i]=AColor.rgb(byte(r),byte(g),byte(b))
-                }
+            // Rust kernel first (same math, locked bitmap); Kotlin loop below
+            // stays as the fallback for builds without the native library.
+            val ops = FloatArray(preset.ops.size * 2)
+            preset.ops.forEachIndexed { index, (op, value) ->
+                ops[index * 2] = when (op) { "b" -> 0f; "c" -> 1f; "s" -> 2f; else -> 3f }
+                ops[index * 2 + 1] = value
             }
-            result.setPixels(data,0,side,0,0,side,side)
+            if (!com.locket.app.rust.RustLocketCore.renderPhoto(
+                    result, ops, preset.tint, preset.amount, preset.screen, a.toFloatArray())) {
+                val data = IntArray(side*side)
+                result.getPixels(data,0,side,0,0,side,side)
+                val raw = if (a[8] > 0f) data.copyOf() else data
+                val exposure = 2.0.pow(a[0]*.8).toFloat()
+                val contrast = 1f+a[1]*.5f
+                val tintR = channel(preset.tint,16); val tintG = channel(preset.tint,8); val tintB = channel(preset.tint,0)
+                for (y in 0 until side) {
+                    currentCoroutineContext().ensureActive()
+                    for (x in 0 until side) {
+                        val i = y*side+x
+                        val p = raw[i]
+                        var r = channel(p,16); var g = channel(p,8); var b = channel(p,0)
+                        if (a[8] > 0f) {
+                            val l=raw[y*side+(x-1).coerceAtLeast(0)]
+                            val rr=raw[y*side+(x+1).coerceAtMost(side-1)]
+                            val u=raw[(y-1).coerceAtLeast(0)*side+x]
+                            val d=raw[(y+1).coerceAtMost(side-1)*side+x]
+                            fun sharp(v:Float,s:Int) = (v+(v-(channel(l,s)+channel(rr,s)+channel(u,s)+channel(d,s))*.25f)*a[8]*2f).coerceIn(0f,1f)
+                            r=sharp(r,16); g=sharp(g,8); b=sharp(b,0)
+                        }
+                        for ((op,v) in preset.ops) {
+                            when(op) {
+                                "b" -> {r*=v;g*=v;b*=v}
+                                "c" -> {r=(r-.5f)*v+.5f;g=(g-.5f)*v+.5f;b=(b-.5f)*v+.5f}
+                                "s" -> { val l=.213f*r+.715f*g+.072f*b;r=l+(r-l)*v;g=l+(g-l)*v;b=l+(b-l)*v }
+                                "p" -> { val nr=.393f*r+.769f*g+.189f*b;val ng=.349f*r+.686f*g+.168f*b;val nb=.272f*r+.534f*g+.131f*b;r+=(nr-r)*v;g+=(ng-g)*v;b+=(nb-b)*v }
+                            }
+                            r=r.coerceIn(0f,1f);g=g.coerceIn(0f,1f);b=b.coerceIn(0f,1f)
+                        }
+                        if (preset.amount > 0f) {
+                            r+=(blend(r,tintR,preset.screen)-r)*preset.amount
+                            g+=(blend(g,tintG,preset.screen)-g)*preset.amount
+                            b+=(blend(b,tintB,preset.screen)-b)*preset.amount
+                        }
+                        r=(r*exposure-.5f)*contrast+.5f;g=(g*exposure-.5f)*contrast+.5f;b=(b*exposure-.5f)*contrast+.5f
+                        val l=.2126f*r+.7152f*g+.0722f*b
+                        r=l+(r-l)*(1f+a[2]);g=l+(g-l)*(1f+a[2]);b=l+(b-l)*(1f+a[2])
+                        r=(r*(1f+a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
+                        g=(g*(1f+a[3]*.015f)*(1f-a[4]*.07f)).coerceIn(0f,1f)
+                        b=(b*(1f-a[3]*.1f)*(1f+a[4]*.05f)).coerceIn(0f,1f)
+                        val lum=.3f*r+.59f*g+.11f*b
+                        val high=a[5]*.35f*smooth(.45f,1f,lum);val low=a[6]*.35f*(1f-smooth(0f,.55f,lum))
+                        fun tone(v:Float):Float { val h=v+high*(if(high>0)1f-v else v);val k=h+low*(if(low>0)1f-h else h);return (k+(k*.8f+.13f-k)*a[7]).coerceIn(0f,1f) }
+                        r=tone(r);g=tone(g);b=tone(b)
+                        if (a[9]!=0f) {
+                            val dx=(x+.5f)/side-.5f;val dy=(y+.5f)/side-.5f
+                            val v=smooth(.35f,1f,sqrt(dx*dx+dy*dy)/.7071068f)
+                            fun vig(c:Float)=if(a[9]>0f)c*(1f-a[9]*.75f*v) else c+(1f-c)*(-a[9])*.6f*v
+                            r=vig(r);g=vig(g);b=vig(b)
+                        }
+                        if(a[10]>0f) {
+                            val hash=(x*73856093 xor y*19349663).let { it xor (it ushr 13) }
+                            val noise=(((hash and 1023)/1023f)-.5f)*a[10]*.16f
+                            r+=noise;g+=noise;b+=noise
+                        }
+                        fun byte(v:Float)=(v.coerceIn(0f,1f)*255).roundToInt()
+                        data[i]=AColor.rgb(byte(r),byte(g),byte(b))
+                    }
+                }
+                result.setPixels(data,0,side,0,0,side,side)
+            }
         }
         applyStillEffect(result, edit.effect)
         val canvas=Canvas(result)

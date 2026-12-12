@@ -63,11 +63,27 @@ internal fun rememberMomentColor(url: String?, durationMs: Int = 220): Color {
  * whole thumbnail. Neutral photos fall back to their average pixel color.
  */
 internal fun extractMomentColor(bitmap: Bitmap): Color {
+    sampleMomentColorsBitmap(bitmap, listOf(0 until bitmap.height))?.let { return it.single() }
     val width = bitmap.width
     val height = bitmap.height
     val pixels = IntArray(width * height)
     bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
     return sampleMomentColors(pixels, width, height, listOf(0 until height)).single()
+}
+
+/** Rust sampling on the locked bitmap; null keeps the Kotlin path. */
+internal fun sampleMomentColorsBitmap(bitmap: Bitmap, rows: List<IntRange>): List<Color>? {
+    val regions = IntArray(rows.size * 2)
+    rows.forEachIndexed { index, range ->
+        regions[index * 2] = range.first
+        regions[index * 2 + 1] = range.last + 1
+    }
+    val colors = com.locket.app.rust.RustLocketCore.sampleColors(bitmap, regions) ?: return null
+    if (colors.size != rows.size) return null
+    return colors.map { rgb ->
+        if (rgb < 0) BackdropFallbackTint
+        else Color((rgb shr 16) and 255, (rgb shr 8) and 255, rgb and 255)
+    }
 }
 
 /** Each pixel's hue and weight are shared by all regions that contain it. */

@@ -229,3 +229,235 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNativ
     crate::streak::recovery_date(&values, now, &zone).unwrap_or(0)
 }
 
+
+// --- Pixel kernels on locked software bitmaps (zero-copy) ---
+
+#[cfg(target_os = "android")]
+#[repr(C)]
+struct AndroidBitmapInfo {
+    width: u32,
+    height: u32,
+    stride: u32,
+    format: i32,
+    flags: u32,
+}
+
+#[cfg(target_os = "android")]
+#[link(name = "jnigraphics")]
+extern "C" {
+    fn AndroidBitmap_getInfo(
+        env: *mut jni::sys::JNIEnv,
+        bitmap: jni::sys::jobject,
+        info: *mut AndroidBitmapInfo,
+    ) -> i32;
+    fn AndroidBitmap_lockPixels(
+        env: *mut jni::sys::JNIEnv,
+        bitmap: jni::sys::jobject,
+        addr_ptr: *mut *mut std::ffi::c_void,
+    ) -> i32;
+    fn AndroidBitmap_unlockPixels(env: *mut jni::sys::JNIEnv, bitmap: jni::sys::jobject) -> i32;
+}
+
+/// Runs `work` on the bitmap's locked pixels as (slice, stride_px, width,
+/// height). Only RGBA_8888 software bitmaps qualify; anything else returns
+/// None and Kotlin keeps its existing loop.
+#[cfg(target_os = "android")]
+fn with_locked_bitmap<T>(
+    env: &JNIEnv<'_>,
+    bitmap: &JObject<'_>,
+    work: impl FnOnce(&mut [i32], usize, usize, usize) -> T,
+) -> Option<T> {
+    const ANDROID_BITMAP_FORMAT_RGBA_8888: i32 = 1;
+    let raw_env = env.get_raw();
+    let raw_bitmap = bitmap.as_raw();
+    let mut info = AndroidBitmapInfo {
+        width: 0,
+        height: 0,
+        stride: 0,
+        format: 0,
+        flags: 0,
+    };
+    // SAFETY: env/bitmap come from the JNI call frame; info is stack-owned.
+    if unsafe { AndroidBitmap_getInfo(raw_env, raw_bitmap, &mut info) } != 0
+        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        || info.width == 0
+        || info.height == 0
+        || info.stride < info.width * 4
+        || info.stride % 4 != 0
+    {
+        return None;
+    }
+    let mut addr: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: as above; addr is written by the NDK on success.
+    if unsafe { AndroidBitmap_lockPixels(raw_env, raw_bitmap, &mut addr) } != 0 || addr.is_null() {
+        return None;
+    }
+    let stride_px = (info.stride / 4) as usize;
+    let len = stride_px * info.height as usize;
+    // SAFETY: locked RGBA_8888 pixels, stride*height i32s, unlocked below
+    // before returning; no other thread may touch the bitmap while locked,
+    // which the Kotlin callers guarantee by owning the bitmap.
+    let pixels = unsafe { std::slice::from_raw_parts_mut(addr as *mut i32, len) };
+    let result = work(
+        pixels,
+        stride_px,
+        info.width as usize,
+        info.height as usize,
+    );
+    // SAFETY: pairs the successful lock above.
+    unsafe { AndroidBitmap_unlockPixels(raw_env, raw_bitmap) };
+    Some(result)
+}
+
+#[cfg(not(target_os = "android"))]
+fn with_locked_bitmap<T>(
+    _env: &JNIEnv<'_>,
+    _bitmap: &JObject<'_>,
+    _work: impl FnOnce(&mut [i32], usize, usize, usize) -> T,
+) -> Option<T> {
+    None
+}
+
+fn float_array(env: &JNIEnv<'_>, values: &jni::objects::JFloatArray<'_>) -> Option<Vec<f32>> {
+    let size = env.get_array_length(values).ok()?;
+    if !(0..=1024).contains(&size) {
+        return None;
+    }
+    let mut result = vec![0f32; size as usize];
+    env.get_float_array_region(values, 0, &mut result).ok()?;
+    Some(result)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_renderPhotoNative(
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    bitmap: JObject<'_>,
+    ops: jni::objects::JFloatArray<'_>,
+    tint: jni::sys::jint,
+    amount: f32,
+    screen: jni::sys::jboolean,
+    adjust: jni::objects::JFloatArray<'_>,
+) -> jni::sys::jboolean {
+    let (Some(ops), Some(adjust)) = (float_array(&env, &ops), float_array(&env, &adjust)) else {
+        return 0;
+    };
+    if adjust.len() != 11 || ops.len() % 2 != 0 {
+        return 0;
+    }
+    let mut adjust11 = [0f32; 11];
+    adjust11.copy_from_slice(&adjust);
+    let params = crate::pixels::PhotoParams {
+        ops: ops
+            .chunks_exact(2)
+            .map(|pair| (pair[0] as u8, pair[1]))
+            .collect(),
+        tint: tint as u32,
+        amount,
+        screen: screen != 0,
+        adjust: adjust11,
+    };
+    let done = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
+        if width != height {
+            return false;
+        }
+        crate::pixels::render_photo_native(pixels, stride, width, &params);
+        true
+    });
+    u8::from(done == Some(true))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_applyEffectNative(
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    bitmap: JObject<'_>,
+    effect: jni::sys::jint,
+) -> jni::sys::jboolean {
+    if !(1..=12).contains(&effect) {
+        return 0;
+    }
+    let done = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
+        if width != height {
+            return false;
+        }
+        crate::pixels::apply_effect_native(pixels, stride, width, effect);
+        true
+    });
+    u8::from(done == Some(true))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_sampleColorsNative(
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    bitmap: JObject<'_>,
+    regions: jni::objects::JIntArray<'_>,
+) -> jni::sys::jintArray {
+    let size = env.get_array_length(&regions).unwrap_or(-1);
+    if size <= 0 || size > 64 || size % 2 != 0 {
+        return std::ptr::null_mut();
+    }
+    let mut flat = vec![0i32; size as usize];
+    if env.get_int_array_region(&regions, 0, &mut flat).is_err() {
+        return std::ptr::null_mut();
+    }
+    let regions: Vec<(usize, usize)> = flat
+        .chunks_exact(2)
+        .map(|pair| (pair[0].max(0) as usize, pair[1].max(0) as usize))
+        .collect();
+    let colors = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
+        crate::pixels::sample_colors_native(pixels, stride, width, height, &regions)
+    });
+    let Some(colors) = colors else {
+        return std::ptr::null_mut();
+    };
+    // -1 marks the Kotlin fallback tint (count==0 / no chromatic weight).
+    let values: Vec<i32> = colors
+        .iter()
+        .map(|color| color.map(|rgb| rgb as i32).unwrap_or(-1))
+        .collect();
+    let Ok(array) = env.new_int_array(values.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&array, 0, &values).is_err() {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_emojiLoadNative(
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    input: JByteArray<'_>,
+) -> jni::sys::jboolean {
+    // The TSV is ~550 KB; the generic 16 MiB input cap still applies.
+    match input_bytes(&env, &input) {
+        Ok(bytes) => u8::from(crate::emoji::load(&bytes)),
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_emojiSearchNative(
+    mut env: JNIEnv<'_>,
+    _this: JObject<'_>,
+    raw: JString<'_>,
+    words: JString<'_>,
+) -> jni::sys::jintArray {
+    let (Ok(raw), Ok(words)) = (java_string(&mut env, &raw), java_string(&mut env, &words)) else {
+        return std::ptr::null_mut();
+    };
+    let words: Vec<&str> = words.split('\n').filter(|w| !w.is_empty()).collect();
+    let Some(indices) = crate::emoji::search(&raw, &words) else {
+        return std::ptr::null_mut();
+    };
+    let Ok(array) = env.new_int_array(indices.len() as i32) else {
+        return std::ptr::null_mut();
+    };
+    if env.set_int_array_region(&array, 0, &indices).is_err() {
+        return std::ptr::null_mut();
+    }
+    array.into_raw()
+}

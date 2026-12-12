@@ -22,6 +22,7 @@ import com.locket.app.ui.components.LocalTabMediaActive
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.sampleMomentColors
+import com.locket.app.ui.theme.sampleMomentColorsBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,16 +119,18 @@ internal fun AmbientBackground(url: String?, mode: AmbientMode) {
 private fun makeAmbientPalette(bitmap: Bitmap): AmbientPalette {
     val width = bitmap.width
     val height = bitmap.height
-    val pixels = IntArray(width * height)
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
     fun rows(start: Int, end: Int): IntRange {
         val from = start * height / 100
         val endExclusive = (end * height / 100).coerceAtLeast(from + 1)
         return from until endExclusive
     }
-    val (global, top, middle, bottom) = sampleMomentColors(
-        pixels, width, height, listOf(0 until height, rows(0, 45), rows(25, 75), rows(55, 100))
-    )
+    val regions = listOf(0 until height, rows(0, 45), rows(25, 75), rows(55, 100))
+    val (global, top, middle, bottom) = sampleMomentColorsBitmap(bitmap, regions)
+        ?: run {
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            sampleMomentColors(pixels, width, height, regions)
+        }
     fun band(local: Color, edge: Boolean): Color {
         val hsl = FloatArray(3)
         fun channel(a: Float, b: Float) = ((a * 0.78f + b * 0.22f) * 255f).toInt().coerceIn(0, 255)

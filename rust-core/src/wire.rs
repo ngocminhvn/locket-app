@@ -2,7 +2,7 @@ use crate::models::{ChatMessage, ChatPage, FeedDelta, HistoryPage, Moment};
 use crate::CoreError;
 
 const MAGIC: &[u8; 4] = b"LKT1";
-const SCHEMA_VERSION: u16 = 4;
+const SCHEMA_VERSION: u16 = 5;
 const FEED_RECORD: u8 = 1;
 const HISTORY_RECORD: u8 = 2;
 const CHAT_RECORD: u8 = 3;
@@ -120,6 +120,14 @@ fn encode_moment(out: &mut Vec<u8>, value: &Moment) -> Result<(), CoreError> {
         out.extend_from_slice(&overlay.rating_bits.to_be_bytes());
         put_string(out, &overlay.comment)?;
         put_string(out, &overlay.spotify_url)?;
+        put_string(out, &overlay.link_url)?;
+        out.push(u8::from(overlay.cloud_cover_bits.is_some()));
+        if let Some(bits) = overlay.cloud_cover_bits {
+            out.extend_from_slice(&bits.to_be_bytes());
+        }
+        out.push(u8::from(overlay.snow));
+        put_string(out, &overlay.blur)?;
+        put_string(out, &overlay.background_image)?;
     }
     Ok(())
 }

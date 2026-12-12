@@ -1,5 +1,6 @@
 package com.locket.app.rust
 
+import android.graphics.Bitmap
 import com.locket.app.model.Moment
 import com.locket.app.model.momentAge
 import com.locket.app.model.MOMENT_MISSING_MASK
@@ -97,6 +98,45 @@ object RustLocketCore {
         check(isAvailable)
         return verifyUpdateManifestNative(responseBody, build, version, url, size, assetDigest.orEmpty())
     }
+
+    // Pixel kernels run in place on locked software bitmaps (no JNI copy).
+    // Every wrapper reports failure instead of throwing so callers keep
+    // their existing Kotlin loop as the fallback path.
+    private external fun renderPhotoNative(bitmap: Bitmap, ops: FloatArray, tint: Int, amount: Float, screen: Boolean, adjust: FloatArray): Boolean
+    internal fun renderPhoto(bitmap: Bitmap, ops: FloatArray, tint: Int, amount: Float, screen: Boolean, adjust: FloatArray): Boolean {
+        if (!isAvailable) return false
+        return try { renderPhotoNative(bitmap, ops, tint, amount, screen, adjust) }
+        catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    private external fun applyEffectNative(bitmap: Bitmap, effect: Int): Boolean
+    internal fun applyEffect(bitmap: Bitmap, effect: Int): Boolean {
+        if (!isAvailable) return false
+        return try { applyEffectNative(bitmap, effect) }
+        catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    private external fun sampleColorsNative(bitmap: Bitmap, regions: IntArray): IntArray?
+    /** One 0xRRGGBB per [start,end) row region; -1 means fallback tint. */
+    internal fun sampleColors(bitmap: Bitmap, regions: IntArray): IntArray? {
+        if (!isAvailable) return null
+        return try { sampleColorsNative(bitmap, regions) }
+        catch (_: UnsatisfiedLinkError) { null }
+    }
+
+    private external fun emojiLoadNative(tsv: ByteArray): Boolean
+    internal fun emojiLoad(tsv: ByteArray): Boolean {
+        if (!isAvailable) return false
+        return try { emojiLoadNative(tsv) }
+        catch (_: UnsatisfiedLinkError) { false }
+    }
+
+    private external fun emojiSearchNative(raw: String, words: String): IntArray?
+    internal fun emojiSearch(raw: String, words: List<String>): IntArray? {
+        if (!isAvailable) return null
+        return try { emojiSearchNative(raw, words.joinToString("\n")) }
+        catch (_: UnsatisfiedLinkError) { null }
+    }
 }
 
 internal object FeedWireDecoder {
@@ -151,7 +191,7 @@ internal object FeedWireDecoder {
         val input = WireReader(ByteBuffer.wrap(bytes))
         try {
             require(input.readInt() == 0x4c4b5431)
-            require(input.readUnsignedShort() == 4)
+            require(input.readUnsignedShort() == 5)
             require(input.readUnsignedByte() == recordType)
             return block(input)
         } catch (_: BufferUnderflowException) {
@@ -195,9 +235,8 @@ internal object FeedWireDecoder {
         val md5 = utf8()
         val raw = utf8()
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
-        val decoded = if (bool()) captionOverlay() else null
-        // Keep the existing LKT1 wire version: link payload is already in raw JSON.
-        val overlay = CaptionOverlays.fromRaw(raw) ?: decoded
+        // Wire v5 carries every overlay field, so no Gson re-parse of raw.
+        val overlay = if (bool()) captionOverlay() else null
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing,
@@ -216,8 +255,15 @@ internal object FeedWireDecoder {
         val iconData = utf8(4096)
         val iconColor = readInt()
         val rating = readFloat().also { require(it in 0f..5f) }
+        val comment = utf8(4096)
+        val spotifyUrl = utf8(4096)
+        val linkUrl = utf8(4096)
+        val cloudCover = if (bool()) readFloat().also { require(it in 0f..1f) } else null
+        val snow = bool()
+        val blur = utf8(4096)
+        val backgroundImage = utf8(4096)
         return CaptionOverlay(kind, text, altText, foreground, colors, maxLines, iconKind, iconData,
-            iconColor, rating, utf8(4096), utf8(4096))
+            iconColor, rating, comment, spotifyUrl, linkUrl, cloudCover, snow, blur, backgroundImage)
     }
 
     private fun WireReader.bool(): Boolean = when (readUnsignedByte()) {
