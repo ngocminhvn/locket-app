@@ -128,10 +128,6 @@ dependencies {
     // Coil 3 for Compose image loading; network fetcher is a separate artifact.
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
-    // Navigation3: typed back stack for secondary destinations; the home
-    // pager tabs stay a pager inside the Home entry.
-    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
-    implementation("androidx.navigation3:navigation3-ui:1.2.2")
     // Bundled offline models; detectors are instantiated only in the still-photo editor.
 
     // Network & JSON
