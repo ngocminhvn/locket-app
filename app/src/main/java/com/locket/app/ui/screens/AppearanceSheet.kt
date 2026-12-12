@@ -214,7 +214,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
                                 val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(15.dp))
                                 if (i == 0) {
-                                    val bitmap = remember(context) { context.getDrawable(AppearancePrefs.icons[0])?.toBitmap(144, 144)?.asImageBitmap() }
+                                    val bitmap = remember(context) { context.getDrawable(AppearancePrefs.icons[0])?.drawableToBitmap(144, 144)?.asImageBitmap() }
                                     if (bitmap != null) Image(bitmap, "Biểu tượng mặc định", previewModifier)
                                     else Box(previewModifier.background(LocketYellow))
                                 } else Image(painterResource(AppearancePrefs.icons[i]), "Biểu tượng ${i + 1}", previewModifier)

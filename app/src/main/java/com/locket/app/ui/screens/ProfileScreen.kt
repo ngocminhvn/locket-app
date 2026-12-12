@@ -13,6 +13,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.Canvas as AndroidCanvas
+import androidx.core.graphics.drawable.toBitmap as drawableToBitmap
 import coil3.toBitmap
 import coil3.imageLoader
 import coil3.request.allowHardware
@@ -968,7 +969,7 @@ private fun ShareActionItem(
     val appIcon = remember(context, packageName) {
         packageName?.let { name ->
             runCatching {
-                context.packageManager.getApplicationIcon(name).toBitmap(96, 96).asImageBitmap()
+                context.packageManager.getApplicationIcon(name).drawableToBitmap(96, 96).asImageBitmap()
             }.getOrNull()
         }
     }

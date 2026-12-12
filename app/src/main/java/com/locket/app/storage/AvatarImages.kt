@@ -159,12 +159,12 @@ internal object AvatarImages {
 
         override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
             val request = chain.request
-            val tag = request.extras[requestTagKey] ?: return chain.proceed(request)
+            val tag = request.extras[requestTagKey] ?: return chain.proceed()
             fun valid() = profiles.isActive(tag.account)
             fun stale() = ErrorResult(null, request, IllegalStateException("Inactive avatar request"))
             if (!valid()) return stale()
             val key = request.diskCacheKey?.takeIf { request.data is String }
-            val result = if (key == null) chain.proceed(request) else {
+            val result = if (key == null) chain.proceed() else {
                 val flight = synchronized(flights) {
                     flights.getOrPut(key) { Flight() }.also { it.users++ }
                 }
@@ -206,11 +206,11 @@ internal object AvatarImages {
                         }
                     })
                 }
-                val cached = chain.proceed(cachedRequest.build())
+                val cached = chain.withRequest(cachedRequest.build()).proceed()
                 if (cached is SuccessResult || !request.networkCachePolicy.readEnabled) return cached
                 flight.failure?.let { return ErrorResult(null, request, it) }
             }
-            if (!request.networkCachePolicy.readEnabled) return chain.proceed(request)
+            if (!request.networkCachePolicy.readEnabled) return chain.proceed()
 
             val capture = Fetcher.Factory<Uri> { data, options, loader ->
                 val delegate = loader.components.newFetcher(data, options, loader)?.first
@@ -236,7 +236,7 @@ internal object AvatarImages {
                     }
                 }
             }
-            val result = chain.proceed(request.newBuilder().fetcherFactory(capture).build())
+            val result = chain.withRequest(request.newBuilder().fetcherFactory(capture).build()).proceed()
             flight.completed = true
             flight.diskKey = (result as? SuccessResult)?.diskCacheKey
             flight.failure = (result as? ErrorResult)?.throwable
