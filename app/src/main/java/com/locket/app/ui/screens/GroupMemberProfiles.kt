@@ -2,12 +2,12 @@ package com.locket.app.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal fun groupMemberName(uid: String?, profiles: Map<String, Friend>): String {
     val profile = profiles[uid]
@@ -41,7 +41,7 @@ internal fun rememberGroupMemberProfiles(
                 it.username.isNotBlank() && it.username != it.uid)
         }.associateBy { it.uid }
     }
-    val cached by viewModel.groupMemberProfiles.collectAsState()
+    val cached by viewModel.groupMemberProfiles.collectAsStateWithLifecycle()
     LaunchedEffect(owner, uids, live, active) {
         if (active && owner.isNotBlank() && uids.isNotEmpty()) viewModel.resolveGroupMemberProfiles(owner, uids)
     }

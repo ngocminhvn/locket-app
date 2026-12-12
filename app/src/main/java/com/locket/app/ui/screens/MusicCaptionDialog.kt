@@ -35,6 +35,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal data class CaptionMusic(
     val spotifyUrl: String,
@@ -276,7 +277,7 @@ private fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, onS
 internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, onSelect: (CaptionMusic?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val playback by SpotifyNowPlaying.state.collectAsState()
+    val playback by SpotifyNowPlaying.state.collectAsStateWithLifecycle()
     val recent = remember { RecentCaptionMusic.read(context) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MusicSearchHit>()) }

@@ -63,6 +63,8 @@ import com.locket.app.ui.components.LocketScaffold
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.LocketTheme
 import com.locket.app.ui.theme.compactLabelSize
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
@@ -389,7 +391,7 @@ class MainActivity : ComponentActivity() {
                 com.locket.app.ui.components.FailureHost()
                 val isLoggedIn by viewModel.isLoggedInFlow.collectAsState()
                 com.locket.app.ui.screens.LocketUpdateHost(loggedIn = isLoggedIn) {
-                val uploadFailures by viewModel.momentUploadFailures.collectAsState()
+                val uploadFailures by viewModel.momentUploadFailures.collectAsStateWithLifecycle()
                 // Widget mo app dung man Home: intent extra "open_home" (LocketWidgetUpdater).
                 val openHome = intent.getBooleanExtra("open_home", false)
                 var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intent.getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
@@ -415,7 +417,7 @@ class MainActivity : ComponentActivity() {
                     else -> -1
                 }
                 // Keep saved tab state scoped to the active account.
-                val gridOwner by viewModel.currentUser.collectAsState()
+                val gridOwner by viewModel.currentUser.collectAsStateWithLifecycle()
                 val tabStateHolder = key(gridOwner.uid) { rememberSaveableStateHolder() }
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
@@ -426,7 +428,7 @@ class MainActivity : ComponentActivity() {
                     if (isLoggedIn) momentBadges.open(gridOwner.uid)
                 }
                 var hiddenUploadFailures by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(emptySet<Long>()) }
-                val gridFilter by viewModel.selectedFriend.collectAsState()
+                val gridFilter by viewModel.selectedFriend.collectAsStateWithLifecycle()
                 var lastViewedMomentId by remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { mutableStateOf<String?>(null) }
                 val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
                     rememberLazyGridState()
@@ -665,8 +667,8 @@ class MainActivity : ComponentActivity() {
                             val homeChromeProgress = remember(pager) {
                                 { (1f - 2f * kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - 1f)).coerceIn(0f, 1f) }
                             }
-                            val profile by viewModel.currentUser.collectAsState()
-                            val friends by viewModel.friends.collectAsState()
+                            val profile by viewModel.currentUser.collectAsStateWithLifecycle()
+                            val friends by viewModel.friends.collectAsStateWithLifecycle()
                             var rollcallOpen by remember(profile.uid) { mutableStateOf(false) }
                             LaunchedEffect(notificationRollcallOpen, profile.uid) {
                                 if (notificationRollcallOpen && profile.uid.isNotBlank()) {
@@ -679,7 +681,7 @@ class MainActivity : ComponentActivity() {
                                 rollcallOpen = false
                                 notificationRollcallTarget = null
                             }
-                            val selectedFriend by viewModel.selectedFriend.collectAsState()
+                            val selectedFriend by viewModel.selectedFriend.collectAsStateWithLifecycle()
                             LaunchedEffect(pager.currentPage) {
                                 if (pager.currentPage != 1) homeFilterOpen = false
                                 if (pager.currentPage != 2) newChatOpen = false
@@ -715,7 +717,7 @@ class MainActivity : ComponentActivity() {
                             // state becomes History (the moment feed), without waiting
                             // for the pager to settle, and clears again on every
                             // momentum-scroll end inside History (see onSettledMoment).
-                            val badges by momentBadges.counts.collectAsState()
+                            val badges by momentBadges.counts.collectAsStateWithLifecycle()
                             val newMoments = badges.total.takeIf { badges.owner == profile.uid } ?: 0
                             val feedActive = currentScreen == "feed" || isGrid ||
                                 (homeNavFeed && pager.currentPage == 1)
@@ -794,8 +796,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 bottomBar = {
                             if (isGrid || !homeSettled || homeNavVisible) {
-                                val conversations by viewModel.conversations.collectAsState()
-                                val unreadGroups by viewModel.unreadGroupIds.collectAsState()
+                                val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+                                val unreadGroups by viewModel.unreadGroupIds.collectAsStateWithLifecycle()
                                 val unreadConversations = remember(conversations, unreadGroups) {
                                     conversations.count { it.unreadCount > 0 } + unreadGroups.size
                                 }

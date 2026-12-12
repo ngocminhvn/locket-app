@@ -29,6 +29,7 @@ import com.locket.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private fun formatRecoveryDate(date: Int): String = "%02d/%02d/%04d".format(date % 100, date / 100 % 100, date / 10000)
 
@@ -38,7 +39,7 @@ private data class RecoveryPhoto(val bitmap: Bitmap, val original: ByteArray?)
 internal fun StreakRecoverySetting(viewModel: LocketViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val user by viewModel.currentUser.collectAsState()
+    val user by viewModel.currentUser.collectAsStateWithLifecycle()
     var candidate by remember(user.uid) { mutableStateOf<LocketViewModel.RecoveryCandidate?>(null) }
     var loading by remember(user.uid) { mutableStateOf(false) }
     var selectedDate by remember(user.uid) { mutableStateOf<Int?>(null) }

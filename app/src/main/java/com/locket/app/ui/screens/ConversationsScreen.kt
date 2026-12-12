@@ -36,6 +36,7 @@ import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.theme.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun ConversationsScreen(
@@ -51,14 +52,14 @@ fun ConversationsScreen(
     onNotificationGroupConsumed: () -> Unit = {}
 ) {
     val canLoad = tabActive && com.locket.app.ui.components.LocalTabMediaActive.current
-    val liveConversations by viewModel.conversations.collectAsState()
-    val friends by viewModel.friends.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
+    val liveConversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
 
     var localNewChatOpen by remember { mutableStateOf(false) }
     var selectedGroupId by remember(currentUser.uid) { mutableStateOf<String?>(null) }
-    val cachedGroupRows by viewModel.groupRows.collectAsState()
-    val unreadGroups by viewModel.unreadGroupIds.collectAsState()
+    val cachedGroupRows by viewModel.groupRows.collectAsStateWithLifecycle()
+    val unreadGroups by viewModel.unreadGroupIds.collectAsStateWithLifecycle()
     val groupRows = cachedGroupRows.orEmpty()
     val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows, active = canLoad)
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen

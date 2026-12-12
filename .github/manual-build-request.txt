@@ -1,2 +1,2 @@
-Build Dev: WebP quality prediction, widget update coalesce, recording timer throttle
-Source: b372048f54360138b047b3382b18bd3621ca7da0
+Build Dev: lifecycle-aware state collection, widget coalesce hardening
+Source: 18e707e

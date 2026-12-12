@@ -126,8 +126,12 @@ object LocketWidgetUpdater {
                         flags
                     }
                     val localMiss = java.util.concurrent.atomic.AtomicBoolean(false)
-                    renderAll(appContext, false, avatarNetwork = avatar,
-                        forceRender = force, localMiss = localMiss)
+                    // A render failure must not kill the coalescing loop or
+                    // strand pending flags; the next event retries.
+                    runCatching {
+                        renderAll(appContext, false, avatarNetwork = avatar,
+                            forceRender = force, localMiss = localMiss)
+                    }
                     // Boot/upgrade force-render with no artwork and no cached
                     // photo: one event-driven network refresh instead of a
                     // stuck empty widget.

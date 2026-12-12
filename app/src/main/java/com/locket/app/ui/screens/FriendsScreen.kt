@@ -39,6 +39,7 @@ import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.liquidGlassEffect
 import com.locket.app.ui.theme.*
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun FriendsScreen(
@@ -49,14 +50,14 @@ fun FriendsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val friends by viewModel.friends.collectAsState()
-    val incomingRequests by viewModel.incomingFriendRequests.collectAsState()
-    val recommendations by viewModel.friendRecommendations.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val incomingRequests by viewModel.incomingFriendRequests.collectAsStateWithLifecycle()
+    val recommendations by viewModel.friendRecommendations.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
 
     LaunchedEffect(currentUser.uid) { viewModel.refreshFriendsScreen() }
     val owner = LocalLifecycleOwner.current
-    val outboxState by viewModel.outgoingRequests.collectAsState()
+    val outboxState by viewModel.outgoingRequests.collectAsStateWithLifecycle()
     val outbox = outboxState.takeIf { it.account == currentUser.uid }
     val pendingSent = outbox?.requests.orEmpty()
     val pendingIds = remember(pendingSent) { pendingSent.mapTo(hashSetOf()) { it.uid } }

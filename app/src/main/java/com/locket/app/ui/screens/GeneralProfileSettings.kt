@@ -25,12 +25,13 @@ import com.locket.app.api.LocketApiClient
 import com.locket.app.ui.LocketViewModel
 import kotlinx.coroutines.launch
 import java.time.MonthDay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: String, onEditName: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val user by viewModel.currentUser.collectAsState()
+    val user by viewModel.currentUser.collectAsStateWithLifecycle()
     var details by remember(user.uid) { mutableStateOf(viewModel.cachedGeneralAccount()) }
     var loading by remember(user.uid) { mutableStateOf(true) }
     var readError by remember(user.uid) { mutableStateOf<String?>(null) }

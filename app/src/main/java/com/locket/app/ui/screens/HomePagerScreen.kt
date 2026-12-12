@@ -50,6 +50,7 @@ import com.locket.app.ui.momentPrefetchWindow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlin.math.abs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * One continuous vertical home: camera, newest moment, then older moments.
@@ -81,19 +82,19 @@ internal fun HomePagerScreen(
     onAmbientChange: ((AmbientPalette) -> Unit)? = null,
     newMoments: Int = 0
 ) {
-    val allMoments by viewModel.moments.collectAsState()
-    val selectedFriend by viewModel.selectedFriend.collectAsState()
-    val friends by viewModel.friends.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
+    val allMoments by viewModel.moments.collectAsStateWithLifecycle()
+    val selectedFriend by viewModel.selectedFriend.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
-    val feedLoading by viewModel.feedLoading.collectAsState()
-    val historyLoading by viewModel.historyLoading.collectAsState()
-    val latestError by viewModel.feedError.collectAsState()
-    val feedHasMore by viewModel.historyHasMore.collectAsState()
-    val feedError by viewModel.historyError.collectAsState()
-    val ownLoading by viewModel.ownHistoryLoading.collectAsState()
-    val ownHasMore by viewModel.ownHistoryHasMore.collectAsState()
-    val ownError by viewModel.ownHistoryError.collectAsState()
+    val feedLoading by viewModel.feedLoading.collectAsStateWithLifecycle()
+    val historyLoading by viewModel.historyLoading.collectAsStateWithLifecycle()
+    val latestError by viewModel.feedError.collectAsStateWithLifecycle()
+    val feedHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
+    val feedError by viewModel.historyError.collectAsStateWithLifecycle()
+    val ownLoading by viewModel.ownHistoryLoading.collectAsStateWithLifecycle()
+    val ownHasMore by viewModel.ownHistoryHasMore.collectAsStateWithLifecycle()
+    val ownError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
     val ownSelected = currentUser.uid.isNotBlank() && selectedFriend?.uid == currentUser.uid
     val loading = if (ownSelected) ownLoading || (allMoments.none { it.userUid == currentUser.uid } && feedLoading) else historyLoading || feedLoading
     val hasMore = if (ownSelected) ownHasMore else feedHasMore
@@ -107,7 +108,7 @@ internal fun HomePagerScreen(
     fun loadFilteredHistory() {
         if (ownSelected) viewModel.loadOwnHistory() else viewModel.loadOlderMoments()
     }
-    val moments by viewModel.filteredMoments.collectAsState()
+    val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
     // Keep an honest empty-feed page while the real cache/network is loading.
     val initialIndex = initialMomentId?.let { id -> moments.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: initialMomentIndex
     val pagerState = rememberPagerState(

@@ -108,6 +108,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlin.math.abs
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun CameraScreen(
@@ -144,8 +145,8 @@ fun CameraScreen(
     }
     var extensionActive by remember { mutableStateOf(false) }
 
-    val currentUser by viewModel.currentUser.collectAsState()
-    val uploadPreviews by viewModel.uploadPreviews.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val uploadPreviews by viewModel.uploadPreviews.collectAsStateWithLifecycle()
     val unfinishedUploads = remember(uploadPreviews, currentUser.uid) {
         uploadPreviews.filter { it.owner == currentUser.uid && it.status != LocketViewModel.UploadPreviewStatus.CONFIRMED }
             .sortedWith(compareBy<LocketViewModel.UploadPreview> { it.status != LocketViewModel.UploadPreviewStatus.FAILED }.thenBy { it.id })
@@ -155,9 +156,9 @@ fun CameraScreen(
     LaunchedEffect(unfinishedUploads.isEmpty()) {
         if (unfinishedUploads.isEmpty()) pendingPickerOpen = false
     }
-    val friends by viewModel.friends.collectAsState()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
     // Use the same cached group snapshot as Conversations, including on tab re-entry.
-    val cachedGroupRows by viewModel.groupRows.collectAsState()
+    val cachedGroupRows by viewModel.groupRows.collectAsStateWithLifecycle()
     val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, cachedGroupRows.orEmpty())
     val groups = remember(currentUser.uid, groupProfiles, cachedGroupRows) {
         val owner = currentUser.uid
@@ -177,19 +178,19 @@ fun CameraScreen(
     }
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
     if (rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends) { rollcallOpen = false }
-    val isSyncing by viewModel.isSyncing.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val (streakDay, streakZone) = rememberHistoryDate()
-    val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
-    val ownHistoryCoveredThrough by viewModel.ownHistoryCoveredThrough.collectAsState()
+    val ownHistoryHasMore by viewModel.serverOwnHistoryHasMore.collectAsStateWithLifecycle()
+    val ownHistoryCoveredThrough by viewModel.ownHistoryCoveredThrough.collectAsStateWithLifecycle()
     val cameraStreakState by remember(viewModel, currentUser.uid, streakDay, streakZone) {
         viewModel.observeOwnStreak(currentUser.uid, streakDay, streakZone)
-    }.collectAsState(LocketViewModel.OwnStreakDisplay(0, false))
+    }.collectAsStateWithLifecycle(LocketViewModel.OwnStreakDisplay(0, false))
     val cameraStreak = cameraStreakState.count
     val streakBoundary = streakDay.minusDays(cameraStreak.toLong() + 1).atStartOfDay(streakZone).toEpochSecond()
     val showCameraStreak = currentUser.uid.isNotBlank() && cameraStreak > 0 && (cameraStreakState.authoritative || !ownHistoryHasMore ||
         (ownHistoryCoveredThrough?.let { it < streakBoundary } == true))
     // Ban dang duoc tra loi rieng (dat khi bam vao moment cua ban do o Home)
-    val replyToFriend by viewModel.replyToFriend.collectAsState()
+    val replyToFriend by viewModel.replyToFriend.collectAsStateWithLifecycle()
 
     // Roi man hinh camera thi huy muc tieu tra loi, tranh gui nham lan sau
     DisposableEffect(Unit) {

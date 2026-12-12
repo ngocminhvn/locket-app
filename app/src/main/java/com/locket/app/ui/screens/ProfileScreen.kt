@@ -82,6 +82,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun ProfileScreen(
@@ -142,11 +143,11 @@ fun ProfileScreen(
         }
     }
 
-    val user by viewModel.currentUser.collectAsState()
-    val rollcallFriends by viewModel.friends.collectAsState()
+    val user by viewModel.currentUser.collectAsStateWithLifecycle()
+    val rollcallFriends by viewModel.friends.collectAsStateWithLifecycle()
     var rollcallOpen by remember(user.uid) { mutableStateOf(false) }
-    val isSyncing by viewModel.isSyncing.collectAsState()
-    val blockedUsers by viewModel.blockedUsers.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
     LaunchedEffect(user.uid) { if (user.uid.isNotBlank()) viewModel.refreshProfile() }
 
     Box(
@@ -612,8 +613,8 @@ internal fun QrShareBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val inviteLink by viewModel.inviteLink.collectAsState()
-    val inviteLinkLoading by viewModel.inviteLinkLoading.collectAsState()
+    val inviteLink by viewModel.inviteLink.collectAsStateWithLifecycle()
+    val inviteLinkLoading by viewModel.inviteLinkLoading.collectAsStateWithLifecycle()
     var isSavingQr by remember { mutableStateOf(false) }
     var qrBitmap by remember(inviteLink, user.profilePictureUrl) { mutableStateOf<Bitmap?>(null) }
     var rendering by remember(inviteLink, user.profilePictureUrl) { mutableStateOf(false) }

@@ -68,6 +68,7 @@ import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.MomentVideo
 import com.locket.app.ui.components.*
 import com.locket.app.ui.theme.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -86,9 +87,9 @@ fun HomeMomentScreen(
     ambientBase: Color? = null
 ) {
     val context = LocalContext.current
-    val friends by viewModel.friends.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
-    val momentViewCounts by viewModel.momentViewCounts.collectAsState()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val momentViewCounts by viewModel.momentViewCounts.collectAsStateWithLifecycle()
 
     // Luot xem (Batch 7a): chi tai cho moment CUA MINH (server 401 cho
     // moment cua ban). Loi -> khong co so lieu -> an chip.
@@ -380,8 +381,8 @@ internal fun MomentReactionBar(
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current
-    val currentUser by viewModel.currentUser.collectAsState()
-    val sendingReplies by viewModel.sendingMomentReplies.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val sendingReplies by viewModel.sendingMomentReplies.collectAsStateWithLifecycle()
     // Defense in depth: never offer or submit a reply to the signed-in user's own moment.
     val canReply = currentUser.uid.isNotBlank() && currentMoment != null &&
         currentMoment.userUid.isNotBlank() && currentMoment.userUid != currentUser.uid
@@ -558,11 +559,11 @@ internal fun OwnMomentActivityBar(
     moment: Moment,
     ambientPalette: AmbientPalette? = null
 ) {
-    val viewersByMoment by viewModel.momentViewers.collectAsState()
-    val cursors by viewModel.momentViewCursors.collectAsState()
-    val errors by viewModel.momentViewErrors.collectAsState()
-    val loading by viewModel.momentViewsLoading.collectAsState()
-    val showViews by viewModel.showViewCount.collectAsState()
+    val viewersByMoment by viewModel.momentViewers.collectAsStateWithLifecycle()
+    val cursors by viewModel.momentViewCursors.collectAsStateWithLifecycle()
+    val errors by viewModel.momentViewErrors.collectAsStateWithLifecycle()
+    val loading by viewModel.momentViewsLoading.collectAsStateWithLifecycle()
+    val showViews by viewModel.showViewCount.collectAsStateWithLifecycle()
     var open by remember(moment.id) { mutableStateOf(false) }
     val viewers = viewersByMoment[moment.id]
     if (showViews) {

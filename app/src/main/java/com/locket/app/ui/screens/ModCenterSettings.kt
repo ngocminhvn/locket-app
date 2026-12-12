@@ -59,6 +59,7 @@ import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val REPO = "https://github.com/ngocminhvn/locket-app"
 internal const val LOCKET_DOWNLOAD_URL = "https://ngocminhvn.github.io/locket-app/"
@@ -501,8 +502,8 @@ private fun AppInfoAction(
 
 @Composable
 private fun ModPrivacyDialog(viewModel: LocketViewModel, onClose: () -> Unit) {
-    val user by viewModel.currentUser.collectAsState()
-    val showViewCount by viewModel.showViewCount.collectAsState()
+    val user by viewModel.currentUser.collectAsStateWithLifecycle()
+    val showViewCount by viewModel.showViewCount.collectAsStateWithLifecycle()
     var momentReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsMomentViewReceipts(user.uid)) }
     var chatReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsReadReceipts(user.uid)) }
     AlertDialog(

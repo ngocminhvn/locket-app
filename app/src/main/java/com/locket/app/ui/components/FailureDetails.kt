@@ -42,6 +42,7 @@ import com.locket.app.ui.theme.LocketYellow
 import com.locket.app.ui.theme.compactLabelSize
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private data class UiFailure(val title: String, val message: String, val retry: (() -> Unit)?)
 private val pendingFailures = MutableStateFlow<List<UiFailure>>(emptyList())
@@ -241,7 +242,7 @@ internal fun FailureHost(priority: Int = 0) {
         candidate.priority == failureHosts.maxOfOrNull { it.priority }
     }
     if (active !== registration) return
-    val failures by pendingFailures.collectAsState()
+    val failures by pendingFailures.collectAsStateWithLifecycle()
     failures.firstOrNull()?.let { failure ->
         val dismiss: () -> Unit = { pendingFailures.update { rows -> rows.filterNot { it === failure } } }
         Popup(popupPositionProvider = FailureTopPosition, onDismissRequest = dismiss,

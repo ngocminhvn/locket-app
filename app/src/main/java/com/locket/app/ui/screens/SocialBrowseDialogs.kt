@@ -83,6 +83,7 @@ import java.time.ZoneId
 import java.time.temporal.WeekFields
 import java.util.Date
 import java.util.Locale
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private fun JsonObject.string(key: String): String? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
@@ -135,10 +136,10 @@ internal fun GroupsBrowseDialog(
     val avatarBackground = avatarAmbient ?: LocketAvatarBg
     val groupAvatarBackground = avatarAmbient?.let { lerp(it, Color.White, 0.04f) } ?: Color(0xFF1F1F21)
     val groupAvatarRing = avatarAmbient?.let { lerp(it, Color.White, 0.18f) } ?: com.locket.app.ui.theme.LocketSheetSurface
-    val currentUser by viewModel.currentUser.collectAsState()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
 
-    val sharedGroups by viewModel.groupRows.collectAsState()
-    val groupEventVersion by viewModel.groupEventVersion.collectAsState()
+    val sharedGroups by viewModel.groupRows.collectAsStateWithLifecycle()
+    val groupEventVersion by viewModel.groupEventVersion.collectAsStateWithLifecycle()
     var observedGroupVersion by remember(owner) { mutableLongStateOf(groupEventVersion) }
     var groups by remember(owner) { mutableStateOf(sharedGroups.orEmpty().sortedByDescending { it.long("last_updated_at") }) }
     var id by remember(owner, initialGroupId) { mutableStateOf(initialGroupId) }

@@ -80,6 +80,7 @@ import com.locket.app.ui.components.LocketProfileAvatar
 import com.locket.app.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun HistoryScreen(
@@ -92,9 +93,9 @@ fun HistoryScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val rootView = androidx.compose.ui.platform.LocalView.current
     val canLoad = tabActive && LocalTabMediaActive.current
-    val sharedIndex by viewModel.momentIndex.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
-    val friends by viewModel.friends.collectAsState()
+    val sharedIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
     val birthdayIds = remember(friends) { friends.map { it.uid }.distinct().sorted() }
     var sharedBirthdays by remember(currentUser.uid, birthdayIds) {
         mutableStateOf(viewModel.cachedCalendarBirthdays(currentUser.uid, birthdayIds))
@@ -124,15 +125,15 @@ fun HistoryScreen(
     LaunchedEffect(zone, tabActive) { if (tabActive) viewModel.updateMomentIndexZone(zone) }
     val index = remember(sharedIndex, currentUser.uid) { HistoryIndex(sharedIndex, currentUser.uid) }
     val moments = index.moments
-    val uploadPreviews by viewModel.uploadPreviews.collectAsState()
+    val uploadPreviews by viewModel.uploadPreviews.collectAsStateWithLifecycle()
     val visibleUploads = remember(uploadPreviews, index, currentUser.uid) {
         uploadPreviews.filter { row -> row.owner == currentUser.uid &&
             (row.status == LocketViewModel.UploadPreviewStatus.FAILED || moments.none(row::matches)) }
     }
-    val historyLoading by viewModel.ownHistoryLoading.collectAsState()
-    val historyHasMore by viewModel.ownHistoryHasMore.collectAsState()
-    val historyError by viewModel.ownHistoryError.collectAsState()
-    val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsState()
+    val historyLoading by viewModel.ownHistoryLoading.collectAsStateWithLifecycle()
+    val historyHasMore by viewModel.ownHistoryHasMore.collectAsStateWithLifecycle()
+    val historyError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
+    val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsStateWithLifecycle()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
     var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
@@ -182,8 +183,8 @@ fun HistoryScreen(
     }
     val totalCount by remember(viewModel, currentUser.uid) {
         viewModel.observeOwnMomentCount(currentUser.uid)
-    }.collectAsState(initial = null)
-    val serverHasMore by viewModel.serverOwnHistoryHasMore.collectAsState()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val serverHasMore by viewModel.serverOwnHistoryHasMore.collectAsStateWithLifecycle()
     // Complete the server cursor without materializing old rows into the UI index.
     LaunchedEffect(tabActive, lifecycleState, currentUser.uid, serverHasMore, historyLoading, historyError) {
         if (tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) &&
@@ -194,9 +195,9 @@ fun HistoryScreen(
     }
     val streakState by remember(viewModel, currentUser.uid, today, zone) {
         viewModel.observeOwnStreak(currentUser.uid, today, zone)
-    }.collectAsState(LocketViewModel.OwnStreakDisplay(0, false))
+    }.collectAsStateWithLifecycle(LocketViewModel.OwnStreakDisplay(0, false))
     val streak = streakState.count
-    val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsState()
+    val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsStateWithLifecycle()
     val visibleOldest = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
     val oldestVisibleMonth = visibleOldest?.let { key -> calendarMonths.firstOrNull { "${it.year}-${it.month}" == key } }
         ?: calendarMonths.last()
@@ -356,7 +357,7 @@ internal fun PendingMomentPreviews(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var discardId by remember { mutableStateOf<Long?>(null) }
-    val failures by viewModel.momentUploadFailures.collectAsState()
+    val failures by viewModel.momentUploadFailures.collectAsStateWithLifecycle()
     androidx.compose.foundation.lazy.LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 24.dp),
@@ -1106,8 +1107,8 @@ fun MemoryDetailDialog(
     val pager = rememberPagerState(initialPage = initialPage) { photos.size }
     val scope = rememberCoroutineScope()
     val active = photos[pager.settledPage.coerceIn(0, photos.lastIndex)]
-    val showViewCount by viewModel.showViewCount.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
+    val showViewCount by viewModel.showViewCount.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val canShowActivity = showViewCount && currentUser.uid.isNotBlank() && active.userUid == currentUser.uid
     // Request just the settled moment; the existing Home activity component
     // reuses the same per-moment viewer cache and refreshes on opening.

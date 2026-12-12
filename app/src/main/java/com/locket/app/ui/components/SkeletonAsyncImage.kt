@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
@@ -36,6 +35,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.decode.DataSource
 import coil3.request.ImageRequest
 import com.locket.app.LocketApplication
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** Retained tabs keep their layout and drawn image without starting new requests. */
 internal val LocalTabMediaActive = staticCompositionLocalOf { true }
@@ -122,7 +122,7 @@ internal fun AvatarAsyncImage(
     val account = profiles.account()
     val source = if (account != null) key(account, uid, model) {
         val updates = remember(account, uid, model) { profiles.observe(account, uid, model) }
-        val current by updates.collectAsState(remember(account, uid, model) { profiles.source(account, uid, model) })
+        val current by updates.collectAsStateWithLifecycle(remember(account, uid, model) { profiles.source(account, uid, model) })
         current
     } else AvatarProfiles.Source("")
     if (source.url.isBlank() && emptyAvatar != null) {
@@ -130,7 +130,7 @@ internal fun AvatarAsyncImage(
         return
     }
     val ownSnapshot = if (uid.isNotBlank() && uid == account?.uid) {
-        val current by app.ownAvatarStore.snapshot.collectAsState()
+        val current by app.ownAvatarStore.snapshot.collectAsStateWithLifecycle()
         current
     } else null
     val sizePx = AvatarImages.bucketPx(displayDp, LocalDensity.current.density)

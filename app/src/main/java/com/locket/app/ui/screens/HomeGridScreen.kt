@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.LocketViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun HomeGridScreen(
@@ -34,10 +35,10 @@ fun HomeGridScreen(
     onMomentClick: (Int, String) -> Unit,
     gridState: LazyGridState = rememberLazyGridState()
 ) {
-    val moments by viewModel.filteredMoments.collectAsState()
-    val historyLoading by viewModel.historyLoading.collectAsState()
-    val historyHasMore by viewModel.historyHasMore.collectAsState()
-    val historyError by viewModel.historyError.collectAsState()
+    val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
+    val historyLoading by viewModel.historyLoading.collectAsStateWithLifecycle()
+    val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
+    val historyError by viewModel.historyError.collectAsStateWithLifecycle()
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     val mediaActive = com.locket.app.ui.components.LocalTabMediaActive.current
     LaunchedEffect(gridState, moments, cellPx, mediaActive) {

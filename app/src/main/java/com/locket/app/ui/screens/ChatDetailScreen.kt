@@ -78,6 +78,7 @@ import com.locket.app.model.MessageReaction
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.theme.*
 import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * Chat that 2 chieu: tin nhan doc tu Firestore conversations/{id}/messages
@@ -117,12 +118,12 @@ fun ChatDetailScreen(
     var chatSettled by remember(friend.uid) { mutableStateOf(false) }
     var chatOpened by remember(friend.uid) { mutableStateOf(false) }
 
-    val messages by viewModel.chatMessages.collectAsState()
-    val pending by viewModel.pendingChat.collectAsState()
+    val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val pending by viewModel.pendingChat.collectAsStateWithLifecycle()
     val pendingHere = pending.filter { it.receiver == friend.uid && messages.none { message -> message.clientToken == it.token } }
-    val isChatLoading by viewModel.isChatLoading.collectAsState()
-    val activeConversationId by viewModel.activeConversationId.collectAsState()
-    val currentUser by viewModel.currentUser.collectAsState()
+    val isChatLoading by viewModel.isChatLoading.collectAsStateWithLifecycle()
+    val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val myUid = currentUser.uid
     val draftSession = remember(context) { com.locket.app.storage.SessionManager(context.applicationContext) }
     val draftKey = "chat_draft:" + friend.uid
@@ -193,7 +194,7 @@ fun ChatDetailScreen(
         }.toSet()
     }
     val lastOutgoingKey = chatRows.firstOrNull()?.takeIf { it.pending != null || it.message?.isMe == true }?.key
-    val conversations by viewModel.conversations.collectAsState()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val receipt = conversations.firstOrNull { it.id == activeConversationId && it.friend.uid == friend.uid }
     val repeatedMomentCards = remember(messages) { repeatedChatMomentCards(messages) }
     val currentMessages by rememberUpdatedState(messages)
@@ -201,9 +202,9 @@ fun ChatDetailScreen(
 
     val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
     val headerName = displayName.trim().substringBefore(' ').ifBlank { displayName }
-    val attachmentIndex by viewModel.momentIndex.collectAsState()
-    val cachedAttachments by viewModel.cachedChatAttachments.collectAsState()
-    val friends by viewModel.friends.collectAsState()
+    val attachmentIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
+    val cachedAttachments by viewModel.cachedChatAttachments.collectAsStateWithLifecycle()
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
     val friendsByUid = remember(friends, friend) { (friends + friend).associateBy { it.uid } }
     val density = LocalDensity.current
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
