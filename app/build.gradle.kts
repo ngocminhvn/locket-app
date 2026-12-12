@@ -41,7 +41,7 @@ android {
         manifestPlaceholders["locketFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 34
         val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         versionCode = buildNumber
         val suffix = if (providers.environmentVariable("LOCKET_CHANNEL").orNull == "release") "R" else "dev"
