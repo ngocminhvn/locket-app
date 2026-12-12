@@ -910,11 +910,12 @@ fun CameraScreen(
         val startedAt = recordingStartedAt
         if (startedAt == 0L) return@LaunchedEffect
         while (true) {
-            withFrameNanos {
-                recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt)
-                    .coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
-            }
+            // Display granularity is seconds; writing state every frame
+            // recomposes the recording UI at refresh rate for no benefit.
+            recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt)
+                .coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
             if (recordingElapsedMs >= MomentVideoLimits.MAX_DURATION_MS) break
+            kotlinx.coroutines.delay(100)
         }
     }
 

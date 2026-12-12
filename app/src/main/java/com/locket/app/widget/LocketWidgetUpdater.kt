@@ -102,17 +102,50 @@ object LocketWidgetUpdater {
         }
     }
 
-    fun updateAll(context: Context, avatarNetwork: Boolean = false, forceRender: Boolean = false): kotlinx.coroutines.Job =
-        CoroutineScope(Dispatchers.IO).launch {
-            val localMiss = java.util.concurrent.atomic.AtomicBoolean(false)
-            renderAll(context.applicationContext, false, avatarNetwork = avatarNetwork,
-                forceRender = forceRender, localMiss = localMiss)
-            // Boot/upgrade force-render with no artwork and no cached photo:
-            // one event-driven network refresh instead of a stuck empty widget.
-            if (forceRender && localMiss.get()) {
-                WidgetRefreshJob.schedule(context.applicationContext, immediate = true, automatic = true)
+    // Coalesce bursts (feed delta + badge + avatar events): one render at a
+    // time, requests arriving mid-render OR their flags into a single
+    // follow-up render instead of queueing a full render per event.
+    private val updateScope = CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+    private val updateLock = Any()
+    private var updateJob: kotlinx.coroutines.Job? = null
+    private var pendingAvatarNetwork = false
+    private var pendingForceRender = false
+
+    fun updateAll(context: Context, avatarNetwork: Boolean = false, forceRender: Boolean = false): kotlinx.coroutines.Job {
+        val appContext = context.applicationContext
+        synchronized(updateLock) {
+            pendingAvatarNetwork = pendingAvatarNetwork || avatarNetwork
+            pendingForceRender = pendingForceRender || forceRender
+            updateJob?.takeIf { it.isActive }?.let { return it }
+            val job = updateScope.launch {
+                while (true) {
+                    val (avatar, force) = synchronized(updateLock) {
+                        val flags = pendingAvatarNetwork to pendingForceRender
+                        pendingAvatarNetwork = false
+                        pendingForceRender = false
+                        flags
+                    }
+                    val localMiss = java.util.concurrent.atomic.AtomicBoolean(false)
+                    renderAll(appContext, false, avatarNetwork = avatar,
+                        forceRender = force, localMiss = localMiss)
+                    // Boot/upgrade force-render with no artwork and no cached
+                    // photo: one event-driven network refresh instead of a
+                    // stuck empty widget.
+                    if (force && localMiss.get()) {
+                        WidgetRefreshJob.schedule(appContext, immediate = true, automatic = true)
+                    }
+                    synchronized(updateLock) {
+                        if (!pendingAvatarNetwork && !pendingForceRender) {
+                            updateJob = null
+                            return@launch
+                        }
+                    }
+                }
             }
+            updateJob = job
+            return job
         }
+    }
 
     internal suspend fun refreshAll(context: Context, automatic: Boolean = false): Boolean =
         kotlinx.coroutines.withContext(Dispatchers.IO) { renderAll(context.applicationContext, true, automatic) }
