@@ -99,9 +99,19 @@ class LocketApplication : Application(), ImageLoaderFactory {
                     db.execSQL("CREATE TABLE IF NOT EXISTS rewind_picks (owner TEXT NOT NULL, eventKey TEXT NOT NULL, id TEXT NOT NULL, senderUid TEXT NOT NULL, thumbnailUrl TEXT NOT NULL, videoUrl TEXT, caption TEXT NOT NULL, timestampSeconds INTEGER NOT NULL, overlaysJson TEXT NOT NULL, PRIMARY KEY(owner, eventKey, id))")
                 }
             })
+            .addMigrations(object : Migration(6, 7) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS paging_state (owner TEXT NOT NULL, feedKey TEXT NOT NULL, exhausted INTEGER NOT NULL, lastFetchedAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(owner, feedKey))")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS profile_access (uid TEXT NOT NULL, owner TEXT NOT NULL, lastAccessAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(uid))")
+                    db.execSQL("CREATE INDEX index_profile_access_owner_lastAccessAtMs ON profile_access(owner, lastAccessAtMs)")
+                }
+            })
             .fallbackToDestructiveMigration()
             .build()
         cache = LocketCache(database, sessionManager)
+        if (sessionManager.isLoggedIn && sessionManager.currentUser.uid.isNotBlank()) {
+            com.locket.app.ui.MomentOutboxJob.schedule(this, sessionManager.currentUser.uid)
+        }
         val widgetManager = android.appwidget.AppWidgetManager.getInstance(this)
         if (widgetManager.getAppWidgetIds(android.content.ComponentName(this,
                 com.locket.app.widget.LocketWidgetProvider::class.java)).isNotEmpty()) {

@@ -253,8 +253,46 @@ object Converters {
 // DAO
 // ---------------------------------------------------------------------------
 
+// Paging/LRU bookkeeping learned from original 2.2.3: remember whether a
+// feed is exhausted and when it was last fetched, and evict profile access
+// rows by last use. payloadVersion lets a future payload shape change
+// invalidate only these rows instead of the whole cache.
+@Entity(tableName = "paging_state", primaryKeys = ["owner", "feedKey"])
+data class PagingStateEntity(
+    val owner: String, val feedKey: String,
+    val exhausted: Boolean = false,
+    val lastFetchedAtMs: Long = 0L,
+    val payloadVersion: Int = PAYLOAD_VERSION
+) { companion object { const val PAYLOAD_VERSION = 1 } }
+
+@Entity(tableName = "profile_access", indices = [Index(value = ["owner", "lastAccessAtMs"])])
+data class ProfileAccessEntity(
+    @PrimaryKey val uid: String,
+    val owner: String,
+    val lastAccessAtMs: Long = 0L,
+    val payloadVersion: Int = PagingStateEntity.PAYLOAD_VERSION
+)
+
 @Dao
 interface LocketDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPagingState(row: PagingStateEntity)
+
+    @Query("SELECT * FROM paging_state WHERE owner = :owner AND feedKey = :feedKey LIMIT 1")
+    suspend fun pagingState(owner: String, feedKey: String): PagingStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProfileAccess(rows: List<ProfileAccessEntity>)
+
+    @Query("DELETE FROM profile_access WHERE owner = :owner AND uid NOT IN (SELECT uid FROM profile_access WHERE owner = :owner ORDER BY lastAccessAtMs DESC LIMIT :keep)")
+    suspend fun evictProfileAccess(owner: String, keep: Int)
+
+    @Query("DELETE FROM paging_state")
+    suspend fun clearPagingState()
+
+    @Query("DELETE FROM profile_access")
+    suspend fun clearProfileAccess()
+
     @Query("SELECT * FROM rewind_picks WHERE owner = :owner AND eventKey = :eventKey ORDER BY timestampSeconds ASC, id ASC")
     suspend fun rewindPicks(owner: String, eventKey: String): List<RewindPickEntity>
 
@@ -469,6 +507,8 @@ interface LocketDao {
         clearConversations()
         clearAllChatMessages()
         clearRewindPicks()
+        clearPagingState()
+        clearProfileAccess()
     }
 }
 
@@ -477,8 +517,8 @@ interface LocketDao {
 // ---------------------------------------------------------------------------
 
 @Database(
-    entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class, RewindPickEntity::class],
-    version = 6,
+    entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class, RewindPickEntity::class, PagingStateEntity::class, ProfileAccessEntity::class],
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

@@ -90,6 +90,7 @@ fun HistoryScreen(
     tabActive: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val rootView = androidx.compose.ui.platform.LocalView.current
     val canLoad = tabActive && LocalTabMediaActive.current
     val sharedIndex by viewModel.momentIndex.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
@@ -327,6 +328,7 @@ fun HistoryScreen(
                 moment = moment,
                 onDismiss = { viewingMoment = null },
                 onReact = { emoji ->
+                    com.locket.app.ui.LocketHaptics.tick(rootView)
                     viewModel.reactToMoment(moment.id, moment.userUid, emoji)
                 },
                 historyMoments = moments,

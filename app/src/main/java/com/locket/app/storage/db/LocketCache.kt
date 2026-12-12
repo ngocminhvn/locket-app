@@ -223,6 +223,30 @@ class LocketCache(
         dao.reconcileConversations(repaired.map { it.toEntity() })
     }
 
+    /** Record feed paging state (exhausted + last fetch) for [owner]. */
+    internal suspend fun recordPaging(owner: String, feedKey: String, exhausted: Boolean) {
+        if (!isActive(owner)) return
+        runCatching {
+            dao.upsertPagingState(PagingStateEntity(owner, feedKey, exhausted, System.currentTimeMillis()))
+        }
+    }
+
+    internal suspend fun pagingExhausted(owner: String, feedKey: String): Boolean =
+        runCatching { dao.pagingState(owner, feedKey) }
+            .getOrNull()
+            ?.takeIf { it.payloadVersion == PagingStateEntity.PAYLOAD_VERSION }
+            ?.exhausted == true
+
+    /** Touch profile LRU rows and evict beyond [keep] most recent. */
+    internal suspend fun touchProfiles(owner: String, uids: Collection<String>, keep: Int = 500) {
+        if (!isActive(owner) || uids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        runCatching {
+            dao.upsertProfileAccess(uids.distinct().map { ProfileAccessEntity(it, owner, now) })
+            dao.evictProfileAccess(owner, keep)
+        }
+    }
+
     suspend fun clearAll() {
         dao.clearAll()
         sessionManager.roomCacheClearPending = false

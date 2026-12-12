@@ -379,6 +379,7 @@ internal fun MomentReactionBar(
     onReaction: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val currentUser by viewModel.currentUser.collectAsState()
     val sendingReplies by viewModel.sendingMomentReplies.collectAsState()
     // Defense in depth: never offer or submit a reply to the signed-in user's own moment.
@@ -413,6 +414,7 @@ internal fun MomentReactionBar(
         if (!canReply) return
         currentMoment?.let {
             onReaction(emoji)
+            com.locket.app.ui.LocketHaptics.tick(rootView)
             viewModel.reactToMoment(it.id, it.userUid, emoji)
         }
     }

@@ -794,6 +794,8 @@ class LocketViewModel(
                         historyCursor = next
                         serverFeedHasMore = next != null
                         publishHistoryAvailability()
+                        cache.recordPaging(account, "history", exhausted = next == null)
+                        cache.touchProfiles(account, resolved.map { it.userUid })
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1991,6 +1993,9 @@ class LocketViewModel(
             } else {
                 pendingUploads.addLast(item)
                 publishUploadPreview(item, UploadPreviewStatus.SENDING)
+                // Background outbox drain covers app-close / network return;
+                // the shared gate + journal re-read prevent double posting.
+                MomentOutboxJob.schedule(LocketApplication.instance, owner)
                 drainMomentUploads()
                 true
             }
@@ -2055,6 +2060,9 @@ class LocketViewModel(
                 _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
                 pendingUploads.addLast(item)
                 publishUploadPreview(item, UploadPreviewStatus.SENDING)
+                // Background outbox drain covers app-close / network return;
+                // the shared gate + journal re-read prevent double posting.
+                MomentOutboxJob.schedule(LocketApplication.instance, owner)
                 drainMomentUploads()
             }
         }
@@ -2083,7 +2091,14 @@ class LocketViewModel(
                 activeUpload = item
                 try {
                     check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
-                    val canonicalId = uploadQueuedMoment(item)
+                    val canonicalId = MomentOutboxJob.gate.withLock {
+                        // The background worker may have sent this job already;
+                        // a missing journal means it is confirmed, never resend.
+                        val onDisk = withContext(Dispatchers.IO) {
+                            uploadStore.read(item.owner).firstOrNull { it.id == item.id }
+                        }
+                        if (onDisk == null) null else uploadQueuedMoment(item)
+                    }
                     // Persist confirmed success before cleanup. Even if deletion
                     // fails, the confirmed job will never post a second time.
                     item.confirmed = true
