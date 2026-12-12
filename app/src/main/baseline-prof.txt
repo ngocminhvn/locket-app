@@ -17,6 +17,5 @@ Lcom/locket/app/ui/screens/HistoryScreenKt;
 Lcom/locket/app/ui/MomentIndex;
 Lcom/locket/app/ui/MomentUploadStore;
 Lcom/locket/app/ui/MomentOutboxJob;
-Lcom/locket/app/ui/LocketHaptics;
 Lcom/locket/app/widget/LocketWidgetUpdater;
 Lcom/locket/app/widget/MomentBadgeStore;

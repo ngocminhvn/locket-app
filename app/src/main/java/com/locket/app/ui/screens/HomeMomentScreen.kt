@@ -414,7 +414,6 @@ internal fun MomentReactionBar(
         if (!canReply) return
         currentMoment?.let {
             onReaction(emoji)
-            com.locket.app.ui.LocketHaptics.tick(rootView)
             viewModel.reactToMoment(it.id, it.userUid, emoji)
         }
     }

@@ -937,7 +937,6 @@ fun CameraScreen(
         if ((capture == null && !camera2) || (camera2 && camera2Engine?.isReady != true) ||
             holdingShutter || videoSession || isRecording || processingVideo || capturingPhoto || capturedBitmap != null) return
         capturingPhoto = true
-        com.locket.app.ui.LocketHaptics.capture(rootView)
         val lookAtCapture = cameraLook
         val captureStarted = SystemClock.elapsedRealtime()
         val lens = if (frontCamera) "Camera trước" else "Camera sau"
@@ -1040,10 +1039,6 @@ fun CameraScreen(
                         screenFlashActive = true
                         delay(350)
                     }
-                    // HyperOS quirk (original 2.2.3 remote-configs a settle
-                    // wait): give AE/AF a brief moment before the still so
-                    // exposure does not lag the preview. Bounded, still-only.
-                    cameraSettleWaitMs().takeIf { it > 0 }?.let { delay(it) }
                     val still = engine.captureStill(
                         flashOn = !frontCamera && flashMode == ImageCapture.FLASH_MODE_ON,
                         flashAuto = !frontCamera && flashMode == ImageCapture.FLASH_MODE_AUTO
@@ -1154,13 +1149,7 @@ fun CameraScreen(
             }
         })
         }
-        val settleMs = cameraSettleWaitMs()
-        if (settleMs > 0) {
-            scope.launch {
-                delay(settleMs)
-                if (screenActive) captureStillCameraX() else capturingPhoto = false
-            }
-        } else captureStillCameraX()
+        captureStillCameraX()
     }
 
     fun restorePhotoSession() {
@@ -1786,7 +1775,6 @@ fun CameraScreen(
                         try {
                             if (viewModel.enqueueMoment(photoSource, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
                                 // Only dismiss after the exact upload payload is durable.
-                                com.locket.app.ui.LocketHaptics.tick(rootView)
                                 transferred[0] = true
                                 clearCapture(uploadPreview ?: photoSource)
                                 viewModel.setReplyToFriend(null)
@@ -2615,13 +2603,3 @@ private fun jpegBytesToSquareBitmap(bytes: ByteArray, rotationDegrees: Int, mirr
     }
 }
 
-/** Bounded AE/AF settle wait before a still capture, per-device quirk
- * table like original 2.2.3's remote-configured camera_settle_wait.
- * Xiaomi/HyperOS exposure lags the preview on still capture; other
- * devices capture immediately. Quick preview photos never wait. */
-internal fun cameraSettleWaitMs(
-    manufacturer: String = android.os.Build.MANUFACTURER.orEmpty()
-): Long = when (manufacturer.lowercase()) {
-    "xiaomi", "redmi", "poco" -> 120L
-    else -> 0L
-}

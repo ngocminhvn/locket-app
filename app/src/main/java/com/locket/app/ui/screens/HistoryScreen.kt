@@ -328,7 +328,6 @@ fun HistoryScreen(
                 moment = moment,
                 onDismiss = { viewingMoment = null },
                 onReact = { emoji ->
-                    com.locket.app.ui.LocketHaptics.tick(rootView)
                     viewModel.reactToMoment(moment.id, moment.userUid, emoji)
                 },
                 historyMoments = moments,
