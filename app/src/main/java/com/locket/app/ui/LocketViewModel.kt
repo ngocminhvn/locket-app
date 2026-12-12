@@ -2060,9 +2060,7 @@ class LocketViewModel(
                 _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
                 pendingUploads.addLast(item)
                 publishUploadPreview(item, UploadPreviewStatus.SENDING)
-                // Background outbox drain covers app-close / network return;
-                // the shared gate + journal re-read prevent double posting.
-                MomentOutboxJob.schedule(LocketApplication.instance, owner)
+                MomentOutboxJob.schedule(LocketApplication.instance, item.owner)
                 drainMomentUploads()
             }
         }
