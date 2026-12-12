@@ -44,7 +44,7 @@ Source of truth for dependency versions: `app/build.gradle.kts`, root Gradle fil
 
 | Area | Current architecture |
 | --- | --- |
-| Android | minSdk 26, targetSdk 34, compile SDK 37.1; JDK 17 |
+| Android | minSdk 26, targetSdk 36, compile SDK 37.1; JDK 17 |
 | UI | Kotlin, Jetpack Compose, Material 3 Expressive, Liquid Glass |
 | Capture / playback | CameraX, AndroidX Media3 |
 | Network | OkHttp, Gson, Firestore REST and full Protobuf/gRPC Listen |

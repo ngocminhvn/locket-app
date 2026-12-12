@@ -2,23 +2,27 @@ package com.locket.app.storage
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.util.LruCache
 import android.net.Uri
-import coil.annotation.ExperimentalCoilApi
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.imageLoader
-import coil.intercept.Interceptor
-import coil.request.CachePolicy
-import coil.request.ErrorResult
-import coil.request.ImageRequest
-import coil.request.ImageResult
-import coil.request.SuccessResult
-import coil.size.Precision
-import coil.size.Scale
+import coil3.annotation.ExperimentalCoilApi
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.Fetcher
+import coil3.BitmapImage
+import coil3.Extras
+import coil3.fetch.SourceFetchResult
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import okio.FileSystem
+import coil3.imageLoader
+import coil3.intercept.Interceptor
+import coil3.request.CachePolicy
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
+import coil3.request.ImageResult
+import coil3.request.SuccessResult
+import coil3.size.Precision
+import coil3.size.Scale
 import com.locket.app.LocketApplication
 import kotlinx.coroutines.sync.Mutex
 import okio.Buffer
@@ -30,6 +34,8 @@ internal object AvatarImages {
     private data class RequestTag(
         val account: AvatarProfiles.Account, val uid: String, val source: AvatarProfiles.Source
     )
+
+    private val requestTagKey = Extras.Key<RequestTag?>(null)
 
     fun bucketPx(displayDp: Float, density: Float): Int =
         ceil((if (displayDp <= 64f) 64f else maxOf(128f, displayDp)) * density)
@@ -84,12 +90,12 @@ internal object AvatarImages {
                     memoryCacheKey(memoryKey(account, uid, size))
                     diskCacheKey(diskKey(account, uid))
                 }
-                tag(RequestTag::class.java, RequestTag(account, uid, source))
+                extras[requestTagKey] = RequestTag(account, uid, source)
             }
             .build()
     }
 
-    fun bitmap(result: ImageResult?) = (result?.drawable as? BitmapDrawable)?.bitmap
+    fun bitmap(result: ImageResult?) = (result?.image as? BitmapImage)?.bitmap
 
     /**
      * Decoded friend avatars kept resident outside Coil's shared memory cache,
@@ -133,11 +139,11 @@ internal object AvatarImages {
         // Bucket sizes are 64dp and 128dp at the device density; clear a
         // generous range of exact keys rather than tracking which were used.
         for (size in 48..512 step 16) {
-            loader.memoryCache?.remove(coil.memory.MemoryCache.Key(memoryKey(account, uid, size)))
+            loader.memoryCache?.remove(coil3.memory.MemoryCache.Key(memoryKey(account, uid, size)))
         }
     }
 
-    /** Coil 2.7 checks memory/disk independently in each request on simultaneous misses. */
+    /** Coil checks memory/disk independently in each request on simultaneous misses. */
     class SingleFlight(private val profiles: AvatarProfiles) : Interceptor {
         private class Flight {
             val mutex = Mutex()
@@ -153,7 +159,7 @@ internal object AvatarImages {
 
         override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
             val request = chain.request
-            val tag = request.tags.tag(RequestTag::class.java) ?: return chain.proceed(request)
+            val tag = request.extras[requestTagKey] ?: return chain.proceed(request)
             fun valid() = profiles.isActive(tag.account)
             fun stale() = ErrorResult(null, request, IllegalStateException("Inactive avatar request"))
             if (!valid()) return stale()
@@ -187,13 +193,13 @@ internal object AvatarImages {
                     cachedRequest.fetcherFactory(Fetcher.Factory<Uri> { _, options, loader ->
                         Fetcher {
                             if (bytes != null) {
-                                SourceResult(ImageSource(Buffer().write(bytes), options.context),
+                                SourceFetchResult(ImageSource(Buffer().write(bytes), FileSystem.SYSTEM),
                                     flight.mimeType, DataSource.MEMORY)
                             } else {
                                 val disk = loader.diskCache
                                 val snapshot = disk?.openSnapshot(checkNotNull(diskKey))
                                 snapshot?.let {
-                                    SourceResult(ImageSource(it.data, disk.fileSystem, diskKey, it),
+                                    SourceFetchResult(ImageSource(it.data, disk.fileSystem, diskKey, it),
                                         flight.mimeType, DataSource.DISK)
                                 }
                             }
@@ -213,8 +219,8 @@ internal object AvatarImages {
                         val fetched = delegate.fetch()
                         // Coil already shares disk-backed bytes. For an uncacheable response,
                         // keep only a bounded copy while concurrent consumers are still present.
-                        if (fetched is SourceResult) flight.mimeType = fetched.mimeType
-                        if (fetched is SourceResult && fetched.dataSource == DataSource.NETWORK &&
+                        if (fetched is SourceFetchResult) flight.mimeType = fetched.mimeType
+                        if (fetched is SourceFetchResult && fetched.dataSource == DataSource.NETWORK &&
                             fetched.source.fileOrNull() == null) {
                             try {
                                 val peek = fetched.source.source().peek()

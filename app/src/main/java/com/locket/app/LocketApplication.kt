@@ -5,18 +5,20 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.os.Bundle
-import coil.memory.MemoryCache
+import coil3.memory.MemoryCache
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import coil.ImageLoader
-import coil.ImageLoaderFactory
-import coil.disk.DiskCache
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import okio.Path.Companion.toOkioPath
+import coil3.disk.DiskCache
 import com.locket.app.storage.SessionManager
 import com.locket.app.storage.db.LocketCache
 import com.locket.app.storage.db.LocketDatabase
 
-class LocketApplication : Application(), ImageLoaderFactory {
+class LocketApplication : Application(), SingletonImageLoader.Factory {
     internal val momentBadgeStore by lazy { com.locket.app.widget.MomentBadgeStore(sessionManager) }
     lateinit var sessionManager: SessionManager
         private set
@@ -48,9 +50,9 @@ class LocketApplication : Application(), ImageLoaderFactory {
             synchronized(photoMemoryLock) {
                 visibleActivities = (visibleActivities - 1).coerceAtLeast(0)
                 if (visibleActivities == 0 && !activity.isChangingConfigurations) {
-                    // Coil 2.7 trims its strong LRU to half its current size
+                    // Coil trims its strong LRU to half its current size
                     // at RUNNING_LOW. Weak references and disk cache stay intact.
-                    photoMemoryCache?.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                    photoMemoryCache?.let { it.trimToSize(it.size / 2) }
                 }
             }
         }
@@ -121,10 +123,10 @@ class LocketApplication : Application(), ImageLoaderFactory {
 
     /**
      * Coil dung chung 1 ImageLoader cho ca app (ke ca widget) voi disk
-     * cache ro rang 250 MB. Header behavior follows Coil 2 defaults;
+     * cache ro rang 250 MB. Header behavior follows Coil 3 defaults;
      * cache-control and token rotation have not been measured on device.
      */
-    override fun newImageLoader(): ImageLoader {
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
         return ImageLoader.Builder(this)
             .memoryCache {
                 val manager = getSystemService(ActivityManager::class.java)
@@ -133,7 +135,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
                     manager.memoryClass < 256 -> 0.20
                     else -> 0.25
                 }
-                val backing = MemoryCache.Builder(this).maxSizePercent(memoryFraction).build()
+                val backing = MemoryCache.Builder().maxSizePercent(this, memoryFraction).build()
                 synchronized(photoMemoryLock) { photoMemoryCache = backing }
                 object : MemoryCache by backing {
                     override fun set(key: MemoryCache.Key, value: MemoryCache.Value) {
@@ -146,7 +148,7 @@ class LocketApplication : Application(), ImageLoaderFactory {
             .components { add(com.locket.app.storage.AvatarImages.SingleFlight(avatarProfiles)) }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("coil"))
+                    .directory(cacheDir.resolve("coil3").toOkioPath()) // Coil 3 cache format; do not reuse the Coil 2 directory.
                     .maxSizeBytes(250L * 1024 * 1024)
                     .build()
             }

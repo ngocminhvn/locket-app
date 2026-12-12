@@ -33,7 +33,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.draw.clipToBounds
-import coil.request.ImageRequest
+import coil3.request.ImageRequest
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items

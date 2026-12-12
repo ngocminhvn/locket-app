@@ -7,7 +7,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import coil.imageLoader
+import coil3.imageLoader
 import com.locket.app.LocketApplication
 import com.locket.app.storage.AvatarImages
 import com.locket.app.storage.AvatarProfiles
@@ -495,7 +495,7 @@ class LocketViewModel(
     private val foregroundPrefetchJobs = mutableSetOf<Job>()
     private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
     private val avatarPrefetchSlots = kotlinx.coroutines.sync.Semaphore(6)
-    private val prefetchInFlight = mutableSetOf<coil.memory.MemoryCache.Key>()
+    private val prefetchInFlight = mutableSetOf<String>()
 
     // The screen owns the moving window. STOP, logout and deletion also cancel outstanding I/O.
     private suspend fun withForegroundPrefetch(block: suspend CoroutineScope.() -> Unit) {
@@ -515,14 +515,14 @@ class LocketViewModel(
         foregroundPrefetchJobs.toList().forEach { it.cancel() }
     }
 
-    private suspend fun preload(request: coil.request.ImageRequest) {
+    private suspend fun preload(request: coil3.request.ImageRequest) {
         val app = LocketApplication.instance
         val key = request.memoryCacheKey ?: return
         if (!prefetchInFlight.add(key)) return
         try {
             prefetchSlots.acquire()
             try {
-                if (foreground && app.imageLoader.memoryCache?.get(key) == null) {
+                if (foreground && app.imageLoader.memoryCache?.get(coil3.memory.MemoryCache.Key(key, request.memoryCacheKeyExtras)) == null) {
                     app.imageLoader.execute(request)
                 }
             } finally {

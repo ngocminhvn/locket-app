@@ -31,10 +31,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.locket.app.storage.AvatarImages
 import com.locket.app.storage.AvatarProfiles
-import coil.compose.AsyncImage
-import coil.compose.AsyncImagePainter
-import coil.decode.DataSource
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.decode.DataSource
+import coil3.request.ImageRequest
 import com.locket.app.LocketApplication
 
 /** Retained tabs keep their layout and drawn image without starting new requests. */

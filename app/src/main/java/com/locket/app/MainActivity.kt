@@ -392,9 +392,20 @@ class MainActivity : ComponentActivity() {
                 val uploadFailures by viewModel.momentUploadFailures.collectAsState()
                 // Widget mo app dung man Home: intent extra "open_home" (LocketWidgetUpdater).
                 val openHome = intent.getBooleanExtra("open_home", false)
-                var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intent.getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
-                var showFriendsScreen by remember { mutableStateOf(false) }
-                var showProfileScreen by remember { mutableStateOf(false) }
+                // Navigation3 typed back stack is the source of truth for
+                // secondary destinations; home pager sub-routes stay in
+                // homeRoute inside the Home entry. The delegated vars keep
+                // every existing call site and route string unchanged.
+                val navigation = remember {
+                    LocketNavigationState(
+                        initialHomeRoute = if (intent.getBooleanExtra("open_chat", false)) "chat"
+                            else if (openHome) "feed" else "camera",
+                        loggedIn = isLoggedIn
+                    )
+                }
+                var currentScreen by navigation::currentScreen
+                var showFriendsScreen by navigation::showFriends
+                var showProfileScreen by navigation::showProfile
                 var showAccountPicker by remember { mutableStateOf(false) }
                 var hasSavedAccounts by remember(isLoggedIn) { mutableStateOf(false) }
                 LaunchedEffect(isLoggedIn) {
@@ -570,22 +581,37 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Android Back (button or system edge gesture): secondary screens
-                // return to the main camera. At the camera let Android handle
-                // Back normally. HomePagerScreen handles feed pages itself;
-                // child dialogs and camera review keep their own Back priority.
+                // Android Back: Navigation3 handles pushed entries (Profile,
+                // Friends, ChatDetail, Login) through NavDisplay.onBack with
+                // predictive-back. This handler only covers Home pager
+                // sub-routes, preserving the previous semantics exactly:
+                // grid returns to the viewed feed, other tabs return to camera.
+                fun handleNavigationBack() {
+                    when (navigation.backStack.lastOrNull()) {
+                        LocketDestination.Login -> currentScreen = "welcome"
+                        LocketDestination.Profile -> showProfileScreen = false
+                        LocketDestination.Friends -> showFriendsScreen = false
+                        LocketDestination.ChatDetail -> {
+                            showProfileScreen = false
+                            showFriendsScreen = false
+                            activeChatFriend = null
+                            selectedGridIndex = 0
+                            homeTabSwipeEnabled = true
+                            viewModel.setReplyToFriend(null)
+                            viewModel.selectFriend(null)
+                            currentScreen = "camera"
+                        }
+                        else -> Unit
+                    }
+                }
                 BackHandler(
-                    enabled = showProfileScreen || showFriendsScreen ||
-                        currentScreen == "login" ||
-                        (isLoggedIn && currentScreen !in listOf("camera", "feed", "welcome"))
+                    enabled = (!isLoggedIn && currentScreen == "login") ||
+                        (isLoggedIn && navigation.backStack.lastOrNull() == LocketDestination.Home &&
+                            currentScreen in listOf("history", "grid", "chat"))
                 ) {
                     if (!isLoggedIn) {
-                        showProfileScreen = false
-                        showFriendsScreen = false
                         currentScreen = "welcome"
-                    } else if (showFriendsScreen && !showProfileScreen) {
-                        showFriendsScreen = false
-                    } else if (currentScreen == "grid" && !showProfileScreen && !showFriendsScreen) {
+                    } else if (currentScreen == "grid") {
                         widgetTargetId = null
                         selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == lastViewedMomentId }.coerceAtLeast(0)
                         currentScreen = "feed"
@@ -613,41 +639,35 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(LocketBlack)
                 ) {
-                    when {
-                        // Authentication takes precedence over any retained overlay or tab.
-                        !isLoggedIn -> {
-                            if (currentScreen == "login") {
-                                LoginScreen(
-                                    viewModel = viewModel,
-                                    onBack = { currentScreen = "welcome" },
-                                    onLoginSuccess = { currentScreen = "camera" }
-                                )
-                            } else {
-                                WelcomeScreen(onNavigateToLogin = { currentScreen = "login" },
-                                    onSavedAccounts = if (hasSavedAccounts) ({ showAccountPicker = true }) else null)
-                            }
-                        }
-                        widgetRequest != null && isLoggedIn -> {
-                            androidx.compose.material3.CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center),
-                                color = com.locket.app.ui.theme.LocketYellow)
-                        }
-                        showProfileScreen -> {
-                            ProfileScreen(
+                    // Authentication takes precedence over any retained overlay or tab.
+                    if (!isLoggedIn) {
+                        if (currentScreen == "login") {
+                            LoginScreen(
                                 viewModel = viewModel,
-                                onBack = { showProfileScreen = false },
-                                onSwitchAccounts = { showAccountPicker = true }
+                                onBack = { currentScreen = "welcome" },
+                                onLoginSuccess = { currentScreen = "camera" }
                             )
+                        } else {
+                            WelcomeScreen(onNavigateToLogin = { currentScreen = "login" },
+                                onSavedAccounts = if (hasSavedAccounts) ({ showAccountPicker = true }) else null)
                         }
-                        showFriendsScreen -> {
-                            FriendsScreen(
-                                viewModel = viewModel,
-                                onBack = { showFriendsScreen = false },
-                                sharedInvite = inviteToOpen,
-                                onSharedInviteConsumed = { sharedInvite.value = null }
-                            )
-                        }
-                        currentScreen in listOf("history", "camera", "feed", "grid", "chat") -> {
+                    } else {
+                    // Navigation3 back stack: Home (pager tabs) is the base entry;
+                    // Profile/Friends/ChatDetail are pushed entries with predictive back.
+                    androidx.navigation3.ui.NavDisplay(
+                        backStack = navigation.backStack,
+                        modifier = Modifier.fillMaxSize(),
+                        onBack = { handleNavigationBack() },
+                        entryProvider = { destination ->
+                            androidx.navigation3.runtime.NavEntry(destination) {
+                                when (destination) {
+                                    LocketDestination.Home -> {
+                                        if (widgetRequest != null) {
+                                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                                androidx.compose.material3.CircularProgressIndicator(
+                                                    color = com.locket.app.ui.theme.LocketYellow)
+                                            }
+                                        } else {
                             val isGrid = currentScreen == "grid"
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
@@ -968,35 +988,40 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             }
-                        }
-                        else -> {
-                            when (currentScreen) {
-                                "welcome" -> {
-                                    WelcomeScreen(
-                                        onNavigateToLogin = { currentScreen = "login" }
-                                    )
-                                }
-                                "login" -> {
-                                    LoginScreen(
-                                        viewModel = viewModel,
-                                        onBack = { currentScreen = "welcome" },
-                                        onLoginSuccess = { currentScreen = "camera" }
-                                    )
-                                }
-                                "chat_detail" -> {
-                                    activeChatFriend?.let { friend ->
-                                        ChatDetailScreen(
-                                            viewModel = viewModel,
-                                            friend = friend,
-                                            onBack = { currentScreen = "chat" }
-                                        )
-                                    } ?: run {
-                                        currentScreen = "chat"
+                                        }
+                                    }
+                                    LocketDestination.Profile -> {
+                            ProfileScreen(
+                                viewModel = viewModel,
+                                onBack = { showProfileScreen = false },
+                                onSwitchAccounts = { showAccountPicker = true }
+                            )
+                                    }
+                                    LocketDestination.Friends -> {
+                            FriendsScreen(
+                                viewModel = viewModel,
+                                onBack = { showFriendsScreen = false },
+                                sharedInvite = inviteToOpen,
+                                onSharedInviteConsumed = { sharedInvite.value = null }
+                            )
+                                    }
+                                    LocketDestination.ChatDetail -> {
+                                        activeChatFriend?.let { friend ->
+                                            ChatDetailScreen(
+                                                viewModel = viewModel,
+                                                friend = friend,
+                                                onBack = { currentScreen = "chat" }
+                                            )
+                                        } ?: SideEffect { currentScreen = "chat" }
+                                    }
+                                    LocketDestination.Welcome, LocketDestination.Login -> {
+                                        // Logged-in stack never contains auth entries;
+                                        // render nothing while the logout effect resets it.
                                     }
                                 }
-
                             }
                         }
+                    )
                     }
                     if (showAccountPicker) {
                         AccountSwitcherDialog(
@@ -1032,4 +1057,93 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** Typed Navigation3 destinations. Home contains the pager tabs. */
+private sealed interface LocketDestination {
+    data object Welcome : LocketDestination
+    data object Login : LocketDestination
+    data object Home : LocketDestination
+    data object Profile : LocketDestination
+    data object Friends : LocketDestination
+    data object ChatDetail : LocketDestination
+}
+
+/**
+ * Navigation3 back stack plus the Home pager sub-route, exposed through the
+ * legacy route-string properties so call sites keep their exact semantics.
+ * Invariants: at most one of Profile/Friends is on the stack; home routes
+ * pop back to the Home entry; auth routes reset the stack.
+ */
+private class LocketNavigationState(initialHomeRoute: String, loggedIn: Boolean) {
+    val backStack: androidx.compose.runtime.snapshots.SnapshotStateList<LocketDestination> =
+        androidx.compose.runtime.mutableStateListOf(
+            if (loggedIn) LocketDestination.Home else LocketDestination.Welcome
+        )
+    private val homeRoute = androidx.compose.runtime.mutableStateOf(initialHomeRoute)
+
+    private fun reset(vararg destinations: LocketDestination) {
+        backStack.clear()
+        backStack.addAll(destinations)
+    }
+
+    private fun popToHome() {
+        if (LocketDestination.Home in backStack) {
+            while (backStack.lastOrNull() != LocketDestination.Home) {
+                backStack.removeAt(backStack.lastIndex)
+            }
+        } else {
+            reset(LocketDestination.Home)
+        }
+    }
+
+    var currentScreen: String
+        get() = when (backStack.lastOrNull()) {
+            LocketDestination.Welcome -> "welcome"
+            LocketDestination.Login -> "login"
+            LocketDestination.ChatDetail -> "chat_detail"
+            else -> homeRoute.value
+        }
+        set(value) {
+            when (value) {
+                "welcome" -> reset(LocketDestination.Welcome)
+                "login" -> if (backStack.lastOrNull() != LocketDestination.Login) {
+                    reset(LocketDestination.Welcome, LocketDestination.Login)
+                }
+                "chat_detail" -> {
+                    if (LocketDestination.Home !in backStack) reset(LocketDestination.Home)
+                    if (backStack.lastOrNull() != LocketDestination.ChatDetail) {
+                        backStack.add(LocketDestination.ChatDetail)
+                    }
+                }
+                "profile" -> showProfile = true
+                "friends" -> showFriends = true
+                else -> {
+                    homeRoute.value = value
+                    popToHome()
+                }
+            }
+        }
+
+    var showProfile: Boolean
+        get() = LocketDestination.Profile in backStack
+        set(value) {
+            if (value) {
+                backStack.remove(LocketDestination.Friends)
+                if (LocketDestination.Profile !in backStack) backStack.add(LocketDestination.Profile)
+            } else {
+                backStack.remove(LocketDestination.Profile)
+            }
+        }
+
+    var showFriends: Boolean
+        get() = LocketDestination.Friends in backStack
+        set(value) {
+            if (value) {
+                backStack.remove(LocketDestination.Profile)
+                if (LocketDestination.Friends !in backStack) backStack.add(LocketDestination.Friends)
+            } else {
+                backStack.remove(LocketDestination.Friends)
+            }
+        }
 }

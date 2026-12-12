@@ -10,7 +10,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
+import coil3.imageLoader
+import coil3.request.allowHardware
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -235,10 +236,10 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                         value = null
                         val url = photo?.thumbnailUrl
                         if (!url.isNullOrBlank()) {
-                            val request = coil.request.ImageRequest.Builder(context)
+                            val request = coil3.request.ImageRequest.Builder(context)
                                 .data(url).size(128, 128).allowHardware(false).build()
                             val result = context.imageLoader.execute(request)
-                            value = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                            value = (result.image as? coil3.BitmapImage)?.bitmap
                         }
                     }
                     Box(Modifier.padding(top = 12.dp).size(146.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {

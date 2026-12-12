@@ -2216,13 +2216,13 @@ fun CameraScreen(
                         ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(44.dp))
                     } else {
                         val request = remember(nextUpload.thumbnail) {
-                            coil.request.ImageRequest.Builder(context).data(nextUpload.thumbnail)
-                                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                                .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build()
+                            coil3.request.ImageRequest.Builder(context).data(nextUpload.thumbnail)
+                                .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                                .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build()
                         }
                         Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF252525))
                             .border(1.5.dp, Color.White, RoundedCornerShape(10.dp))) {
-                            coil.compose.AsyncImage(model = request, contentDescription = "Ảnh chưa gửi xong",
+                            coil3.compose.AsyncImage(model = request, contentDescription = "Ảnh chưa gửi xong",
                                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(17.dp)
                                 .background(Color.Black.copy(alpha = .75f), CircleShape), contentAlignment = Alignment.Center) {

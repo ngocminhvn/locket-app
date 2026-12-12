@@ -9,8 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.widget.RemoteViews
-import coil.imageLoader
-import coil.request.CachePolicy
+import coil3.imageLoader
+import coil3.request.CachePolicy
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.MainActivity
 import com.locket.app.R
@@ -664,7 +664,7 @@ object LocketWidgetUpdater {
                 .networkCachePolicy(if (network) CachePolicy.ENABLED else CachePolicy.DISABLED)
                 .build()
             val result = loader.execute(request)
-            (result.drawable as? BitmapDrawable)?.bitmap
+            (result.image as? coil3.BitmapImage)?.bitmap
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

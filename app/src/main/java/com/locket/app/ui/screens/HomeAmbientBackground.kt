@@ -15,9 +15,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.request.SuccessResult
+import coil3.toBitmap
+import coil3.imageLoader
+import coil3.request.SuccessResult
 import com.locket.app.ui.components.LocalTabMediaActive
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.theme.LocketBlack
@@ -70,7 +70,7 @@ private suspend fun loadAmbientPalette(context: android.content.Context, url: St
                 context.imageLoader.execute(request) as? SuccessResult
             }
             withContext(Dispatchers.Default) {
-                result?.drawable?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)?.let(::makeAmbientPalette)
+                result?.image?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)?.let(::makeAmbientPalette)
             }?.also { paletteCache.put(url, it) }
         } catch (cancelled: CancellationException) {
             throw cancelled

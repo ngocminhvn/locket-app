@@ -6,7 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
-import androidx.core.graphics.drawable.toBitmap
+import coil3.toBitmap
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -21,8 +21,9 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
-import coil.imageLoader
-import coil.request.SuccessResult
+import coil3.imageLoader
+import coil3.request.allowHardware
+import coil3.request.SuccessResult
 import com.locket.app.model.Moment
 import com.locket.app.ui.components.photoRequest
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,7 @@ internal object RewindVideoExporter {
                             .allowHardware(false).build()
                         val result = app.imageLoader.execute(request) as? SuccessResult
                             ?: error("Không tải được ảnh số ${index + 1}")
-                        val bitmap = result.drawable.toBitmap(config = Bitmap.Config.ARGB_8888)
+                        val bitmap = result.image.toBitmap(result.image.width, result.image.height, Bitmap.Config.ARGB_8888)
                         photo.outputStream().use {
                             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) { "Không tạo được ảnh" }
                         }

@@ -9,11 +9,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.toBitmap
+import coil3.imageLoader
+import coil3.request.crossfade
+import coil3.request.allowHardware
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,7 +42,7 @@ internal fun rememberMomentColor(url: String?, durationMs: Int = 220): Color {
                         .size(64).allowHardware(false).crossfade(false)
                     .memoryCachePolicy(CachePolicy.DISABLED).build()
                     val result = context.imageLoader.execute(request) as? SuccessResult
-                    result?.drawable?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)
+                    result?.image?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)
                         ?.let(::extractMomentColor)?.also { colorCache.put(url, it) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

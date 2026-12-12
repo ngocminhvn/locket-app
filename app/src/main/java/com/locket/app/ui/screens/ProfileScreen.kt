@@ -13,10 +13,11 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.Canvas as AndroidCanvas
-import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.toBitmap
+import coil3.imageLoader
+import coil3.request.allowHardware
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
@@ -631,7 +632,7 @@ internal fun QrShareBottomSheet(
                         .data((context.applicationContext as? com.locket.app.LocketApplication)
                             ?.ownAvatarStore?.cachedFile(user.profilePictureUrl) ?: user.profilePictureUrl)
                         .size(320).allowHardware(false).build())
-                    (result as? SuccessResult)?.drawable?.toBitmap()
+                    (result as? SuccessResult)?.image?.let { it.toBitmap(it.width, it.height) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { null }
             } else null

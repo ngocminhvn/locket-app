@@ -1,7 +1,8 @@
 package com.locket.app.push
 
 import android.util.Log
-import coil.imageLoader
+import coil3.imageLoader
+import coil3.request.allowHardware
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.locket.app.LocketApplication
@@ -223,8 +224,8 @@ class LocketPushService : FirebaseMessagingService() {
         val group = groups?.firstOrNull { it.isJsonObject && string(it.asJsonObject, "id") == groupId }?.asJsonObject
         suspend fun cached(url: String?, size: Int): android.graphics.Bitmap? {
             if (url?.startsWith("https://") != true || !active()) return null
-            val request = coil.request.ImageRequest.Builder(app).data(url).size(size, size)
-                .allowHardware(false).networkCachePolicy(coil.request.CachePolicy.DISABLED).build()
+            val request = coil3.request.ImageRequest.Builder(app).data(url).size(size, size)
+                .allowHardware(false).networkCachePolicy(coil3.request.CachePolicy.DISABLED).build()
             return com.locket.app.storage.AvatarImages.bitmap(app.imageLoader.execute(request)).takeIf { active() }
         }
         var avatar = cached(string(group, "image_url"), 128)

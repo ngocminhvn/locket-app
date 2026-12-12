@@ -1,9 +1,11 @@
 package com.locket.app.ui.components
 
 import android.content.Context
-import coil.request.ImageRequest
-import coil.size.Precision
-import coil.size.Scale
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Scale
 
 private val photoBucketsPx = intArrayOf(160, 224, 320, 448, 640, 896, 1080, 1200, 1440, 1600, 1920, 2160)
 private const val PHOTO_KEY_PREFIX = "locket:photo:"

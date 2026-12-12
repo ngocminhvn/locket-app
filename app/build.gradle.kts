@@ -41,7 +41,7 @@ android {
         manifestPlaceholders["locketFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         versionCode = buildNumber
         val suffix = if (providers.environmentVariable("LOCKET_CHANNEL").orNull == "release") "R" else "dev"
@@ -125,8 +125,13 @@ dependencies {
     // class on both compile and runtime classpaths (not the empty conflict marker).
     implementation("com.google.guava:guava:33.8.0-android")
 
-    // Coil for Compose image loading
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    // Coil 3 for Compose image loading; network fetcher is a separate artifact.
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    // Navigation3: typed back stack for secondary destinations; the home
+    // pager tabs stay a pager inside the Home entry.
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
     // Bundled offline models; detectors are instantiated only in the still-photo editor.
 
     // Network & JSON

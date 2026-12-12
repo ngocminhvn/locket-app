@@ -57,7 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import coil.request.ImageRequest
+import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -370,8 +370,8 @@ internal fun PendingMomentPreviews(
                 .background(Color.White.copy(alpha = 0.07f)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 val image = if (confirmed) row.remoteUrl else row.thumbnail
                 val request = remember(image) { ImageRequest.Builder(context).data(image)
-                    .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED).build() }
+                    .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build() }
                 MediaAsyncImage(model = request, contentDescription = row.caption.ifBlank { "Ảnh đang gửi" },
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF251E16)),
                     contentScale = ContentScale.Crop)
