@@ -1,3 +1,4 @@
+// github: ngocminhvn
 package com.locket.app
 
 import android.app.Application

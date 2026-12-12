@@ -1,2 +1,2 @@
-Build Dev: lifecycle-aware state collection, widget coalesce hardening
-Source: 18e707e
+Build Dev: fix recording ring smoothness, widget pending update, README
+Source: 9bafec1

@@ -911,12 +911,14 @@ fun CameraScreen(
         val startedAt = recordingStartedAt
         if (startedAt == 0L) return@LaunchedEffect
         while (true) {
-            // Display granularity is seconds; writing state every frame
-            // recomposes the recording UI at refresh rate for no benefit.
-            recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt)
-                .coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
+            // recordingElapsedMs is read only inside the progress ring's
+            // draw phase, so per-frame writes invalidate draw, not
+            // composition/layout. Throttling to 10 Hz made the ring step.
+            withFrameNanos {
+                recordingElapsedMs = (SystemClock.elapsedRealtime() - startedAt)
+                    .coerceIn(0L, MomentVideoLimits.MAX_DURATION_MS)
+            }
             if (recordingElapsedMs >= MomentVideoLimits.MAX_DURATION_MS) break
-            kotlinx.coroutines.delay(100)
         }
     }
 

@@ -108,12 +108,16 @@ object LocketWidgetUpdater {
     private val updateScope = CoroutineScope(Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     private val updateLock = Any()
     private var updateJob: kotlinx.coroutines.Job? = null
+    // Independent of the option flags: updateAll(false, false) during a
+    // render is still a request that must run a follow-up render.
+    private var pendingUpdate = false
     private var pendingAvatarNetwork = false
     private var pendingForceRender = false
 
     fun updateAll(context: Context, avatarNetwork: Boolean = false, forceRender: Boolean = false): kotlinx.coroutines.Job {
         val appContext = context.applicationContext
         synchronized(updateLock) {
+            pendingUpdate = true
             pendingAvatarNetwork = pendingAvatarNetwork || avatarNetwork
             pendingForceRender = pendingForceRender || forceRender
             updateJob?.takeIf { it.isActive }?.let { return it }
@@ -121,6 +125,7 @@ object LocketWidgetUpdater {
                 while (true) {
                     val (avatar, force) = synchronized(updateLock) {
                         val flags = pendingAvatarNetwork to pendingForceRender
+                        pendingUpdate = false
                         pendingAvatarNetwork = false
                         pendingForceRender = false
                         flags
@@ -128,9 +133,13 @@ object LocketWidgetUpdater {
                     val localMiss = java.util.concurrent.atomic.AtomicBoolean(false)
                     // A render failure must not kill the coalescing loop or
                     // strand pending flags; the next event retries.
-                    runCatching {
+                    // Cancellation still propagates.
+                    try {
                         renderAll(appContext, false, avatarNetwork = avatar,
                             forceRender = force, localMiss = localMiss)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
                     }
                     // Boot/upgrade force-render with no artwork and no cached
                     // photo: one event-driven network refresh instead of a
@@ -139,7 +148,7 @@ object LocketWidgetUpdater {
                         WidgetRefreshJob.schedule(appContext, immediate = true, automatic = true)
                     }
                     synchronized(updateLock) {
-                        if (!pendingAvatarNetwork && !pendingForceRender) {
+                        if (!pendingUpdate) {
                             updateJob = null
                             return@launch
                         }
