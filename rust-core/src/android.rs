@@ -148,26 +148,6 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManif
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_weatherStyleNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    condition: JString<'_>,
-    daylight: jni::sys::jboolean,
-    twilight: JString<'_>,
-) -> jni::sys::jstring {
-    let Ok(condition) = java_string(&mut env, &condition) else {
-        return std::ptr::null_mut();
-    };
-    let Ok(twilight) = java_string(&mut env, &twilight) else {
-        return std::ptr::null_mut();
-    };
-    let (symbol, first, second) = crate::weather::style(&condition, daylight != 0, &twilight);
-    env.new_string(format!("{symbol}|{first}|{second}"))
-        .map(JString::into_raw)
-        .unwrap_or(std::ptr::null_mut())
-}
-
-#[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffsetNative(
     mut env: JNIEnv<'_>,
     _this: JObject<'_>,
@@ -183,22 +163,6 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffset
     crate::motion_photo::video_offset(&path, length as u64)
         .map(|offset| offset as i64)
         .unwrap_or(-1)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_snowParamsNative(
-    env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    intensity: f32,
-) -> jni::sys::jfloatArray {
-    let values = crate::weather::snow_params(intensity);
-    let Ok(array) = env.new_float_array(4) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_float_array_region(&array, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    array.into_raw()
 }
 
 #[no_mangle]
@@ -278,11 +242,27 @@ fn with_locked_bitmap<T>(
         flags: 0,
     };
     // SAFETY: env/bitmap come from the JNI call frame; info is stack-owned.
-    if unsafe { AndroidBitmap_getInfo(raw_env, raw_bitmap, &mut info) } != 0
-        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+    // panic = "abort" in release, so every size check happens before the
+    // lock and uses checked arithmetic: a bad bitmap must fall back to
+    // Kotlin, never abort the process.
+    if unsafe { AndroidBitmap_getInfo(raw_env, raw_bitmap, &mut info) } != 0 {
+        return None;
+    }
+    let row_bytes = info.width.checked_mul(4);
+    // Alpha flags (bitmap.h): 0=premultiplied, 1=opaque, 2=unpremultiplied.
+    // Kernels un-premultiply premultiplied pixels to match getPixels; an
+    // unpremultiplied bitmap would be converted twice, so it falls back.
+    // Hardware bitmaps (flag bit 31) cannot be locked for CPU access.
+    let alpha_flags = info.flags & 0x3;
+    if info.flags & (1 << 31) != 0 || alpha_flags == 2 {
+        return None;
+    }
+    if info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
         || info.width == 0
         || info.height == 0
-        || info.stride < info.width * 4
+        || info.width > 16_384
+        || info.height > 16_384
+        || row_bytes.is_none_or(|bytes| info.stride < bytes)
         || info.stride % 4 != 0
     {
         return None;
@@ -293,7 +273,16 @@ fn with_locked_bitmap<T>(
         return None;
     }
     let stride_px = (info.stride / 4) as usize;
-    let len = stride_px * info.height as usize;
+    let Some(len) = stride_px.checked_mul(info.height as usize) else {
+        // SAFETY: pairs the successful lock above.
+        unsafe { AndroidBitmap_unlockPixels(raw_env, raw_bitmap) };
+        return None;
+    };
+    if !(addr as usize).is_multiple_of(4) {
+        // SAFETY: pairs the successful lock above.
+        unsafe { AndroidBitmap_unlockPixels(raw_env, raw_bitmap) };
+        return None;
+    }
     // SAFETY: locked RGBA_8888 pixels, stride*height i32s, unlocked below
     // before returning; no other thread may touch the bitmap while locked,
     // which the Kotlin callers guarantee by owning the bitmap.
@@ -342,14 +331,24 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_renderPhotoNative
     let (Some(ops), Some(adjust)) = (float_array(&env, &ops), float_array(&env, &adjust)) else {
         return 0;
     };
-    if adjust.len() != 11 || ops.len() % 2 != 0 {
+    if adjust.len() != 11 || ops.len() % 2 != 0 || ops.len() > 16 {
+        return 0;
+    }
+    // Non-finite params would diverge from the Kotlin loop (NaN clamps
+    // differently); reject before touching the bitmap so fallback is clean.
+    let finite = amount.is_finite()
+        && adjust.iter().all(|v| v.is_finite())
+        && ops
+            .as_chunks::<2>().0.iter()
+            .all(|pair| (0.0..=3.0).contains(&pair[0]) && pair[1].is_finite());
+    if !finite {
         return 0;
     }
     let mut adjust11 = [0f32; 11];
     adjust11.copy_from_slice(&adjust);
     let params = crate::pixels::PhotoParams {
         ops: ops
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .map(|pair| (pair[0] as u8, pair[1]))
             .collect(),
         tint: tint as u32,
@@ -403,7 +402,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_sampleColorsNativ
         return std::ptr::null_mut();
     }
     let regions: Vec<(usize, usize)> = flat
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|pair| (pair[0].max(0) as usize, pair[1].max(0) as usize))
         .collect();
     let colors = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
@@ -421,42 +420,6 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_sampleColorsNativ
         return std::ptr::null_mut();
     };
     if env.set_int_array_region(&array, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    array.into_raw()
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_emojiLoadNative(
-    env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    input: JByteArray<'_>,
-) -> jni::sys::jboolean {
-    // The TSV is ~550 KB; the generic 16 MiB input cap still applies.
-    match input_bytes(&env, &input) {
-        Ok(bytes) => u8::from(crate::emoji::load(&bytes)),
-        Err(_) => 0,
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_emojiSearchNative(
-    mut env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    raw: JString<'_>,
-    words: JString<'_>,
-) -> jni::sys::jintArray {
-    let (Ok(raw), Ok(words)) = (java_string(&mut env, &raw), java_string(&mut env, &words)) else {
-        return std::ptr::null_mut();
-    };
-    let words: Vec<&str> = words.split('\n').filter(|w| !w.is_empty()).collect();
-    let Some(indices) = crate::emoji::search(&raw, &words) else {
-        return std::ptr::null_mut();
-    };
-    let Ok(array) = env.new_int_array(indices.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_int_array_region(&array, 0, &indices).is_err() {
         return std::ptr::null_mut();
     }
     array.into_raw()

@@ -1,7 +1,5 @@
 package com.locket.app.model
 
-import com.locket.app.rust.RustLocketCore
-
 internal data class WeatherStyle(val symbol: String, val colors: List<String>) {
     companion object {
         private val symbols = mapOf(
@@ -51,9 +49,6 @@ internal data class WeatherStyle(val symbol: String, val colors: List<String>) {
                 else -> condition
             }
             val isDay = daylight && base == condition
-            RustLocketCore.weatherStyle(base, isDay, twilight.orEmpty())?.let { parts ->
-                if (parts.size == 3) return WeatherStyle(parts[0], listOf(parts[1], parts[2]))
-            }
             return fallback(base, isDay, twilight)
         }
         private fun fallback(condition: String, daylight: Boolean, twilight: String?): WeatherStyle {

@@ -30,6 +30,10 @@ impl fmt::Display for CoreError {
 // wrong-typed values degrade exactly like the previous Value-based parser
 // (non-string text reads as empty, presence still counts for missing masks).
 type Raw<'a> = Option<&'a RawValue>;
+/// One Firestore field wrapper parsed in the same pass as its parent
+/// (re-scanning RawValue subtrees per level made chat/history slower than
+/// the old DOM parser).
+type Fs<'a> = Option<FsWrapper<'a>>;
 
 fn raw_text(value: Raw<'_>) -> String {
     let Some(value) = value.filter(|v| v.get().trim_start().starts_with('"')) else {
@@ -78,7 +82,7 @@ struct FeedResponse<'a> {
 #[derive(Deserialize)]
 struct FeedData<'a> {
     #[serde(borrow, default)]
-    data: Option<Vec<FeedMoment<'a>>>,
+    data: Option<Vec<&'a RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -144,7 +148,7 @@ pub fn parse_feed_response(bytes: &[u8]) -> Result<FeedDelta, CoreError> {
     let data = response
         .data
         .ok_or(CoreError::Invalid("missing feed data"))?;
-    let rows: Vec<FeedMoment<'_>> = if data.get().trim_start().starts_with('[') {
+    let rows: Vec<&RawValue> = if data.get().trim_start().starts_with('[') {
         serde_json::from_str(data.get())
             .map_err(|_| CoreError::Invalid("feed data is not an array"))?
     } else {
@@ -154,9 +158,16 @@ pub fn parse_feed_response(bytes: &[u8]) -> Result<FeedDelta, CoreError> {
             .data
             .ok_or(CoreError::Invalid("feed data is not an array"))?
     };
+    // Non-object rows (null/garbage) are skipped instead of failing the
+    // whole feed; object rows still must carry identity + date.
     let moments = rows
         .iter()
-        .map(parse_moment)
+        .filter(|row| row.get().trim_start().starts_with('{'))
+        .map(|row| {
+            let moment: FeedMoment<'_> = serde_json::from_str(row.get())
+                .map_err(|_| CoreError::Invalid("invalid moment object"))?;
+            parse_moment(&moment)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(FeedDelta {
         not_modified: false,
@@ -295,44 +306,44 @@ struct HistoryDocument<'a> {
     #[serde(borrow, default)]
     name: Raw<'a>,
     #[serde(borrow, default)]
-    fields: Raw<'a>,
+    fields: Option<FirestoreFields<'a>>,
 }
 
 /// Firestore `fields` object; each entry is a `{stringValue: ...}` wrapper.
 #[derive(Deserialize, Default)]
 struct FirestoreFields<'a> {
     #[serde(borrow, default)]
-    user: Raw<'a>,
+    user: Fs<'a>,
     #[serde(borrow, default)]
-    canonical_uid: Raw<'a>,
+    canonical_uid: Fs<'a>,
     #[serde(borrow, default)]
-    thumbnail_url: Raw<'a>,
+    thumbnail_url: Fs<'a>,
     #[serde(borrow, default)]
-    video_url: Raw<'a>,
+    video_url: Fs<'a>,
     #[serde(borrow, default)]
-    caption: Raw<'a>,
+    caption: Fs<'a>,
     #[serde(borrow, default)]
-    md5: Raw<'a>,
+    md5: Fs<'a>,
     #[serde(borrow, default)]
-    date: Raw<'a>,
+    date: Fs<'a>,
     #[serde(borrow, default)]
     overlays: Raw<'a>,
     #[serde(borrow, default)]
-    sender: Raw<'a>,
+    sender: Fs<'a>,
     #[serde(borrow, default)]
-    body: Raw<'a>,
+    body: Fs<'a>,
     #[serde(borrow, default)]
-    created_at: Raw<'a>,
+    created_at: Fs<'a>,
     #[serde(borrow, default)]
-    deleted_moment: Raw<'a>,
+    deleted_moment: Fs<'a>,
     #[serde(borrow, default)]
-    client_token: Raw<'a>,
+    client_token: Fs<'a>,
     #[serde(borrow, default)]
-    reply_moment: Raw<'a>,
+    reply_moment: Fs<'a>,
     #[serde(borrow, default)]
-    reactions: Raw<'a>,
+    reactions: Fs<'a>,
     #[serde(borrow, default)]
-    emoji: Raw<'a>,
+    emoji: Fs<'a>,
 }
 
 #[derive(Deserialize)]
@@ -343,22 +354,20 @@ struct FsWrapper<'a> {
     timestamp_value: Raw<'a>,
     #[serde(borrow, default, rename = "nullValue")]
     null_value: Raw<'a>,
+    #[serde(borrow, default, rename = "arrayValue")]
+    array_value: Raw<'a>,
 }
 
-fn fs_wrapper(value: Raw<'_>) -> Option<FsWrapper<'_>> {
+fn firestore_string(value: &Fs<'_>) -> String {
     value
-        .filter(|v| v.get().trim_start().starts_with('{'))
-        .and_then(|v| serde_json::from_str(v.get()).ok())
-}
-
-fn firestore_string(value: Raw<'_>) -> String {
-    fs_wrapper(value)
+        .as_ref()
         .map(|wrapper| raw_text(wrapper.string_value))
         .unwrap_or_default()
 }
 
-fn firestore_timestamp(value: Raw<'_>) -> Result<(i64, u32), CoreError> {
-    let text = fs_wrapper(value)
+fn firestore_timestamp(value: &Fs<'_>) -> Result<(i64, u32), CoreError> {
+    let text = value
+        .as_ref()
         .map(|wrapper| raw_text(wrapper.timestamp_value))
         .filter(|text| !text.is_empty())
         .ok_or(CoreError::Invalid("missing Firestore timestamp"))?;
@@ -376,7 +385,7 @@ fn parse_rfc3339(text: &str) -> Result<(i64, u32), CoreError> {
     Ok((parsed.timestamp(), parsed.timestamp_subsec_nanos()))
 }
 
-fn timestamp_millis(value: Raw<'_>) -> Result<i64, CoreError> {
+fn timestamp_millis(value: &Fs<'_>) -> Result<i64, CoreError> {
     firestore_timestamp(value).map(|(seconds, nanos)| {
         seconds
             .saturating_mul(1000)
@@ -386,11 +395,6 @@ fn timestamp_millis(value: Raw<'_>) -> Result<i64, CoreError> {
 
 fn nonempty(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
-}
-
-fn parse_fields<'a>(raw: Raw<'a>) -> Option<FirestoreFields<'a>> {
-    raw.filter(|v| v.get().trim_start().starts_with('{'))
-        .and_then(|v| serde_json::from_str(v.get()).ok())
 }
 
 pub fn parse_history_response(
@@ -422,11 +426,11 @@ pub fn parse_history_response(
     }
     let mut moments = Vec::with_capacity(documents.len());
     for document in &documents {
-        let Some(fields) = parse_fields(document.fields) else {
+        let Some(fields) = &document.fields else {
             partial = true;
             continue;
         };
-        let owner = firestore_string(fields.user);
+        let owner = firestore_string(&fields.user);
         if own_only && !owner.is_empty() && owner != own_uid {
             continue;
         }
@@ -435,15 +439,15 @@ pub fn parse_history_response(
             partial = true;
         }
         let id = {
-            let value = firestore_string(fields.canonical_uid);
+            let value = firestore_string(&fields.canonical_uid);
             if value.is_empty() {
                 name.rsplit('/').next().unwrap_or_default().to_owned()
             } else {
                 value
             }
         };
-        let thumbnail_url = firestore_string(fields.thumbnail_url);
-        let Ok(timestamp) = firestore_timestamp(fields.date) else {
+        let thumbnail_url = firestore_string(&fields.thumbnail_url);
+        let Ok(timestamp) = firestore_timestamp(&fields.date) else {
             partial = true;
             continue;
         };
@@ -464,21 +468,24 @@ pub fn parse_history_response(
             id,
             user_uid: owner,
             thumbnail_url,
-            video_url: nonempty(firestore_string(fields.video_url)),
-            caption: firestore_string(fields.caption),
+            video_url: nonempty(firestore_string(&fields.video_url)),
+            caption: firestore_string(&fields.caption),
             overlays_json,
             missing_fields,
             overlay,
             timestamp_seconds: timestamp.0,
             timestamp_nanoseconds: timestamp.1,
-            md5: firestore_string(fields.md5),
+            md5: firestore_string(&fields.md5),
         });
     }
     let cursor = if documents.len() >= limit {
         documents.iter().rev().find_map(|document| {
-            let fields = parse_fields(document.fields)?;
-            firestore_timestamp(fields.date).ok()?;
-            let date = fs_wrapper(fields.date).map(|w| raw_text(w.timestamp_value))?;
+            let fields = document.fields.as_ref()?;
+            firestore_timestamp(&fields.date).ok()?;
+            let date = fields
+                .date
+                .as_ref()
+                .map(|w| raw_text(w.timestamp_value))?;
             if date.is_empty() {
                 return None;
             }
@@ -505,7 +512,7 @@ struct ChatRoot<'a> {
     #[serde(borrow, default)]
     error: Raw<'a>,
     #[serde(borrow, default)]
-    documents: Raw<'a>,
+    documents: Option<Vec<ChatDocument<'a>>>,
     #[serde(borrow, default, rename = "nextPageToken")]
     next_page_token: Raw<'a>,
 }
@@ -515,7 +522,7 @@ struct ChatDocument<'a> {
     #[serde(borrow, default)]
     name: Raw<'a>,
     #[serde(borrow, default)]
-    fields: Raw<'a>,
+    fields: Option<FirestoreFields<'a>>,
 }
 
 pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
@@ -525,40 +532,35 @@ pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
     if root.error.is_some() {
         return Err(CoreError::Invalid("invalid Firestore chat response"));
     }
-    let documents: Vec<ChatDocument<'_>> = match root.documents {
-        None => Vec::new(),
-        Some(raw) => serde_json::from_str(raw.get())
-            .map_err(|_| CoreError::Invalid("invalid chat documents"))?,
-    };
+    let documents = root.documents.unwrap_or_default();
     let mut seen = std::collections::HashSet::with_capacity(documents.len());
     let mut messages = Vec::new();
     for document in &documents {
         let fields = document
             .fields
+            .as_ref()
             .ok_or(CoreError::Invalid("chat document has no fields"))?;
-        let fields = parse_fields(Some(fields)).unwrap_or_default();
         let id = raw_text(document.name)
             .rsplit('/')
             .next()
             .unwrap_or_default()
             .to_owned();
-        let sender_uid = firestore_string(fields.sender);
-        let body = firestore_string(fields.body);
-        let created_at_ms = timestamp_millis(fields.created_at)?;
-        let deleted = fields.deleted_moment.is_some_and(|raw| {
-            fs_wrapper(Some(raw))
-                .map(|wrapper| wrapper.null_value.is_none())
-                .unwrap_or(true)
-        });
+        let sender_uid = firestore_string(&fields.sender);
+        let body = firestore_string(&fields.body);
+        let created_at_ms = timestamp_millis(&fields.created_at)?;
+        let deleted = fields
+            .deleted_moment
+            .as_ref()
+            .is_some_and(|wrapper| wrapper.null_value.is_none());
         let thumbnail_url = if deleted {
             None
         } else {
-            nonempty(firestore_string(fields.thumbnail_url))
+            nonempty(firestore_string(&fields.thumbnail_url))
         };
         if id.is_empty() || sender_uid.is_empty() || (body.is_empty() && thumbnail_url.is_none()) {
             continue;
         }
-        let reactions = parse_reactions(fields.reactions)?;
+        let reactions = parse_reactions(&fields.reactions)?;
         if !seen.insert(id.clone()) {
             continue;
         }
@@ -567,8 +569,8 @@ pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
             sender_uid,
             body,
             created_at_ms,
-            client_token: nonempty(firestore_string(fields.client_token)),
-            reply_moment_uid: nonempty(firestore_string(fields.reply_moment)),
+            client_token: nonempty(firestore_string(&fields.client_token)),
+            reply_moment_uid: nonempty(firestore_string(&fields.reply_moment)),
             thumbnail_url,
             reactions,
         });
@@ -586,51 +588,43 @@ pub fn parse_chat_response(bytes: &[u8]) -> Result<ChatPage, CoreError> {
 }
 
 #[derive(Deserialize)]
-struct ReactionsWrapper<'a> {
-    #[serde(borrow, default, rename = "arrayValue")]
-    array_value: Raw<'a>,
-}
-
-#[derive(Deserialize)]
 struct ReactionValues<'a> {
     #[serde(borrow, default)]
-    values: Option<Vec<&'a RawValue>>,
+    values: Option<Vec<ReactionMap<'a>>>,
 }
 
 #[derive(Deserialize)]
 struct ReactionMap<'a> {
     #[serde(borrow, default, rename = "mapValue")]
-    map_value: Raw<'a>,
+    map_value: Option<ReactionFields<'a>>,
 }
 
 #[derive(Deserialize)]
 struct ReactionFields<'a> {
     #[serde(borrow, default)]
-    fields: Raw<'a>,
+    fields: Option<FirestoreFields<'a>>,
 }
 
-fn parse_reactions(value: Raw<'_>) -> Result<Vec<Reaction>, CoreError> {
+fn parse_reactions(value: &Fs<'_>) -> Result<Vec<Reaction>, CoreError> {
     let values = value
-        .and_then(|raw| serde_json::from_str::<ReactionsWrapper<'_>>(raw.get()).ok())
+        .as_ref()
         .and_then(|wrapper| wrapper.array_value)
         .and_then(|raw| serde_json::from_str::<ReactionValues<'_>>(raw.get()).ok())
         .and_then(|values| values.values)
         .unwrap_or_default();
     let mut result = Vec::new();
-    for value in values {
-        let fields = serde_json::from_str::<ReactionMap<'_>>(value.get())
-            .ok()
-            .and_then(|map| map.map_value)
-            .and_then(|raw| serde_json::from_str::<ReactionFields<'_>>(raw.get()).ok())
-            .and_then(|fields| fields.fields)
+    for value in &values {
+        let fields = value
+            .map_value
+            .as_ref()
+            .and_then(|map| map.fields.as_ref())
             .ok_or(CoreError::Invalid("invalid reaction fields"))?;
-        let fields = parse_fields(Some(fields)).unwrap_or_default();
-        let sender_uid = firestore_string(fields.sender);
-        let emoji = firestore_string(fields.emoji);
+        let sender_uid = firestore_string(&fields.sender);
+        let emoji = firestore_string(&fields.emoji);
         if sender_uid.is_empty() || emoji.is_empty() {
             continue;
         }
-        let created_at_ms = timestamp_millis(fields.created_at).unwrap_or(0);
+        let created_at_ms = timestamp_millis(&fields.created_at).unwrap_or(0);
         result.push(Reaction {
             sender_uid,
             emoji,
@@ -745,4 +739,53 @@ mod tests {
         assert!(parse_chat_response(br#"{"error":{"code":403}}"#).is_err());
         assert_eq!(parse_chat_response(br#"{}"#).unwrap().messages.len(), 0);
     }
+    #[test]
+    fn feed_tolerates_null_wrong_types_and_unknown_fields() {
+        // Explicit nulls and wrong types degrade to empty fields like the
+        // old DOM parser (as_str().unwrap_or_default()); unknown fields are
+        // skipped; unicode escapes decode.
+        let body = br#"{"result":{"status":200,"unknown":{"deep":[1,2,3]},"data":[
+            {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","caption":"caf\u00e9 \ud83d\ude00",
+             "video_url":null,"md5":true,"date":{"_seconds":1765500000},"extra":"x"},
+            null,
+            "garbage"
+        ]}}"#;
+        let feed = parse_feed_response(body).unwrap();
+        assert_eq!(feed.moments.len(), 1);
+        let m = &feed.moments[0];
+        assert_eq!(m.user_uid, "u1");
+        assert_eq!(m.thumbnail_url, "https://t/1");
+        assert_eq!(m.caption, "café 😀");
+        assert_eq!(m.video_url, None);
+        // Object row without identity/date rejects the batch, as before.
+        assert!(parse_feed_response(
+            br#"{"result":{"status":200,"data":[{"canonical_uid":"","date":null}]}}"#
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn feed_rejects_malformed_and_overflow_status() {
+        assert!(parse_feed_response(b"").is_err());
+        assert!(parse_feed_response(br#"{"result":{"status":200,"data":["#).is_err());
+        assert!(parse_feed_response(br#"{"result":{"status":99999999999999999999,"data":[]}}"#).is_err());
+        assert!(parse_feed_response(br#"{"result":{"status":"200","data":[]}}"#).is_err());
+        assert!(parse_feed_response(br#"{"result":{"status":200.0,"data":[]}}"#).is_err());
+        let feed = parse_feed_response(br#"{"result":{"status":200,"data":{"data":[]}}}"#).unwrap();
+        assert!(feed.moments.is_empty());
+    }
+
+    #[test]
+    fn history_and_chat_tolerate_empty_and_wrong_shapes() {
+        let page = parse_history_response(b"[]", "u1", false, 24).unwrap();
+        assert!(page.moments.is_empty() && !page.partial);
+        assert!(parse_history_response(b"{}", "u1", false, 24).is_err());
+        let page = parse_history_response(br#"[null,{"document":null},{"document":{"fields":null}}]"#, "u1", false, 24).unwrap();
+        assert!(page.partial);
+        let chat = parse_chat_response(br#"{"documents":[]}"#).unwrap();
+        assert!(chat.messages.is_empty());
+        assert!(parse_chat_response(b"[1,2]").is_err());
+        assert!(parse_chat_response(br#"{"documents":[{"name":"x"}]}"#).is_err());
+    }
+
 }

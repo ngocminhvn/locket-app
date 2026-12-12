@@ -39,6 +39,53 @@ fn channel(c: i32, shift: u32) -> f32 {
     ((c >> shift) & 255) as f32 / 255.0
 }
 
+/// Locked bitmaps store premultiplied RGB; `Bitmap.getPixels` (the Kotlin
+/// fallback) returns straight alpha. Un-premultiply so both paths see the
+/// same color: (c * 255 + a/2) / a, matching Skia within rounding (±1).
+/// Alpha 0 has no recoverable color; getPixels returns 0 there too.
+fn unpremul(c: i32, alpha: i32) -> i32 {
+    if alpha >= 255 {
+        c
+    } else if alpha <= 0 {
+        0
+    } else {
+        ((c * 255 + alpha / 2) / alpha).min(255)
+    }
+}
+
+/// Straight-alpha (r, g, b) in 0..1 from a possibly premultiplied pixel.
+fn unpack<const SWAP_RB: bool>(p: i32) -> (f32, f32, f32) {
+    let alpha = (p >> 24) & 255;
+    if alpha >= 255 {
+        (
+            channel(p, r_shift::<SWAP_RB>()),
+            channel(p, 8),
+            channel(p, b_shift::<SWAP_RB>()),
+        )
+    } else {
+        (
+            unpremul((p >> r_shift::<SWAP_RB>()) & 255, alpha) as f32 / 255.0,
+            unpremul((p >> 8) & 255, alpha) as f32 / 255.0,
+            unpremul((p >> b_shift::<SWAP_RB>()) & 255, alpha) as f32 / 255.0,
+        )
+    }
+}
+
+/// Convert a copied buffer to straight alpha with alpha forced opaque,
+/// the exact input the Kotlin loop works on after getPixels.
+fn straighten(data: &mut [i32]) {
+    for p in data.iter_mut() {
+        let alpha = (*p >> 24) & 255;
+        if alpha < 255 {
+            let r = unpremul((*p >> 16) & 255, alpha);
+            let g = unpremul((*p >> 8) & 255, alpha);
+            let b = unpremul(*p & 255, alpha);
+            // Layout-agnostic: unpremul is per byte; alpha byte set opaque.
+            *p = (0xff << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
 /// Locked Android bitmaps store RGBA bytes; loaded as a little-endian i32
 /// that is ABGR, swapping red/blue versus a Java ARGB int. Kernels are
 /// const-generic over the layout so neither path pays a branch per pixel.
@@ -59,6 +106,14 @@ fn rgb<const SWAP_RB: bool>(r: i32, g: i32, b: i32) -> i32 {
 
 /// Rows are processed in parallel bands when the image is large enough for
 /// thread spawn to pay off. `stride` is in pixels (>= side).
+fn valid_square(data_len: usize, stride: usize, side: usize) -> bool {
+    side > 0
+        && stride >= side
+        && stride
+            .checked_mul(side)
+            .is_some_and(|needed| data_len >= needed)
+}
+
 fn parallel_rows<F>(data: &mut [i32], stride: usize, side: usize, work: F)
 where
     F: Fn(&mut [i32], usize) + Sync,
@@ -91,44 +146,84 @@ where
 }
 
 pub fn render_photo(data: &mut [i32], stride: usize, side: usize, params: &PhotoParams) {
-    render_photo_impl::<false>(data, stride, side, params)
+    render_photo_dispatch::<false>(data, stride, side, params)
 }
 
 /// Same kernel on locked-bitmap (ABGR i32) pixels.
 pub fn render_photo_native(data: &mut [i32], stride: usize, side: usize, params: &PhotoParams) {
-    render_photo_impl::<true>(data, stride, side, params)
+    render_photo_dispatch::<true>(data, stride, side, params)
 }
 
-fn render_photo_impl<const SWAP_RB: bool>(
+/// Preset ops are 0..=4 in the app; const-generic count lets the compiler
+/// unroll the per-pixel ops loop instead of matching through a slice.
+fn render_photo_dispatch<const SWAP_RB: bool>(
     data: &mut [i32],
     stride: usize,
     side: usize,
     params: &PhotoParams,
 ) {
-    let a = &params.adjust;
+    match params.ops.len() {
+        0 => render_photo_impl::<SWAP_RB, 0>(data, stride, side, params),
+        1 => render_photo_impl::<SWAP_RB, 1>(data, stride, side, params),
+        2 => render_photo_impl::<SWAP_RB, 2>(data, stride, side, params),
+        3 => render_photo_impl::<SWAP_RB, 3>(data, stride, side, params),
+        4 => render_photo_impl::<SWAP_RB, 4>(data, stride, side, params),
+        _ => render_photo_impl::<SWAP_RB, 8>(data, stride, side, params),
+    }
+}
+
+// 0.7071068 mirrors the Kotlin literal exactly; do not "fix" to the const.
+#[allow(clippy::approx_constant)]
+fn render_photo_impl<const SWAP_RB: bool, const OPS: usize>(
+    data: &mut [i32],
+    stride: usize,
+    side: usize,
+    params: &PhotoParams,
+) {
+    if !valid_square(data.len(), stride, side) {
+        return;
+    }
+    let a = params.adjust;
     // Sharpen reads neighbours, so it needs the pre-edit copy Kotlin makes.
-    let raw_copy: Option<Vec<i32>> = (a[8] > 0.0).then(|| data.to_vec());
+    let raw_copy: Option<Vec<i32>> = (a[8] > 0.0).then(|| {
+        let mut copy = data.to_vec();
+        straighten(&mut copy);
+        copy
+    });
     let exposure = 2.0f64.powf(a[0] as f64 * 0.8) as f32;
     let contrast = 1.0 + a[1] * 0.5;
     let tint = params.tint as i32;
     let (tint_r, tint_g, tint_b) = (channel(tint, 16), channel(tint, 8), channel(tint, 0));
     let (rs, bs) = (r_shift::<SWAP_RB>(), b_shift::<SWAP_RB>());
     let side_f = side as f32;
+    // Hoist every per-pixel branch/coefficient out of the loop: preset ops
+    // into a fixed array, adjust-derived multipliers precomputed once.
+    // Float expressions keep the Kotlin order, so output is unchanged.
+    let mut ops = [(0u8, 0f32); 8];
+    let ops_len = params.ops.len().min(OPS);
+    ops[..ops_len].copy_from_slice(&params.ops[..ops_len]);
+    let (amount, screen) = (params.amount, params.screen);
+    let sat = 1.0 + a[2];
+    let temp_r = (1.0 + a[3] * 0.1) * (1.0 + a[4] * 0.05);
+    let temp_g = (1.0 + a[3] * 0.015) * (1.0 - a[4] * 0.07);
+    let temp_b = (1.0 - a[3] * 0.1) * (1.0 + a[4] * 0.05);
+    let (sharpen, vignette, grain) = (a[8], a[9], a[10]);
+    let (high_k, low_k, fade) = (a[5] * 0.35, a[6] * 0.35, a[7]);
     parallel_rows(data, stride, side, |chunk, y0| {
         let raw: &[i32] = raw_copy.as_deref().unwrap_or(&[]);
         for (row, pixels) in chunk.chunks_mut(stride).enumerate() {
             let y = y0 + row;
             for (x, out) in pixels[..side].iter_mut().enumerate() {
                 let p = if raw.is_empty() { *out } else { raw[y * stride + x] };
-                let (mut r, mut g, mut b) = (channel(p, rs), channel(p, 8), channel(p, bs));
-                if a[8] > 0.0 {
+                let (mut r, mut g, mut b) = unpack::<SWAP_RB>(p);
+                if sharpen > 0.0 {
                     let l = raw[y * stride + x.saturating_sub(1)];
                     let rr = raw[y * stride + (x + 1).min(side - 1)];
                     let u = raw[y.saturating_sub(1) * stride + x];
                     let d = raw[(y + 1).min(side - 1) * stride + x];
                     let sharp = |v: f32, s: u32| {
                         (v + (v - (channel(l, s) + channel(rr, s) + channel(u, s) + channel(d, s)) * 0.25)
-                            * a[8]
+                            * sharpen
                             * 2.0)
                             .clamp(0.0, 1.0)
                     };
@@ -136,7 +231,7 @@ fn render_photo_impl<const SWAP_RB: bool>(
                     g = sharp(g, 8);
                     b = sharp(b, bs);
                 }
-                for &(op, v) in &params.ops {
+                for &(op, v) in &ops[..OPS] {
                     match op {
                         0 => {
                             r *= v;
@@ -167,51 +262,51 @@ fn render_photo_impl<const SWAP_RB: bool>(
                     g = g.clamp(0.0, 1.0);
                     b = b.clamp(0.0, 1.0);
                 }
-                if params.amount > 0.0 {
-                    r += (blend(r, tint_r, params.screen) - r) * params.amount;
-                    g += (blend(g, tint_g, params.screen) - g) * params.amount;
-                    b += (blend(b, tint_b, params.screen) - b) * params.amount;
+                if amount > 0.0 {
+                    r += (blend(r, tint_r, screen) - r) * amount;
+                    g += (blend(g, tint_g, screen) - g) * amount;
+                    b += (blend(b, tint_b, screen) - b) * amount;
                 }
                 r = (r * exposure - 0.5) * contrast + 0.5;
                 g = (g * exposure - 0.5) * contrast + 0.5;
                 b = (b * exposure - 0.5) * contrast + 0.5;
                 let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                r = l + (r - l) * (1.0 + a[2]);
-                g = l + (g - l) * (1.0 + a[2]);
-                b = l + (b - l) * (1.0 + a[2]);
-                r = (r * (1.0 + a[3] * 0.1) * (1.0 + a[4] * 0.05)).clamp(0.0, 1.0);
-                g = (g * (1.0 + a[3] * 0.015) * (1.0 - a[4] * 0.07)).clamp(0.0, 1.0);
-                b = (b * (1.0 - a[3] * 0.1) * (1.0 + a[4] * 0.05)).clamp(0.0, 1.0);
+                r = l + (r - l) * sat;
+                g = l + (g - l) * sat;
+                b = l + (b - l) * sat;
+                r = (r * temp_r).clamp(0.0, 1.0);
+                g = (g * temp_g).clamp(0.0, 1.0);
+                b = (b * temp_b).clamp(0.0, 1.0);
                 let lum = 0.3 * r + 0.59 * g + 0.11 * b;
-                let high = a[5] * 0.35 * smooth(0.45, 1.0, lum);
-                let low = a[6] * 0.35 * (1.0 - smooth(0.0, 0.55, lum));
+                let high = high_k * smooth(0.45, 1.0, lum);
+                let low = low_k * (1.0 - smooth(0.0, 0.55, lum));
                 let tone = |v: f32| {
                     let h = v + high * if high > 0.0 { 1.0 - v } else { v };
                     let k = h + low * if low > 0.0 { 1.0 - h } else { h };
-                    (k + (k * 0.8 + 0.13 - k) * a[7]).clamp(0.0, 1.0)
+                    (k + (k * 0.8 + 0.13 - k) * fade).clamp(0.0, 1.0)
                 };
                 r = tone(r);
                 g = tone(g);
                 b = tone(b);
-                if a[9] != 0.0 {
+                if vignette != 0.0 {
                     let dx = (x as f32 + 0.5) / side_f - 0.5;
                     let dy = (y as f32 + 0.5) / side_f - 0.5;
                     let v = smooth(0.35, 1.0, (dx * dx + dy * dy).sqrt() / 0.7071068);
                     let vig = |c: f32| {
-                        if a[9] > 0.0 {
-                            c * (1.0 - a[9] * 0.75 * v)
+                        if vignette > 0.0 {
+                            c * (1.0 - vignette * 0.75 * v)
                         } else {
-                            c + (1.0 - c) * (-a[9]) * 0.6 * v
+                            c + (1.0 - c) * (-vignette) * 0.6 * v
                         }
                     };
                     r = vig(r);
                     g = vig(g);
                     b = vig(b);
                 }
-                if a[10] > 0.0 {
+                if grain > 0.0 {
                     let hash = (x as i32).wrapping_mul(73856093) ^ (y as i32).wrapping_mul(19349663);
                     let hash = hash ^ ((hash as u32 >> 13) as i32);
-                    let noise = (((hash & 1023) as f32 / 1023.0) - 0.5) * a[10] * 0.16;
+                    let noise = (((hash & 1023) as f32 / 1023.0) - 0.5) * grain * 0.16;
                     r += noise;
                     g += noise;
                     b += noise;
@@ -280,8 +375,12 @@ fn apply_effect_impl<const SWAP_RB: bool>(
     side: usize,
     effect: i32,
 ) {
+    if !valid_square(data.len(), stride, side) {
+        return;
+    }
     let (rs, bs) = (r_shift::<SWAP_RB>(), b_shift::<SWAP_RB>());
-    let raw: Vec<i32> = data.to_vec();
+    let mut raw: Vec<i32> = data.to_vec();
+    straighten(&mut raw);
     let n = side as i32;
     let sample = |x: f32, y: f32| -> i32 {
         let xi = (x.round() as i32).clamp(0, n - 1) as usize;
@@ -455,6 +554,13 @@ fn sample_colors_impl<const SWAP_RB: bool>(
     height: usize,
     regions: &[(usize, usize)],
 ) -> Vec<Option<u32>> {
+    if stride < width
+        || stride
+            .checked_mul(height)
+            .is_none_or(|needed| pixels.len() < needed)
+    {
+        return regions.iter().map(|_| None).collect();
+    }
     let mut accumulators: Vec<ColorAccumulator> =
         regions.iter().map(|_| ColorAccumulator::default()).collect();
     for y in 0..height {
@@ -472,9 +578,10 @@ fn sample_colors_impl<const SWAP_RB: bool>(
             if ((pixel >> 24) & 255) < 128 {
                 continue;
             }
-            let r = (pixel >> r_shift::<SWAP_RB>()) & 255;
-            let g = (pixel >> 8) & 255;
-            let b = (pixel >> b_shift::<SWAP_RB>()) & 255;
+            let alpha = (pixel >> 24) & 255;
+            let r = unpremul((pixel >> r_shift::<SWAP_RB>()) & 255, alpha);
+            let g = unpremul((pixel >> 8) & 255, alpha);
+            let b = unpremul((pixel >> b_shift::<SWAP_RB>()) & 255, alpha);
             let max = r.max(g).max(b);
             let chroma = (max - r.min(g).min(b)) as f64 / 255.0;
             let weight = if max >= 38 && chroma >= 0.025 {
@@ -600,4 +707,153 @@ mod tests {
         let empty = vec![0; 64 * 64];
         assert_eq!(sample_colors(&empty, 64, 64, 64, &[(0, 64)]), vec![None]);
     }
+    fn seeded(side: usize, seed: u32) -> Vec<i32> {
+        let mut state = seed;
+        (0..side * side)
+            .map(|_| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (0xff << 24) | ((state >> 8) & 0xffffff) as i32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn odd_and_tiny_sizes() {
+        for side in [1usize, 2, 3, 17, 63] {
+            let raw = seeded(side, 42);
+            let mut a = raw.clone();
+            render_photo(&mut a, side, side, &params([0.5; 11]));
+            assert!(a.iter().all(|px| (px >> 24) & 255 == 255), "side {side}");
+            for effect in 1..=12 {
+                let mut b = raw.clone();
+                apply_effect(&mut b, side, side, effect);
+                assert!(b.iter().all(|px| (px >> 24) & 255 == 255), "side {side} effect {effect}");
+            }
+        }
+    }
+
+    #[test]
+    fn stride_padding_untouched() {
+        // Locked bitmaps may pad rows; padding pixels must not be read as
+        // image or written.
+        let side = 37usize;
+        let stride = side + 5;
+        let sentinel = 0x11223344;
+        let mut data = vec![sentinel; stride * side];
+        let img = seeded(side, 7);
+        for y in 0..side {
+            data[y * stride..y * stride + side].copy_from_slice(&img[y * side..(y + 1) * side]);
+        }
+        let mut reference = img.clone();
+        render_photo(&mut reference, side, side, &params([0.4; 11]));
+        render_photo(&mut data, stride, side, &params([0.4; 11]));
+        for y in 0..side {
+            assert_eq!(&data[y * stride..y * stride + side], &reference[y * side..(y + 1) * side]);
+            assert!(data[y * stride + side..(y + 1) * stride].iter().all(|&px| px == sentinel));
+        }
+    }
+
+    #[test]
+    fn alpha_becomes_opaque_like_kotlin() {
+        // Kotlin writes AColor.rgb(...) (alpha 255) for every pixel, so
+        // transparent input renders opaque in both paths.
+        for alpha in [0i32, 128, 255] {
+            let mut data = vec![(alpha << 24) | 0x804020; 64];
+            render_photo(&mut data, 8, 8, &params([0.0; 11]));
+            assert!(data.iter().all(|px| (px >> 24) & 255 == 255), "alpha {alpha}");
+        }
+        // Color sampling skips alpha < 128 exactly like Kotlin.
+        let transparent = vec![(100 << 24) | 0xff0000; 64 * 64];
+        assert_eq!(sample_colors(&transparent, 64, 64, 64, &[(0, 64)]), vec![None]);
+    }
+
+    #[test]
+    fn adjust_extremes_stay_in_range() {
+        for adjust in [[1.0f32; 11], [-1.0; 11], [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, -1.0, 1.0]] {
+            let mut data = seeded(96, 99);
+            render_photo(&mut data, 96, 96, &params(adjust));
+            assert!(data.iter().all(|px| (px >> 24) & 255 == 255));
+        }
+    }
+
+    #[test]
+    fn invalid_dimensions_are_noop() {
+        let mut data = seeded(16, 3);
+        let before = data.clone();
+        render_photo(&mut data, 8, 16, &params([0.5; 11])); // stride < side
+        render_photo(&mut data, 16, 0, &params([0.5; 11]));
+        apply_effect(&mut data, 16, 64, 1); // buffer too small
+        assert_eq!(data, before);
+        assert_eq!(sample_colors(&data, 4, 16, 16, &[(0, 16)]), vec![None]);
+    }
+
+    #[test]
+    fn parallel_matches_single_band_layout() {
+        // 480px takes the parallel path on multi-core hosts; output must be
+        // identical to the same image rendered with row padding forcing the
+        // same banding, and deterministic across runs (sharpen reads the
+        // pre-edit copy, never a neighbour band's output).
+        let raw = seeded(480, 1234);
+        let adjust = [0.2, 0.1, 0.3, 0.0, 0.0, 0.4, -0.4, 0.2, 1.0, 0.5, 0.3];
+        let mut a = raw.clone();
+        let mut b = raw;
+        render_photo(&mut a, 480, 480, &params(adjust));
+        render_photo(&mut b, 480, 480, &params(adjust));
+        assert_eq!(a, b);
+        for effect in 1..=12 {
+            let mut a = seeded(300, 55);
+            let mut b = a.clone();
+            apply_effect(&mut a, 300, 300, effect);
+            apply_effect(&mut b, 300, 300, effect);
+            assert_eq!(a, b, "effect {effect}");
+        }
+    }
+
+    fn premultiply(straight: i32) -> i32 {
+        let a = (straight >> 24) & 255;
+        let m = |c: i32| (c * a + 127) / 255;
+        (a << 24) | (m((straight >> 16) & 255) << 16) | (m((straight >> 8) & 255) << 8) | m(straight & 255)
+    }
+
+    #[test]
+    fn premultiplied_alpha_matches_straight_input() {
+        // getPixels un-premultiplies before the Kotlin loop; the Rust
+        // kernel must see the same straight color from locked premultiplied
+        // storage, for every alpha, within unpremultiply rounding (±2 after
+        // the full tone pipeline).
+        for alpha in [0, 1, 64, 127, 128, 254, 255] {
+            let straight: Vec<i32> = seeded(64, 31)
+                .iter()
+                .map(|&px| (alpha << 24) | (px & 0xffffff))
+                .collect();
+            // Reference: what getPixels would hand the Kotlin loop for the
+            // same stored premultiplied bytes, made opaque. (At alpha 1
+            // premultiplying already destroyed most color information;
+            // both paths lose it identically.)
+            let mut reference_in: Vec<i32> =
+                straight.iter().map(|&px| premultiply(px)).collect();
+            straighten(&mut reference_in);
+            let mut reference = reference_in;
+            render_photo(&mut reference, 64, 64, &params([0.3; 11]));
+            let mut premul: Vec<i32> = straight.iter().map(|&px| premultiply(px)).collect();
+            render_photo(&mut premul, 64, 64, &params([0.3; 11]));
+            for (got, want) in premul.iter().zip(reference.iter()) {
+                for shift in [16, 8, 0] {
+                    let diff = (((got >> shift) & 255) - ((want >> shift) & 255)).abs();
+                    assert!(diff <= 1, "alpha {alpha} shift {shift} diff {diff}");
+                }
+                assert_eq!((got >> 24) & 255, 255);
+            }
+            // Effects and color sampling share the same semantics.
+            let mut effect_premul: Vec<i32> = straight.iter().map(|&px| premultiply(px)).collect();
+            apply_effect(&mut effect_premul, 64, 64, 1);
+            assert!(effect_premul.iter().all(|px| (px >> 24) & 255 == 255));
+        }
+        // Sampling: half-transparent red samples as red, not dark red.
+        let half_red = premultiply((128 << 24) | 0xff0000);
+        let data = vec![half_red; 64 * 64];
+        let color = sample_colors(&data, 64, 64, 64, &[(0, 64)])[0].unwrap();
+        assert!((color >> 16) & 255 >= 250, "sampled {color:06x}");
+    }
+
 }

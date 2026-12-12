@@ -10,6 +10,10 @@ import java.nio.ByteBuffer
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.MessageReaction
 import java.io.EOFException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.nio.BufferUnderflowException
 
 /** Batch JNI adapter. Network and lifecycle remain Kotlin-owned. */
@@ -20,19 +24,6 @@ object RustLocketCore {
     internal fun motionVideoOffset(path: String, length: Long): Long? {
         if (!isAvailable) return null
         return try { motionVideoOffsetNative(path, length) } catch (_: UnsatisfiedLinkError) { null }
-    }
-
-    private external fun snowParamsNative(intensity: Float): FloatArray
-    internal fun snowParams(intensity: Float): FloatArray? {
-        if (!isAvailable) return null
-        return try { snowParamsNative(intensity) } catch (_: UnsatisfiedLinkError) { null }
-    }
-
-    private external fun weatherStyleNative(condition: String, daylight: Boolean, twilight: String): String
-    internal fun weatherStyle(condition: String, daylight: Boolean, twilight: String): List<String>? {
-        if (!isAvailable) return null
-        return try { weatherStyleNative(condition, daylight, twilight).split("|") }
-        catch (_: UnsatisfiedLinkError) { null }
     }
 
     private external fun parseSocialNative(response: ByteArray, kind: Int): ByteArray
@@ -102,18 +93,33 @@ object RustLocketCore {
     // Pixel kernels run in place on locked software bitmaps (no JNI copy).
     // Every wrapper reports failure instead of throwing so callers keep
     // their existing Kotlin loop as the fallback path.
+    // One native pixel render at a time: preview renders cancelled by a
+    // newer slider value must not pile up behind (or beside) the latest
+    // one, and each kernel already fans out to several Rust threads.
+    // A cancelled waiter never acquires the lock, so stale work is dropped
+    // instead of running to completion. The native call itself is short
+    // (480px preview) and not interruptible; latest-request-wins for the
+    // UI is preserved by the caller's ensureActive after it returns.
+    private val pixelRenderMutex = Mutex()
+
     private external fun renderPhotoNative(bitmap: Bitmap, ops: FloatArray, tint: Int, amount: Float, screen: Boolean, adjust: FloatArray): Boolean
-    internal fun renderPhoto(bitmap: Bitmap, ops: FloatArray, tint: Int, amount: Float, screen: Boolean, adjust: FloatArray): Boolean {
+    internal suspend fun renderPhoto(bitmap: Bitmap, ops: FloatArray, tint: Int, amount: Float, screen: Boolean, adjust: FloatArray): Boolean {
         if (!isAvailable) return false
-        return try { renderPhotoNative(bitmap, ops, tint, amount, screen, adjust) }
-        catch (_: UnsatisfiedLinkError) { false }
+        return pixelRenderMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            try { renderPhotoNative(bitmap, ops, tint, amount, screen, adjust) }
+            catch (_: UnsatisfiedLinkError) { false }
+        }
     }
 
     private external fun applyEffectNative(bitmap: Bitmap, effect: Int): Boolean
-    internal fun applyEffect(bitmap: Bitmap, effect: Int): Boolean {
+    internal suspend fun applyEffect(bitmap: Bitmap, effect: Int): Boolean {
         if (!isAvailable) return false
-        return try { applyEffectNative(bitmap, effect) }
-        catch (_: UnsatisfiedLinkError) { false }
+        return pixelRenderMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            try { applyEffectNative(bitmap, effect) }
+            catch (_: UnsatisfiedLinkError) { false }
+        }
     }
 
     private external fun sampleColorsNative(bitmap: Bitmap, regions: IntArray): IntArray?
@@ -124,19 +130,6 @@ object RustLocketCore {
         catch (_: UnsatisfiedLinkError) { null }
     }
 
-    private external fun emojiLoadNative(tsv: ByteArray): Boolean
-    internal fun emojiLoad(tsv: ByteArray): Boolean {
-        if (!isAvailable) return false
-        return try { emojiLoadNative(tsv) }
-        catch (_: UnsatisfiedLinkError) { false }
-    }
-
-    private external fun emojiSearchNative(raw: String, words: String): IntArray?
-    internal fun emojiSearch(raw: String, words: List<String>): IntArray? {
-        if (!isAvailable) return null
-        return try { emojiSearchNative(raw, words.joinToString("\n")) }
-        catch (_: UnsatisfiedLinkError) { null }
-    }
 }
 
 internal object FeedWireDecoder {
@@ -208,7 +201,7 @@ internal object FeedWireDecoder {
         fun readUnsignedByte() = data.get().toInt() and 0xff
 
         fun readString(length: Int): String {
-            require(length <= remaining()) { "Truncated Rust string" }
+            require(length in 0..remaining()) { "Truncated Rust string" }
             val limit = data.limit()
             data.limit(data.position() + length)
             try {

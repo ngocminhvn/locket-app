@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.rotate
 import com.locket.app.model.CaptionOverlay
-import com.locket.app.rust.RustLocketCore
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -23,13 +22,11 @@ internal fun Modifier.weatherDecoration(data: CaptionOverlay?): Modifier {
     val cover = data.cloudCover ?: 0f
     val snow = data.snow
     val params = remember(cover, snow) {
-        if (!snow) floatArrayOf() else RustLocketCore.snowParams(cover)
-            ?.takeIf { it.size == 4 && it.all { value -> value.isFinite() } }
-            ?: when {
-                cover <= 0.1f -> floatArrayOf(10f, 496f, 992f, 2f)
-                cover < 1f -> floatArrayOf(14f * cover + 10f, 700f * cover + 496f, 992f, 0.1f)
-                else -> floatArrayOf(60f, 1700f, 1200f, 1.8f)
-            }
+        if (!snow) floatArrayOf() else when {
+            !cover.isFinite() || cover <= 0.1f -> floatArrayOf(10f, 496f, 992f, 2f)
+            cover < 1f -> floatArrayOf(14f * cover + 10f, 700f * cover + 496f, 992f, 0.1f)
+            else -> floatArrayOf(60f, 1700f, 1200f, 1.8f)
+        }
     }
     val particles = remember(data, snow) {
         if (!snow) emptyList() else {

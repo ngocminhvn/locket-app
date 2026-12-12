@@ -1,2 +1,2 @@
-Build Dev: Rust pixel kernel, typed JSON parse, emoji/color sampling
-Source: c52116ab931609cf94f649a4a7593e1038218777
+Build Dev: Rust core hardening, premultiplied alpha, parser one-pass, remove emoji/snow/weather JNI
+Source: b592cd0ce80e17d031e05db520d892d03776829e
