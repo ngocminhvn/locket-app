@@ -23,7 +23,11 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddReaction
@@ -1110,6 +1114,7 @@ internal fun GroupsBrowseDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>,
     initialPostUid: String? = null, ambientBase: Color? = null, onDismiss: () -> Unit) {
@@ -1130,6 +1135,30 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     var error by remember(owner, weekStart) { mutableStateOf<String?>(null) }
     var loading by remember(owner, weekStart) { mutableStateOf(true) }
     val names = remember(friends) { friends.associateBy { it.uid } }
+    val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    var selectedPhotos by remember(owner, weekStart) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    var selectionError by remember(owner, weekStart) { mutableStateOf<String?>(null) }
+    var commentPost by remember(owner, weekStart) { mutableStateOf<JsonObject?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(2)) { result ->
+        if (result.isNotEmpty()) {
+            val distinct = result.distinct()
+            if (result.size == 2 && distinct.size == 2) {
+                selectedPhotos = distinct
+                selectionError = null
+            } else {
+                selectedPhotos = emptyList()
+                selectionError = "Vui lòng chọn đúng 2 ảnh."
+            }
+        }
+    }
+    fun pickPhotos() {
+        selectionError = null
+        try {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: Exception) {
+            selectionError = "Không mở được thư viện ảnh."
+        }
+    }
 
     LaunchedEffect(owner, weekStart, refresh, initialPostUid) {
         loading = true
@@ -1174,12 +1203,12 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                 color = dialogBackground,
                 contentColor = Color.White
             ) {
-                Column(Modifier.fillMaxWidth().height(dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Box(Modifier.fillMaxWidth().height(54.dp)) {
-                        IconButton(enabled = !loading, onClick = { refresh++ },
+                        IconButton(enabled = owner.isNotBlank(), onClick = { pickPhotos() },
                             modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
-                            Icon(Icons.Default.Refresh, "Tải lại Rollcall",
-                                tint = Color.White.copy(alpha = if (loading) 0.35f else 0.9f),
+                            Icon(Icons.Default.FileUpload, "Đăng Rollcall",
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp))
                         }
                         Column(Modifier.align(Alignment.Center).padding(horizontal = 46.dp),
@@ -1194,25 +1223,31 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                         }
                     }
                     Spacer(Modifier.height(8.dp))
+                    selectionError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
                     if (targetMissing && !loading && posts.isNotEmpty()) {
                         Text("Bài từ thông báo không có trong tuần này.", color = Color.White.copy(alpha = 0.6f),
                             fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             textAlign = TextAlign.Center)
                     }
                     if (posts.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp),
+                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp),
                             contentAlignment = Alignment.Center) {
                             when {
-                                loading -> Unit
-                                error != null -> com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                loading -> CircularProgressIndicator(Modifier.size(28.dp), color = LocketYellow)
+                                error != null -> com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error,
+                                    onRetry = { refresh++ })
                                 else -> Text("Chưa có Rollcall trong tuần này",
                                     color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp,
                                     textAlign = TextAlign.Center)
                             }
                         }
                     } else {
-                         if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                        LazyColumn(Modifier.weight(1f), state = rollcallListState,
+                         if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error,
+                            onRetry = { refresh++ })
+                        LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState,
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
                             items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
@@ -1224,7 +1259,9 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                     placementSpec = null,
                                     fadeOutSpec = androidx.compose.animation.core.tween(120)
                                 )) {
-                                    RollcallFloatingCard(post, name, friend?.avatarUrl.orEmpty(), uid)
+                                    RollcallFloatingCard(post, name,
+                                        if (uid == owner) currentUser.profilePictureUrl else friend?.avatarUrl.orEmpty(),
+                                        uid, onComments = { commentPost = post })
                                 }
                             }
                         }
@@ -1233,10 +1270,22 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             }
         }
     }
+    if (selectedPhotos.size == 2) {
+        RollcallUploadPreview(selectedPhotos, onPickAgain = {
+            selectedPhotos = emptyList()
+            pickPhotos()
+        }, onDismiss = { selectedPhotos = emptyList() })
+    }
+    commentPost?.let { initial ->
+        val post = initial.string("uid")?.let { id -> posts.firstOrNull { it.string("uid") == id } } ?: initial
+        RollcallCommentsSheet(post, owner, friends, currentUser.displayName, currentUser.profilePictureUrl,
+            onDismiss = { commentPost = null })
+    }
 }
 
 @Composable
-private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String, uid: String) {
+private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String, uid: String,
+    onComments: () -> Unit) {
     val photos = remember(post) {
         post.rows("items").mapNotNull { item ->
             sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
@@ -1258,11 +1307,14 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
             val pager = rememberPagerState(pageCount = { photos.size })
             val scope = rememberCoroutineScope()
             val shape = RoundedCornerShape(28.dp)
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(1f).padding(top = 12.dp, bottom = 4.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 20.dp, bottom = 4.dp).aspectRatio(1f)) {
                 if (photos.size > 1) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 10.dp)
-                        .offset(y = (-8).dp).rotate(-3f)
-                        .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant))
+                    val behind = (pager.currentPage + 1) % photos.size
+                    MediaAsyncImage(photos[behind], null,
+                        Modifier.fillMaxSize().padding(horizontal = 8.dp)
+                            .offset(y = (-15).dp).rotate(-4f)
+                            .clip(shape).background(LocketAvatarBg),
+                        contentScale = ContentScale.Crop)
                 }
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
                     .background(LocketAvatarBg), beyondViewportPageCount = 1) { page ->
@@ -1297,9 +1349,110 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
                 Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                 date?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
             }
-            val counts = listOfNotNull(comments?.let { "$it bình luận" }, reactions?.let { "$it cảm xúc" })
-            if (counts.isNotEmpty()) Text(counts.joinToString(" · "), fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (reactions != null && reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
+                color = Color.White.copy(alpha = .64f))
+            TextButton(onClick = onComments, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text(comments?.let { "$it bình luận" } ?: "Bình luận", fontSize = 12.sp,
+                    color = Color.White.copy(alpha = .72f))
+            }
+        }
+    }
+}
+
+/** The picker enforces exactly two distinct images before entering this preview.
+ * Publishing remains unavailable until the Rollcall upload contract is verified. */
+@Composable
+private fun RollcallUploadPreview(photos: List<android.net.Uri>, onPickAgain: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Đăng Rollcall") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    photos.forEachIndexed { index, uri ->
+                        MediaAsyncImage(uri, "Ảnh ${index + 1}",
+                            Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
+                            contentScale = ContentScale.Crop)
+                    }
+                }
+                Text("Đã chọn 2 ảnh. Chưa hỗ trợ đăng Rollcall.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { Button(onClick = {}, enabled = false) { Text("Đăng") } },
+        dismissButton = { TextButton(onClick = onPickAgain) { Text("Chọn lại") } }
+    )
+}
+
+/** Read the server-provided comments only. Writes are deliberately disabled until verified. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RollcallCommentsSheet(post: JsonObject, owner: String, friends: List<Friend>,
+    ownName: String, ownAvatar: String, onDismiss: () -> Unit) {
+    val rawComments = post.get("comments")?.takeIf { it.isJsonArray }?.asJsonArray
+    val comments = post.rows("comments")
+    val names = remember(friends) { friends.associateBy { it.uid } }
+    val sheetColor = Color(0xFF242424)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = sheetColor,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.72f)
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(rawComments?.size()?.let { "$it bình luận" } ?: "Bình luận",
+                fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(16.dp))
+            if (comments.isEmpty()) {
+                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    Text(if (rawComments?.size() == 0) "Chưa có bình luận" else "Chưa tải được nội dung bình luận",
+                        color = Color.White.copy(alpha = .6f), fontSize = 14.sp)
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+                    contentPadding = PaddingValues(vertical = 8.dp)) {
+                    items(comments) { comment ->
+                        val uid = comment.string("user_id") ?: comment.string("user_uid") ?: comment.string("user")
+                        val friend = uid?.let(names::get)
+                        val name = if (uid == owner) ownName.ifBlank { "Bạn" }
+                            else friend?.displayName?.ifBlank { friend.username }
+                                ?: "Không rõ người gửi"
+                        val avatar = if (uid == owner) ownAvatar else friend?.avatarUrl.orEmpty()
+                        val body = comment.string("body")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(LocketAvatarBg)) {
+                                AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid.orEmpty())
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+                                Text(body ?: "Không đọc được bình luận", fontSize = 15.sp,
+                                    color = Color.White, modifier = Modifier.clip(RoundedCornerShape(20.dp))
+                                        .background(Color(0xFF3D3D3D)).padding(horizontal = 12.dp, vertical = 8.dp))
+                            }
+                            IconButton(onClick = {}, enabled = false) {
+                                Icon(Icons.Outlined.FavoriteBorder, "Thích bình luận")
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF333333))
+                .padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Thêm bình luận...", color = Color.White.copy(alpha = .45f), modifier = Modifier.weight(1f))
+                IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.ArrowUpward, "Gửi bình luận") }
+            }
+            Text("Chưa hỗ trợ gửi hoặc thích bình luận", color = Color.White.copy(alpha = .5f),
+                fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
