@@ -1,6 +1,7 @@
 package com.locket.app.ui
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
@@ -48,6 +49,8 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import com.locket.app.ui.screens.captionMaterialBackground
+import com.locket.app.ui.screens.PhotoZoomState
+import com.locket.app.ui.screens.VideoGestureControls
 
 /** Shared, bounded progressive video cache. Prefetch writes the same cache as playback. */
 @OptIn(UnstableApi::class)
@@ -146,13 +149,73 @@ private object VideoSoundPreference {
     }
 }
 
+/** Scrub the existing player, at most ten seeks per second plus the final position. */
+private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestureControls {
+    private var disposed = false
+    private var seeking = false
+    private var resumePlayback = false
+    private var startMs = 0L
+    private var durationMs = 0L
+    private var targetMs = 0L
+    private var sentMs = 0L
+    private var lastSeekAt = 0L
+
+    override fun togglePlayback() {
+        if (!disposed && player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) {
+            player.playWhenReady = !player.playWhenReady
+        }
+    }
+
+    override fun beginSeek(): Boolean {
+        if (disposed || seeking ||
+            !player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) ||
+            !player.isCurrentMediaItemSeekable || player.duration <= 0L) return false
+        durationMs = player.duration
+        startMs = player.currentPosition.coerceIn(0L, durationMs - 1L)
+        targetMs = startMs
+        sentMs = startMs
+        lastSeekAt = SystemClock.elapsedRealtime() - 100L
+        resumePlayback = player.playWhenReady
+        seeking = true
+        player.pause()
+        return true
+    }
+
+    override fun seekByFraction(fraction: Float) {
+        if (disposed || !seeking || !fraction.isFinite()) return
+        targetMs = (startMs + (fraction.coerceIn(-1f, 1f) * durationMs.toDouble()).toLong())
+            .coerceIn(0L, durationMs - 1L)
+        val now = SystemClock.elapsedRealtime()
+        if (targetMs != sentMs && now - lastSeekAt >= 100L &&
+            player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            player.seekTo(targetMs)
+            sentMs = targetMs
+            lastSeekAt = now
+        }
+    }
+
+    override fun endSeek() {
+        if (disposed || !seeking) return
+        seeking = false
+        if (targetMs != sentMs && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            player.seekTo(targetMs)
+        }
+        player.playWhenReady = resumePlayback
+    }
+
+    fun dispose() {
+        disposed = true
+        seeking = false
+    }
+}
+
 /** Transparent TextureView until the decoder reports its first rendered frame.
  * The caller keeps the real thumbnail underneath throughout playback. */
 @OptIn(UnstableApi::class)
 @Composable
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
     onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f,
-    captionBlur: String? = null) {
+    captionBlur: String? = null, zoom: PhotoZoomState? = null) {
     val latestFinished by rememberUpdatedState(onFinished)
     val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
@@ -175,6 +238,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             ExoPlayer.Builder(context.applicationContext)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory)).build()
         }
+        val gestures = remember(player) { MomentPlaybackGestures(player) }
         var rendered by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
@@ -193,7 +257,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.volume = if (muted) 0f else 1f
             player.playWhenReady = autoPlay
             player.prepare()
-            onDispose { player.removeListener(listener); player.release() }
+            onDispose { gestures.dispose(); player.removeListener(listener); player.release() }
         }
         LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
         LaunchedEffect(player, autoPlay, playbackSpeed) {
@@ -206,22 +270,27 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             label = "videoFirstFrame"
         )
         Box(modifier) {
-            AndroidView(factory = { ctx -> TextureView(ctx).apply {
-                alpha = 0f
-                player.setVideoTextureView(this)
-            } }, modifier = Modifier.fillMaxSize(), update = { view ->
-                val width = view.width.toFloat()
-                val height = view.height.toFloat()
-                val vw = videoSize.width * videoSize.pixelWidthHeightRatio
-                val vh = videoSize.height.toFloat()
-                if (width > 0 && height > 0 && vw > 0 && vh > 0) {
-                    val ratio = (vw / vh) / (width / height)
-                    view.setTransform(android.graphics.Matrix().apply {
-                        setScale(maxOf(1f, ratio), maxOf(1f, 1f / ratio), width / 2f, height / 2f)
-                    })
-                }
-                view.alpha = videoAlpha
-            })
+            // Capture only the media layer; the existing sound control stays outside zoom/seek.
+            Box(Modifier.fillMaxSize()
+                .then(zoom?.gestureModifier(rendered && !failed, video = gestures) ?: Modifier)
+                .then(if (zoom != null) zoom.imageModifier() else Modifier)) {
+                AndroidView(factory = { ctx -> TextureView(ctx).apply {
+                    alpha = 0f
+                    player.setVideoTextureView(this)
+                } }, modifier = Modifier.fillMaxSize(), update = { view ->
+                    val width = view.width.toFloat()
+                    val height = view.height.toFloat()
+                    val vw = videoSize.width * videoSize.pixelWidthHeightRatio
+                    val vh = videoSize.height.toFloat()
+                    if (width > 0 && height > 0 && vw > 0 && vh > 0) {
+                        val ratio = (vw / vh) / (width / height)
+                        view.setTransform(android.graphics.Matrix().apply {
+                            setScale(maxOf(1f, ratio), maxOf(1f, 1f / ratio), width / 2f, height / 2f)
+                        })
+                    }
+                    view.alpha = videoAlpha
+                })
+            }
             if (failed) Text("Không tải được video", modifier = Modifier.align(Alignment.Center), color = Color.White)
             if (rendered && !failed) IconButton(
                 onClick = { VideoSoundPreference.toggle(context) },

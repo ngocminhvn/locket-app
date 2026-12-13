@@ -137,7 +137,7 @@ fun HomeMomentScreen(
                     .aspectRatio(1.0f)
                     .clip(RoundedCornerShape(46.dp))
                     .background(Color(0xFF1E1E1E))
-                    .combinedClickable(
+                    .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
                         onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
                         onClick = {
                         if (pinching) {
@@ -158,7 +158,7 @@ fun HomeMomentScreen(
                             viewModel.setReplyToFriend(target)
                             onNavigate("camera")
                         }
-                    })
+                    }) else Modifier)
             ) {
                 if (currentMoment != null) {
                     val videoUrl = currentMoment.videoUrl
@@ -178,7 +178,9 @@ fun HomeMomentScreen(
                         onError = { imageLoading = false }
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {
-                        MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur)
+                        key(currentMoment.id) {
+                            MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur, zoom = photoZoom)
+                        }
                     }
 
                     if (!pinching) MomentCaption(currentMoment, Modifier.align(Alignment.BottomCenter)

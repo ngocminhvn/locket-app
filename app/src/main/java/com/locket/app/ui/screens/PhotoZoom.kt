@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -75,6 +76,14 @@ internal fun PhotoZoomHost(modifier: Modifier = Modifier, content: @Composable B
             }
         }
     }
+}
+
+/** Optional single-finger playback gestures; the existing two-finger zoom always wins. */
+internal interface VideoGestureControls {
+    fun togglePlayback()
+    fun beginSeek(): Boolean
+    fun seekByFraction(fraction: Float)
+    fun endSeek()
 }
 
 internal class PhotoZoomState(
@@ -134,15 +143,24 @@ internal class PhotoZoomState(
         return true
     }
 
-    fun gestureModifier(enabled: Boolean, maxScale: Float = 4f): Modifier =
-        if (!enabled) Modifier else Modifier.pointerInput(this, maxScale) {
+    fun gestureModifier(enabled: Boolean, maxScale: Float = 4f, video: VideoGestureControls? = null): Modifier =
+        if (!enabled) Modifier else Modifier.pointerInput(this, maxScale, video) {
             awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var owns = false
+                var seeking = false
+                var singleCancelled = video != null && active
                 try {
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val fingers = event.changes.count { it.pressed }
+                        if (video != null && event.changes.any { it.id != down.id }) {
+                            singleCancelled = true
+                            if (seeking) {
+                                video.endSeek()
+                                seeking = false
+                            }
+                        }
                         if (fingers >= 2) {
                             if (!owns) owns = begin()
                             if (owns) {
@@ -169,9 +187,44 @@ internal class PhotoZoomState(
                                     (kotlin.math.abs(rotation) / 12f).coerceIn(0f, 1f))
                             }
                         }
-                        if (owns) event.changes.forEach { it.consume() }
+                        if (owns) {
+                            event.changes.forEach { it.consume() }
+                        } else if (video != null && !singleCancelled) {
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || change.isConsumed) {
+                                singleCancelled = true
+                                if (seeking) {
+                                    video.endSeek()
+                                    seeking = false
+                                }
+                            } else {
+                                val delta = change.position - down.position
+                                val held = change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
+                                if (!seeking && delta.getDistance() > viewConfiguration.touchSlop) {
+                                    // A normal swipe belongs to the pager. Only a hold followed by
+                                    // a horizontal drag may claim the video scrub.
+                                    seeking = change.pressed && held && abs(delta.x) > abs(delta.y) && video.beginSeek()
+                                    singleCancelled = !seeking
+                                }
+                                if (seeking) {
+                                    video.seekByFraction(delta.x / size.width.coerceAtLeast(1).toFloat())
+                                    event.changes.forEach { it.consume() }
+                                } else if (!singleCancelled && !change.pressed) {
+                                    if (!held) {
+                                        video.togglePlayback()
+                                        change.consume()
+                                    }
+                                    singleCancelled = true
+                                }
+                            }
+                            if (!seeking && !singleCancelled && event.changes.any { it.pressed }) {
+                                val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                                if (finalEvent.changes.any { it.isConsumed }) singleCancelled = true
+                            }
+                        }
                     } while (event.changes.any { it.pressed })
                 } finally {
+                    if (seeking) video?.endSeek()
                     if (owns) release()
                 }
             }

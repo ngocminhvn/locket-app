@@ -1208,7 +1208,8 @@ fun MemoryDetailDialog(
                                     onSuccess = { posterLoading = false },
                                     onError = { posterLoading = false })
                                 if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
-                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur)
+                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur,
+                                        zoom = if (mediaActive) photoZoom else null)
                                 }
                                 // Only render captions actually attached to the Moment.
                                 // The timestamp below the photo is metadata, not an overlay.
