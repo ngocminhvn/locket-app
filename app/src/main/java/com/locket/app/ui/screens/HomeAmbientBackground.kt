@@ -17,17 +17,28 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
 import coil3.toBitmap
 import coil3.imageLoader
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
 import com.locket.app.ui.components.LocalTabMediaActive
-import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.photoMemoryKey
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.sampleMomentColors
 import com.locket.app.ui.theme.sampleMomentColorsBitmap
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 internal data class AmbientPalette(val top: Color, val middle: Color, val bottom: Color) {
     fun brush(): Brush = Brush.verticalGradient(0f to top, 0.48f to middle, 1f to bottom)
@@ -61,24 +72,78 @@ internal enum class AmbientMode(val strength: Float, val durationMs: Int, val ea
     ACTIVITY(0.74f, 220, ambientQuadOut)
 }
 private val paletteCache = LruCache<String, AmbientPalette>(128)
-private val paletteLoad = Mutex()
 
-private suspend fun loadAmbientPalette(context: android.content.Context, url: String): AmbientPalette? =
-    paletteCache.get(url) ?: paletteLoad.withLock {
-        paletteCache.get(url) ?: try {
-            val result = withContext(Dispatchers.IO) {
-                val request = photoRequest(context, url, 64).build()
-                context.imageLoader.execute(request) as? SuccessResult
-            }
-            withContext(Dispatchers.Default) {
-                result?.image?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)?.let(::makeAmbientPalette)
-            }?.also { paletteCache.put(url, it) }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+/**
+ * One shared palette source for every page: the cache and the in-flight map
+ * below are app-wide, so Home, History and Chat always derive their backdrop
+ * from the same computed colors instead of sampling the photo separately.
+ *
+ * Signed thumbnail URLs rotate their query token between endpoints and
+ * sessions, so the cache identity is the URL path, which names the stored
+ * object. The fetch itself still uses the full signed URL.
+ */
+private fun paletteKey(url: String): String = url.substringBefore('?').substringBefore('#')
+
+private val paletteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val paletteInFlight = ConcurrentHashMap<String, Deferred<AmbientPalette?>>()
+
+private suspend fun loadAmbientPalette(context: android.content.Context, url: String): AmbientPalette? {
+    val key = paletteKey(url)
+    paletteCache.get(key)?.let { return it }
+    // Dedupe per photo, never serialize across photos: swiping fast must not
+    // queue the visible moment's color behind moments already swiped past.
+    val deferred = paletteInFlight.computeIfAbsent(key) {
+        paletteScope.async { fetchAmbientPalette(context, url, key) }
     }
+    try {
+        return deferred.await()
+    } finally {
+        paletteInFlight.remove(key, deferred)
+    }
+}
+
+private suspend fun fetchAmbientPalette(
+    context: android.content.Context, url: String, key: String
+): AmbientPalette? = try {
+    // Reuse the grid-sized bitmap when it is already resident; otherwise
+    // decode at sample size directly instead of through the 160 px photo
+    // bucket. The disk entry is shared with the photo request (same signed
+    // URL), and the sampled bitmap stays out of the photo memory cache.
+    val resident = context.imageLoader.memoryCache
+        ?.get(MemoryCache.Key(photoMemoryKey(url, 160)))?.image
+    val bitmap = if (resident != null) {
+        withContext(Dispatchers.Default) { resident.toBitmap(64, 64, Bitmap.Config.ARGB_8888) }
+    } else {
+        val request = ImageRequest.Builder(context).data(url)
+            .size(64, 64)
+            .precision(Precision.EXACT)
+            .scale(Scale.FILL)
+            .allowHardware(false)
+            .crossfade(false)
+            .memoryCachePolicy(CachePolicy.DISABLED)
+            .build()
+        (context.imageLoader.execute(request) as? SuccessResult)
+            ?.image?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)
+    }
+    withContext(Dispatchers.Default) { bitmap?.let(::makeAmbientPalette) }
+        ?.also { paletteCache.put(key, it) }
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * Warm the shared palette cache for the moments around the visible one, in
+ * the caller's priority order, so the backdrop color is ready before the
+ * swipe lands. Bounded and deduped; failures simply leave the cache cold.
+ */
+internal fun prefetchAmbientPalettes(context: android.content.Context, urls: List<String>) {
+    val appContext = context.applicationContext
+    urls.asSequence().filter(String::isNotBlank).distinctBy(::paletteKey).take(7)
+        .filter { paletteCache.get(paletteKey(it)) == null }
+        .forEach { url -> paletteScope.launch { loadAmbientPalette(appContext, url) } }
+}
 
 /**
  * Shared three-tone ambient gradient. Sample overlapping horizontal regions
@@ -89,7 +154,7 @@ private suspend fun loadAmbientPalette(context: android.content.Context, url: St
 internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
-    var palette by remember { mutableStateOf(url?.let { paletteCache.get(it) } ?: neutral) }
+    var palette by remember { mutableStateOf(url?.let { paletteCache.get(paletteKey(it)) } ?: neutral) }
     LaunchedEffect(context, url, active) {
         if (!active) return@LaunchedEffect
         if (url.isNullOrBlank()) {

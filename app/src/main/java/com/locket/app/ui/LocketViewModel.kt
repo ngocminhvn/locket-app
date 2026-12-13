@@ -539,6 +539,13 @@ class LocketViewModel(
     internal suspend fun prefetchMomentWindow(window: MomentPrefetchWindow, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
         val owner = sessionManager.currentUser.uid
+        // Warm the shared backdrop palette for the same window, in the same
+        // priority order, so every page's background color is ready before
+        // the swipe lands instead of being sampled after it settles.
+        if (foreground && activeAccount(owner)) {
+            com.locket.app.ui.screens.prefetchAmbientPalettes(
+                app, window.photos.filter { it !in deletedMediaUrls })
+        }
         val queue = window.photos.asSequence().filter(String::isNotBlank).distinct()
             .take(9).iterator()
         // Workers take the next item as soon as a slot frees up. No batch barrier.
