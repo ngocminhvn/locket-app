@@ -202,8 +202,8 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
                     (string(row, "user") ?: string(row, "user_id") ?: string(row, "user_uid")) == author
             }
         }?.asJsonObject ?: return
-        val urls = post.get("items")?.takeIf { it.isJsonArray }?.asJsonArray.orEmpty()
-            .asSequence().filter { it.isJsonObject }.take(2).mapNotNull { item ->
+        val items = post.get("items")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
+        val urls = items.asSequence().filter { it.isJsonObject }.take(2).mapNotNull { item ->
                 sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
                     .mapNotNull { string(item.asJsonObject, it) }
                     .firstOrNull { it.startsWith("https://") }
