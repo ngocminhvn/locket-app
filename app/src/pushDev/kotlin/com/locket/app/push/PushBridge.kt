@@ -139,6 +139,7 @@ internal object PushBridge {
     suspend fun beforeLogout(context: Context, switchingAccount: Boolean = false) {
         loggingOut = true
         runCatching { MomentPushPrefetch.cancel(context) }
+        ChatNotificationJob.cancel(context)
         WidgetRefreshJob.cancel(context)
         if (!isPushAllowed(context)) {
             // Isolated variant: never clear the server token or delete the

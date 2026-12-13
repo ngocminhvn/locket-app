@@ -70,8 +70,8 @@ class ChatNotificationJob : JobService() {
         val session = app.sessionManager
         val owner = session.currentUser.uid
         val generation = session.avatarGeneration
-        fun active() = session.isLoggedIn && owner.isNotBlank() && session.currentUser.uid == owner &&
-            session.avatarGeneration == generation
+        fun active() = session.isLoggedIn && !session.roomCacheClearPending &&
+            owner.isNotBlank() && session.currentUser.uid == owner && session.avatarGeneration == generation
         if (!active() || owner != expectedOwner) return true
         if (isAppInForeground(app) && ActivePushChat.matches(owner, conversationId)) {
             app.cancelChatMessage(conversationId)
@@ -86,7 +86,9 @@ class ChatNotificationJob : JobService() {
             replaceTokens = session::replaceTokens
         )
         if (!api.ensureFreshToken()) return !active()
+        if (!active()) return true
         val conversations = api.fetchConversations(owner).getOrNull() ?: return !active()
+        if (!active()) return true
         val conversation = conversations.firstOrNull { it.id == conversationId }
         if (conversation == null) {
             // The list may still be stale; keep the provisional alert instead of
@@ -113,7 +115,9 @@ class ChatNotificationJob : JobService() {
         // latest message sender instead of dropping the notification.
         var incoming = conversation.unreadCount > 0
         if (!incoming) {
-            when (latestMessageIsIncoming(api, conversationId, owner)) {
+            val latestIncoming = latestMessageIsIncoming(api, conversationId, owner)
+            if (!active()) return true
+            when (latestIncoming) {
                 true -> incoming = true
                 false -> {
                     app.cancelChatMessage(conversationId)
@@ -139,7 +143,7 @@ class ChatNotificationJob : JobService() {
         }
         // Record even while visible: the realtime notifier owns that case, and
         // the same message must not alert again after the app is backgrounded.
-        session.writeAux(owner, key, lastMessageAt.toString())
+        if (active()) session.writeAux(owner, key, lastMessageAt.toString())
         return true
     }
 
