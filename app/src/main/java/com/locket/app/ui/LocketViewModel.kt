@@ -547,7 +547,7 @@ class LocketViewModel(
     private val foregroundPrefetchJobs = mutableSetOf<Job>()
     private val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
     private val avatarPrefetchSlots = kotlinx.coroutines.sync.Semaphore(6)
-    private val prefetchInFlight = mutableSetOf<String>()
+    private val prefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // The screen owns the moving window. STOP, logout and deletion also cancel outstanding I/O.
     private suspend fun withForegroundPrefetch(block: suspend CoroutineScope.() -> Unit) {
@@ -567,14 +567,15 @@ class LocketViewModel(
         foregroundPrefetchJobs.toList().forEach { it.cancel() }
     }
 
-    private suspend fun preload(request: coil3.request.ImageRequest) {
+    private suspend fun preload(request: coil3.request.ImageRequest, owner: String, url: String, generation: Long) {
         val app = LocketApplication.instance
         val key = request.memoryCacheKey ?: return
         if (!prefetchInFlight.add(key)) return
         try {
             prefetchSlots.acquire()
             try {
-                if (foreground && app.imageLoader.memoryCache?.get(coil3.memory.MemoryCache.Key(key, request.memoryCacheKeyExtras)) == null) {
+                if (foreground && activeAccount(owner) && sessionManager.avatarGeneration == generation &&
+                    url !in deletedMediaUrls && app.imageLoader.memoryCache?.get(coil3.memory.MemoryCache.Key(key, request.memoryCacheKeyExtras)) == null) {
                     app.imageLoader.execute(request)
                 }
             } finally {
@@ -585,18 +586,18 @@ class LocketViewModel(
         }
     }
 
-    private suspend fun preloadDisk(url: String, owner: String) {
+    private suspend fun preloadDisk(url: String, owner: String, generation: Long) {
         val app = LocketApplication.instance
         val key = "disk:$url"
         if (!prefetchInFlight.add(key)) return
         try {
             prefetchSlots.acquire()
             try {
-                if (!foreground || !activeAccount(owner) || url in deletedMediaUrls) return
+                if (!foreground || !activeAccount(owner) || sessionManager.avatarGeneration != generation || url in deletedMediaUrls) return
                 val cached = withContext(Dispatchers.IO) {
                     app.imageLoader.diskCache?.openSnapshot(url)?.use { true } ?: false
                 }
-                if (!cached && foreground && activeAccount(owner) && url !in deletedMediaUrls) {
+                if (!cached && foreground && activeAccount(owner) && sessionManager.avatarGeneration == generation && url !in deletedMediaUrls) {
                     app.imageLoader.execute(diskPhotoRequest(app, url))
                 }
             } finally {
@@ -616,6 +617,7 @@ class LocketViewModel(
     internal suspend fun prefetchMomentWindow(window: MomentPrefetchWindow, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
         val owner = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
         val decoded = window.photos.filter { it.isNotBlank() && it !in deletedMediaUrls }.distinct().take(2)
         if (foreground && activeAccount(owner)) {
             com.locket.app.ui.screens.prefetchAmbientPalettes(app, decoded)
@@ -626,7 +628,7 @@ class LocketViewModel(
             decoded.forEach { url ->
                 launch {
                     if (foreground && activeAccount(owner) && url !in deletedMediaUrls) {
-                        preload(photoRequest(app, url, sizePx, PhotoRequestPurpose.Ui).build())
+                        preload(photoRequest(app, url, sizePx, PhotoRequestPurpose.Ui).build(), owner, url, generation)
                     }
                 }
             }
@@ -637,7 +639,7 @@ class LocketViewModel(
             repeat(2) {
                 launch {
                     while (foreground && activeAccount(owner) && queue.hasNext()) {
-                        preloadDisk(queue.next(), owner)
+                        preloadDisk(queue.next(), owner, generation)
                     }
                 }
             }
@@ -646,7 +648,7 @@ class LocketViewModel(
         kotlinx.coroutines.delay(350L)
         prefetchSlots.acquire()
         try {
-            if (foreground && activeAccount(owner) && video !in deletedMediaUrls) MomentVideoCache.prefetch(app, video)
+            if (foreground && activeAccount(owner) && sessionManager.avatarGeneration == generation && video !in deletedMediaUrls) MomentVideoCache.prefetch(app, video)
         } finally {
             prefetchSlots.release()
         }
