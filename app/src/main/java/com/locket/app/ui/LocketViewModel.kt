@@ -797,53 +797,86 @@ class LocketViewModel(
         }
     }
 
-    fun loadOlderMoments() {
+    fun loadOlderMoments() = loadOlderMoments(48)
+
+    /** Fetch up to three 24-row server pages, counting newly visible IDs rather
+     * than raw rows. Cache hits still take priority over additional network reads. */
+    private fun loadOlderMoments(minResults: Int) {
         if (!_isLoggedIn.value || _historyLoading.value || !_historyHasMore.value) return
         _historyLoading.value = true
         _historyError.value = null
         val account = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
+        val selection = _selectedFriend.value?.uid
+        fun active() = activeAccount(account) && sessionManager.avatarGeneration == generation
         historyJob = viewModelScope.launch {
             try {
                 cacheReady.await()
-                if (!activeAccount(account)) return@launch
+                if (!active()) return@launch
                 cacheClearJob?.join()
-                if (loadCachedHistory(account, ownOnly = false) || !activeAccount(account) || !serverFeedHasMore) return@launch
-                historyReads.track { outdated ->
-                    val page = apiClient.fetchHistoryPage(historyCursor).getOrThrow()
-                    if (!_isLoggedIn.value || account != sessionManager.currentUser.uid) return@track
-                    val friends = _friends.value.associateBy { it.uid }
-                    val incoming = page.moments.map { m ->
-                        val friend = friends[m.userUid]
-                        when {
-                            m.userUid == account -> m.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
-                                userAvatarUrl = _currentUser.value.profilePictureUrl)
-                            friend != null -> m.copy(userName = friend.displayName.ifBlank { m.userName }, userAvatarUrl = friend.avatarUrl.ifBlank { m.userAvatarUrl })
-                            else -> m
+                if (!active() || loadCachedHistory(account, ownOnly = false) || !active() || !serverFeedHasMore) return@launch
+                var added = 0
+                var requests = 0
+                val seenCursors = HashSet<LocketApiClient.HistoryCursor?>()
+                while (active() && serverFeedHasMore && _historyError.value == null &&
+                    _selectedFriend.value?.uid == selection && requests < 3 && added < minResults.coerceIn(1, 48)) {
+                    currentCoroutineContext().ensureActive()
+                    val cursor = historyCursor
+                    if (!seenCursors.add(cursor)) {
+                        _historyError.value = "Phân trang lịch sử bị lặp; hãy thử lại"
+                        break
+                    }
+                    requests++
+                    val count = historyReads.track { outdated ->
+                        val page = apiClient.fetchHistoryPage(cursor).getOrThrow()
+                        if (!active()) return@track 0
+                        val friends = _friends.value.associateBy { it.uid }
+                        val incoming = page.moments.map { m ->
+                            val friend = friends[m.userUid]
+                            when {
+                                m.userUid == account -> m.copy(userName = _currentUser.value.displayName.ifBlank { "Bạn" },
+                                    userAvatarUrl = _currentUser.value.profilePictureUrl)
+                                friend != null -> m.copy(userName = friend.displayName.ifBlank { m.userName }, userAvatarUrl = friend.avatarUrl.ifBlank { m.userAvatarUrl })
+                                else -> m
+                            }
                         }
+                        val resolved = knownMomentNames(incoming)
+                        if (!active()) return@track 0
+                        val index = momentIndex.value
+                        val candidates = resolved.asSequence()
+                            .filter { it.id !in outdated && index[it.id] == null }.map { it.id }.toSet()
+                        mergeMoments(account, resolved, outdated = outdated)
+                        if (!active()) return@track 0
+                        enrichMomentNames(account, resolved)
+                        val next = page.nextPageToken
+                        if (next == null && page.partial) {
+                            _historyError.value = "Phản hồi lịch sử chưa đầy đủ"
+                        } else if (next != null && next in seenCursors) {
+                            _historyError.value = "Máy chủ trả lại con trỏ lịch sử đã đọc"
+                        } else {
+                            historyCursor = next
+                            serverFeedHasMore = next != null
+                            publishHistoryAvailability()
+                            cache.recordPaging(account, "history", exhausted = next == null)
+                            if (active()) cache.touchProfiles(account, resolved.map { it.userUid })
+                        }
+                        val updated = momentIndex.value
+                        candidates.count { it !in outdated && updated[it] != null }
                     }
-                    val resolved = knownMomentNames(incoming)
-                    mergeMoments(account, resolved, outdated = outdated)
-                    if (!activeAccount(account)) return@track
-                    enrichMomentNames(account, resolved)
-                    val next = page.nextPageToken
-                    if (next == null && page.partial) {
-                        _historyError.value = "Phản hồi lịch sử chưa đầy đủ"
-                    } else if (next != null && next == historyCursor) {
-                        _historyError.value = "Máy chủ trả lại cùng con trỏ lịch sử"
-                    } else {
-                        historyCursor = next
-                        serverFeedHasMore = next != null
-                        publishHistoryAvailability()
-                        cache.recordPaging(account, "history", exhausted = next == null)
-                        cache.touchProfiles(account, resolved.map { it.userUid })
-                    }
+                    added += count
+                }
+                // A sparse or duplicate-only window must not trigger an
+                // unbounded chain of automatic requests from a near-end grid.
+                if (active() && requests == 3 && added == 0 && serverFeedHasMore &&
+                    _historyError.value == null && _selectedFriend.value?.uid == selection) {
+                    _historyError.value = "Chưa tìm thấy thêm ảnh trong lịch sử; hãy thử lại"
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _historyError.value = e.localizedMessage ?: "Không tải được ảnh cũ"
+                if (active()) _historyError.value = e.localizedMessage ?: "Không tải được ảnh cũ"
             } finally {
-                _historyLoading.value = false
+                if (active()) _historyLoading.value = false
             }
         }
     }
@@ -1618,7 +1651,11 @@ class LocketViewModel(
                     // Own history is only a metadata fallback for streak/count here.
                     launch {
                         refreshFeedNow(account)
-                        if (activeAccount(account) && historyCursor == null && _historyHasMore.value && _historyError.value == null) loadOlderMoments()
+                        if (activeAccount(account) && _historyHasMore.value && _historyError.value == null) {
+                            val missing = 48 - _moments.value.size
+                            if (missing > 0) loadOlderMoments(missing)
+                            else if (historyCursor == null) loadOlderMoments()
+                        }
                         if (activeAccount(account) && ownHistoryCursor == null && _ownHistoryCoveredThrough.value == null && serverOwnHasMore) {
                             loadOwnHistory(verifyRecent = true, countOnly = true)
                         }
