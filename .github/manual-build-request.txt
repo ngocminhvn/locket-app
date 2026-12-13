@@ -1,2 +1,2 @@
-Build Dev: instant chrome swap on capture, nav side buttons header animation
-Source: 126a892
+Build Dev: developing blur like original, header avatar transition sync
+Source: dc4f1cf

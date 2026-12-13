@@ -810,7 +810,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     LocketProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
-                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp))
+                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp)
+                                            .locketHeaderTransition(headerProgress))
                                 }
                             }
                                 },
