@@ -56,8 +56,7 @@ internal object MomentPushPrefetch {
             network.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     }
 
-    // This version reads one existing 24-row history page, not an unverified
-    // document-by-ID endpoint. Use a stricter budget than the original app.
+    // One bounded document/post read per eligible push. Keep the conservative budget.
     internal fun consumeBudget(app: LocketApplication, owner: String): Boolean = synchronized(app.sessionManager) {
         val session = app.sessionManager
         if (!session.isLoggedIn || session.currentUser.uid != owner) return@synchronized false
@@ -159,8 +158,7 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
                     // download a possibly expired signed URL from an older row.
                     if (!active() || deleted() || existing != null ||
                         !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
-                    val page = client().fetchHistoryPage().getOrNull() ?: return@withLock
-                    val moment = page.moments.firstOrNull { it.id == id } ?: return@withLock
+                    val moment = client().fetchHistoryEntry(owner, id).getOrNull() ?: return@withLock
                     fun eligible() = active() && !deleted() && !suppressed(moment.userUid)
                     currentCoroutineContext().ensureActive()
                     if (!eligible() || !moment.thumbnailUrl.startsWith("https://")) return@withLock
@@ -184,32 +182,17 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
         return Result.success()
     }
 
-    // Use the same authorized current-week read as RollcallBrowseDialog. No
-    // extra week scans, no push-supplied URLs, no cached comments or mutations.
+    // Read the exact post, including older weeks. No push-supplied URLs,
+    // no cached comments or mutations.
     private suspend fun warmRollcall(
         app: LocketApplication, api: LocketApiClient, owner: String, postId: String,
         author: String, active: () -> Boolean
     ) {
         if (!active()) return
-        val today = java.time.LocalDate.now()
-        val anchor = today.minusDays((today.dayOfWeek.value % 7).toLong())
-        val fields = java.time.temporal.WeekFields.ISO
-        val args = com.google.gson.JsonObject().apply {
-            addProperty("week_of_year", anchor.get(fields.weekOfWeekBasedYear()))
-            addProperty("year", anchor.get(fields.weekBasedYear()))
-            addProperty("source", "feed")
-        }
-        val response = api.fetchSocialData("getRollcallPosts", args, owner).getOrNull() ?: return
+        val post = api.fetchRollcallPost(owner, postId, author).getOrNull() ?: return
         if (!active()) return
         fun string(row: com.google.gson.JsonObject, key: String): String? =
             row.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-        val post = response.getAsJsonArray("posts").firstOrNull { value ->
-            if (!value.isJsonObject) false else {
-                val row = value.asJsonObject
-                string(row, "uid") == postId &&
-                    (string(row, "user") ?: string(row, "user_id") ?: string(row, "user_uid")) == author
-            }
-        }?.asJsonObject ?: return
         val items = post.get("items")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
         val urls = items.asSequence().filter { it.isJsonObject }.take(2).mapNotNull { item ->
                 sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")

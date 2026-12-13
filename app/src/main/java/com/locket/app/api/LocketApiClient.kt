@@ -1861,6 +1861,67 @@ class LocketApiClient(
 
     // Query by date with an exact timestamp/document-name boundary; preserve
     // nanoseconds and tie-breaking so equal timestamps never skip records.
+    /** Read exactly one account-owned history document for optional push warming. */
+    internal suspend fun fetchHistoryEntry(owner: String, momentId: String): Result<Moment?> = withContext(Dispatchers.IO) {
+        try {
+            require(owner.isNotBlank() && momentId.isNotBlank() && '/' !in momentId)
+            check(getUid() == owner && ensureFreshToken() && getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val token = getToken() ?: error("Chưa đăng nhập")
+            val url = FIRESTORE_HISTORY_URL.toHttpUrl().newBuilder()
+                .addPathSegment("history").addPathSegment(owner).addPathSegment("entries")
+                .addPathSegment(momentId).build()
+            val request = Request.Builder().url(url).addHeader("Authorization", "Bearer $token").build()
+            val doc = awaitHttp(request, client) { response ->
+                if (response.code == 404) null
+                else {
+                    check(response.isSuccessful) { "Không đọc được moment" }
+                    gson.fromJson(response.body.callableBytes().toString(Charsets.UTF_8), JsonObject::class.java)
+                }
+            }
+            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val fields = doc?.let { asObj(it, "fields") } ?: return@withContext Result.success(null)
+            val values = RestFields(fields)
+            val id = values.text("canonical_uid").ifBlank { optString(doc, "name").substringAfterLast('/') }
+            val sender = values.text("user")
+            val thumb = values.text("thumbnail_url")
+            val timestampMs = values.timestamp("date")?.toEpochMilli()
+            if (id != momentId || sender.isBlank() || !thumb.startsWith("https://") || timestampMs == null)
+                return@withContext Result.success(null)
+            val timestamp = Math.floorDiv(timestampMs, 1000L)
+            val name = cachedUserNames(listOf(sender))[sender]
+            Result.success(Moment(id = id, userUid = sender, userName = name?.first.orEmpty(),
+                userAvatarUrl = name?.second.orEmpty(), thumbnailUrl = thumb,
+                videoUrl = values.text("video_url").ifBlank { null }, caption = values.text("caption"),
+                timestampSeconds = timestamp, timeAgo = formatMomentAge(timestamp), md5 = values.text("md5"),
+                overlaysJson = firestoreOverlays(fields), missingFields = momentMissingFields(fields::has),
+                timestampSubsecondMs = Math.floorMod(timestampMs, 1000L).toInt()))
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
+    internal suspend fun fetchRollcallPost(owner: String, postId: String, author: String): Result<JsonObject> = withContext(Dispatchers.IO) {
+        try {
+            require(owner.isNotBlank() && postId.isNotBlank() && author.isNotBlank())
+            check(getUid() == owner && ensureFreshToken() && getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    addProperty("post_uid", postId)
+                    addProperty("post_user_uid", author)
+                })
+            }
+            val response = callEndpoint("getRollcallPost", payload, expectedOwner = owner)
+                ?: error("Không tải được Rollcall")
+            check(getUid() == owner && response.get("status")?.asInt == 200) { "Không xác nhận được Rollcall" }
+            val errors = response.get("errors")
+            check(errors == null || errors.isJsonNull || (errors.isJsonArray && errors.asJsonArray.size() == 0))
+            val post = asObj(response, "data") ?: error("Thiếu dữ liệu Rollcall")
+            check(optString(post, "uid") == postId &&
+                listOf("user", "user_id", "user_uid").any { optString(post, it) == author }) { "Rollcall không khớp" }
+            Result.success(post)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun fetchHistoryPage(pageToken: HistoryCursor? = null, ownOnly: Boolean = false, friendUid: String? = null, limit: Int = 24): Result<HistoryPage> = withContext(Dispatchers.IO) {
         try {
             require(limit in 1..24)
