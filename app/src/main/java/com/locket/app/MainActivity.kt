@@ -950,11 +950,11 @@ class MainActivity : ComponentActivity() {
                                             // Only bind the camera when its page is actually being displayed.
                                             // Prefetched but invisible pages must not keep the hardware open.
                                             Box(Modifier.fillMaxSize()) {
-                                                if (!isGrid) {
+                                                if (!isGrid || gridTransition.collapsing) {
                                                     key(widgetHomeGeneration) {
                                                         HomePagerScreen(
                                                             viewModel = viewModel,
-                                                            startOnCamera = currentScreen != "feed",
+                                                            startOnCamera = currentScreen == "camera",
                                                             initialMomentIndex = selectedGridIndex,
                                                             initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" },
                                                             onNavigate = { destination ->
@@ -966,8 +966,8 @@ class MainActivity : ComponentActivity() {
                                                             onTabSwipeEnabledChange = { enabled ->
                                                                 if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
                                                             },
-                                                            tabActive = tabActive,
-                                                            tabVisible = mediaActive,
+                                                            tabActive = tabActive && !isGrid,
+                                                            tabVisible = mediaActive && !isGrid,
                                                             onNavigationState = { visible, feed ->
                                                                 homeNavVisible = visible
                                                                 homeNavFeed = feed
@@ -999,8 +999,12 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 if (isGrid || gridTransition.expanding) {
                                                     Box(Modifier.fillMaxSize().graphicsLayer {
-                                                        alpha = if (gridTransition.expanding)
-                                                            (1f - gridTransition.progress).coerceIn(0f, 1f) else 1f
+                                                        val t = gridTransition.progress.coerceIn(0f, 1f)
+                                                        alpha = when {
+                                                            gridTransition.expanding -> 1f - (t / 0.82f).coerceIn(0f, 1f)
+                                                            gridTransition.collapsing -> (t / 0.72f).coerceIn(0f, 1f)
+                                                            else -> 1f
+                                                        }
                                                     }.background(mainAmbient.brush())) {
                                                         HomeGridScreen(
                                                             viewModel = viewModel,

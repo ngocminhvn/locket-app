@@ -53,7 +53,7 @@ fun HomeGridScreen(
     val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
     val historyError by viewModel.historyError.collectAsStateWithLifecycle()
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
-    val mediaActive = com.locket.app.ui.components.LocalTabMediaActive.current
+    val mediaActive = com.locket.app.ui.components.LocalTabMediaActive.current && transition?.expanding != true
     LaunchedEffect(gridState, moments, cellPx, mediaActive) {
         if (!mediaActive) return@LaunchedEffect
         var previous = gridState.firstVisibleItemIndex
