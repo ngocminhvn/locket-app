@@ -901,7 +901,11 @@ class LocketViewModel(
                             if (active()) cache.touchProfiles(account, resolved.map { it.userUid })
                         }
                         val updated = momentIndex.value
-                        candidates.count { it !in outdated && updated[it] != null }
+                        candidates.count { id ->
+                            val moment = updated[id]
+                            id !in outdated && moment != null && moment.thumbnailUrl.isNotBlank() &&
+                                (selection == null || moment.userUid == selection)
+                        }
                     }
                     added += count
                 }
@@ -909,7 +913,7 @@ class LocketViewModel(
                 // unbounded chain of automatic requests from a near-end grid.
                 if (active() && requests == 3 && added == 0 && serverFeedHasMore &&
                     _historyError.value == null && _selectedFriend.value?.uid == selection) {
-                    _historyError.value = "Chưa tìm thấy thêm ảnh trong lịch sử; hãy thử lại"
+                    _historyError.value = "Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại"
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1149,6 +1153,10 @@ class LocketViewModel(
 
 
     fun selectFriend(friend: Friend?) {
+        if (_selectedFriend.value?.uid != friend?.uid) {
+            // A sparse result for the previous filter must not block the new one.
+            _historyError.value = null
+        }
         _selectedFriend.value = friend
     }
 
