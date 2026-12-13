@@ -409,6 +409,8 @@ class MainActivity : ComponentActivity() {
                 }
                 var notificationRollcallOpen by remember(isLoggedIn) { mutableStateOf(false) }
                 var notificationRollcallTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
+                var notificationRollcallOpenComments by remember(isLoggedIn) { mutableStateOf(false) }
+                var notificationRollcallOpenPicker by remember(isLoggedIn) { mutableStateOf(false) }
                 var notificationGroupTarget by remember(isLoggedIn) { mutableStateOf<String?>(null) }
                 var selectedGridIndex by remember { mutableStateOf(0) }
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
@@ -512,6 +514,9 @@ class MainActivity : ComponentActivity() {
                         "rollcall-post", "rollcall-prompt", "rollcall-comment", "rollcall-comment-like", "rollcall-reaction" -> {
                             currentScreen = "camera"
                             notificationRollcallTarget = route.target
+                            notificationRollcallOpenComments =
+                                route.type == "rollcall-comment" || route.type == "rollcall-comment-like"
+                            notificationRollcallOpenPicker = route.type == "rollcall-prompt"
                             notificationRollcallOpen = true
                         }
                         "monthly-rewind", "upload-failure" -> currentScreen = "history"
@@ -692,9 +697,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             if (rollcallOpen) RollcallBrowseDialog(viewModel, profile.uid, friends,
-                                initialPostUid = notificationRollcallTarget) {
+                                initialPostUid = notificationRollcallTarget,
+                                initialOpenComments = notificationRollcallOpenComments,
+                                initialOpenPicker = notificationRollcallOpenPicker) {
                                 rollcallOpen = false
                                 notificationRollcallTarget = null
+                                notificationRollcallOpenComments = false
+                                notificationRollcallOpenPicker = false
                             }
                             val selectedFriend by viewModel.selectedFriend.collectAsStateWithLifecycle()
                             LaunchedEffect(pager.currentPage) {

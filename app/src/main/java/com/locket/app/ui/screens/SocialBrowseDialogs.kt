@@ -24,6 +24,8 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -45,6 +47,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +62,8 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
+import com.locket.app.ui.RollcallUploadJob
+import com.locket.app.ui.prepareRollcallPhotos
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import androidx.compose.ui.graphics.lerp
@@ -79,7 +84,10 @@ import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
 import com.locket.app.ui.theme.ambientOverlayColor
 import com.locket.app.ui.theme.LocketYellow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -98,6 +106,63 @@ private fun JsonObject.long(key: String): Long? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asLong }.getOrNull() }
 private fun JsonObject.bool(key: String): Boolean? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.let { runCatching { it.asBoolean }.getOrNull() }
+private fun JsonObject.stringList(key: String): List<String> =
+    get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive && e.asJsonPrimitive.isString }?.asString }
+        ?.filter { it.isNotBlank() }.orEmpty()
+
+/**
+ * Rollcall week anchor: the most recent Sunday. The original client derives
+ * isoWeek/isoYear and the picking window from getMostRecentSunday(now), so
+ * Monday-Saturday still belong to the Rollcall week that ended on Sunday and
+ * only Sunday itself starts the new week.
+ */
+private fun rollcallAnchorDate(today: LocalDate): LocalDate =
+    today.minusDays((today.dayOfWeek.value % 7).toLong())
+
+private fun rollcallPostUser(post: JsonObject): String =
+    post.string("user") ?: post.string("user_id") ?: post.string("user_uid").orEmpty()
+
+private fun rollcallCommentUser(comment: JsonObject): String =
+    comment.string("user") ?: comment.string("user_id") ?: comment.string("user_uid").orEmpty()
+
+private fun rollcallCommentItemUid(comment: JsonObject): String? =
+    comment.string("post_item_uid") ?: comment.string("postItemUid") ?: comment.string("item_uid")
+
+/** Firestore timestamps arrive as {_seconds,_nanoseconds} in the wire model;
+ * accept the other shapes defensively without inventing a time. */
+private fun JsonObject.rollcallTimestampMs(vararg keys: String): Long? {
+    for (key in keys) {
+        val element = get(key) ?: continue
+        val parsed = when {
+            element.isJsonObject -> {
+                val obj = element.asJsonObject
+                val seconds = obj.long("_seconds") ?: obj.long("seconds")
+                    ?: obj.string("_seconds")?.toLongOrNull() ?: obj.string("seconds")?.toLongOrNull()
+                val nanos = obj.long("_nanoseconds") ?: obj.long("nanoseconds") ?: obj.long("nanos") ?: 0L
+                seconds?.let { it * 1000 + nanos / 1_000_000 }
+            }
+            element.isJsonPrimitive && element.asJsonPrimitive.isNumber -> {
+                val value = runCatching { element.asLong }.getOrNull()
+                when {
+                    value == null || value <= 0 -> null
+                    value > 100_000_000_000L -> value
+                    value > 100_000_000L -> value * 1000
+                    else -> null
+                }
+            }
+            element.isJsonPrimitive && element.asJsonPrimitive.isString -> {
+                val text = element.asString.trim()
+                text.toLongOrNull()?.let { value ->
+                    if (value > 100_000_000_000L) value else value * 1000
+                } ?: runCatching { Instant.parse(text).toEpochMilli() }.getOrNull()
+            }
+            else -> null
+        }
+        if (parsed != null && parsed > 0) return parsed
+    }
+    return null
+}
 
 private fun formatGroupTimestamp(createdAtMs: Long): String {
     if (createdAtMs <= 0L) return ""
@@ -1117,34 +1182,60 @@ internal fun GroupsBrowseDialog(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, friends: List<Friend>,
-    initialPostUid: String? = null, ambientBase: Color? = null, onDismiss: () -> Unit) {
+    initialPostUid: String? = null, initialOpenComments: Boolean = false,
+    initialOpenPicker: Boolean = false, ambientBase: Color? = null, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val dialogBackground = ambientOverlayColor(ambientBase ?: LocalAvatarFallbackBackground.current, Color(0xFF202023), 0.05f)
     val (today, _) = rememberHistoryDate()
-    val weekStart = today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
-    val week = weekStart.get(WeekFields.ISO.weekOfWeekBasedYear())
-    val year = weekStart.get(WeekFields.ISO.weekBasedYear())
+    // Rollcall weeks anchor on the most recent Sunday (see rollcallAnchorDate).
+    val anchor = rollcallAnchorDate(today)
+    val weekStart = anchor.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))
+    val week = anchor.get(WeekFields.ISO.weekOfWeekBasedYear())
+    val year = anchor.get(WeekFields.ISO.weekBasedYear())
     val weekLabel = remember(weekStart) {
         val format = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
-        "Tuần này · ${weekStart.format(format)} – ${weekStart.plusDays(6).format(format)}"
+        "Tuần ${weekStart.format(format)} – ${weekStart.plusDays(6).format(format)}"
     }
-    var pendingPost by remember(owner, initialPostUid, weekStart) { mutableStateOf(initialPostUid) }
-    var targetMissing by remember(owner, initialPostUid, weekStart) { mutableStateOf(false) }
+    var pendingPost by remember(owner, initialPostUid, anchor) { mutableStateOf(initialPostUid) }
+    var targetMissing by remember(owner, initialPostUid, anchor) { mutableStateOf(false) }
+    var commentsOpenedForTarget by remember(owner, initialPostUid, anchor) { mutableStateOf(false) }
+    var pickerOpenedForPrompt by remember(owner, initialOpenPicker, anchor) { mutableStateOf(false) }
     val rollcallListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var refresh by remember(owner, weekStart) { mutableIntStateOf(0) }
-    var posts by remember(owner, weekStart) { mutableStateOf<List<JsonObject>>(emptyList()) }
-    var error by remember(owner, weekStart) { mutableStateOf<String?>(null) }
-    var loading by remember(owner, weekStart) { mutableStateOf(true) }
+    var refresh by remember(owner, anchor) { mutableIntStateOf(0) }
+    var posts by remember(owner, anchor) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    var error by remember(owner, anchor) { mutableStateOf<String?>(null) }
+    var loading by remember(owner, anchor) { mutableStateOf(true) }
+    var ownPosted by remember(owner, anchor) { mutableStateOf(false) }
     val names = remember(friends) { friends.associateBy { it.uid } }
+    var resolvedNames by remember(owner, anchor) {
+        mutableStateOf<Map<String, Pair<String, String>>>(emptyMap())
+    }
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
-    var selectedPhotos by remember(owner, weekStart) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
-    var selectionError by remember(owner, weekStart) { mutableStateOf<String?>(null) }
-    var commentPost by remember(owner, weekStart) { mutableStateOf<JsonObject?>(null) }
+    var selectedPhotos by remember(owner, anchor) { mutableStateOf<List<android.net.Uri>>(emptyList()) }
+    var selectionError by remember(owner, anchor) { mutableStateOf<String?>(null) }
+    var uploadMessage by remember(owner, anchor) { mutableStateOf<String?>(null) }
+    var commentPost by remember(owner, anchor) { mutableStateOf<JsonObject?>(null) }
+    var commentItemUid by remember(owner, anchor) { mutableStateOf<String?>(null) }
+    var uploadJob by remember(owner, anchor) { mutableStateOf<RollcallUploadJob?>(null) }
+    var uploadTask by remember(owner, anchor) { mutableStateOf<Job?>(null) }
+    var uploading by remember(owner, anchor) { mutableStateOf(false) }
+    var uploadStage by remember(owner, anchor) { mutableStateOf("") }
+    var uploadProgress by remember(owner, anchor) { mutableFloatStateOf(0f) }
+    var uploadError by remember(owner, anchor) { mutableStateOf<String?>(null) }
+    var confirmDeletePost by remember(owner, anchor) { mutableStateOf<JsonObject?>(null) }
+    var confirmReportPost by remember(owner, anchor) { mutableStateOf<JsonObject?>(null) }
+    var postActionInFlight by remember(owner, anchor) { mutableStateOf<String?>(null) }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(2)) { result ->
-        if (result.isNotEmpty()) {
+        if (result.isNotEmpty() && !uploading) {
             val distinct = result.distinct()
             if (result.size == 2 && distinct.size == 2) {
                 selectedPhotos = distinct
                 selectionError = null
+                uploadError = null
+                uploadProgress = 0f
+                uploadStage = ""
             } else {
                 selectedPhotos = emptyList()
                 selectionError = "Vui lòng chọn đúng 2 ảnh."
@@ -1152,6 +1243,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
     fun pickPhotos() {
+        if (uploading) return
         selectionError = null
         try {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -1160,25 +1252,54 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
 
-    LaunchedEffect(owner, weekStart, refresh, initialPostUid) {
+    suspend fun fetchWeek(anchorDate: LocalDate): List<JsonObject> {
+        val args = JsonObject().apply {
+            addProperty("week_of_year", anchorDate.get(WeekFields.ISO.weekOfWeekBasedYear()))
+            addProperty("year", anchorDate.get(WeekFields.ISO.weekBasedYear()))
+            addProperty("source", "feed")
+        }
+        return viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner)
+            .getOrThrow().rows("posts")
+    }
+
+    fun updatePost(updated: JsonObject) {
+        val uid = updated.string("uid") ?: return
+        posts = posts.map { if (it.string("uid") == uid) updated else it }
+        if (commentPost?.string("uid") == uid) commentPost = updated
+    }
+
+    LaunchedEffect(owner, anchor, refresh, initialPostUid) {
         loading = true
         error = null
         try {
-            // Only request the current calendar week. Never probe or display previous weeks.
-            val args = JsonObject().apply {
-                addProperty("week_of_year", week)
-                addProperty("year", year)
-                addProperty("source", "feed")
+            var rows = fetchWeek(anchor)
+            ownPosted = rows.any { rollcallPostUser(it) == owner }
+            val target = pendingPost
+            if (target != null && rows.none { it.string("uid") == target }) {
+                // A notification only carries post_uid, not its week. Search a
+                // bounded number of earlier Rollcall weeks, only for this
+                // deep link, and append the found post to the current list.
+                for (weeksAgo in 1..4) {
+                    val older = try {
+                        fetchWeek(anchor.minusWeeks(weeksAgo.toLong()))
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { emptyList() }
+                    val found = older.firstOrNull { it.string("uid") == target }
+                    if (found != null) {
+                        rows = rows + found
+                        break
+                    }
+                }
             }
-            val rows = viewModel.apiClient.fetchSocialData("getRollcallPosts", args, owner)
-                .getOrThrow().rows("posts")
-            posts = rows.filter { row ->
-                val rowWeek = row.long("week_of_year") ?: row.string("week_of_year")?.toLongOrNull()
-                val rowYear = row.long("year") ?: row.string("year")?.toLongOrNull()
-                (rowWeek == null || rowWeek == week.toLong()) &&
-                    (rowYear == null || rowYear == year.toLong())
+            posts = rows
+            targetMissing = pendingPost != null && rows.none { it.string("uid") == pendingPost }
+            if (initialOpenComments && !commentsOpenedForTarget && pendingPost != null) {
+                rows.firstOrNull { it.string("uid") == pendingPost }?.let { post ->
+                    commentsOpenedForTarget = true
+                    commentItemUid = post.rows("items").firstOrNull()?.string("uid")
+                    commentPost = post
+                }
             }
-            targetMissing = pendingPost != null && posts.none { it.string("uid") == pendingPost }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Không tải được Rollcall" }
         finally { loading = false }
@@ -1192,8 +1313,120 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             targetMissing = false
         }
     }
+    LaunchedEffect(owner, posts) {
+        val unknown = posts.flatMap { post ->
+            listOf(rollcallPostUser(post)) + post.rows("comments").map(::rollcallCommentUser)
+        }.filter {
+            it.isNotBlank() && it != owner && names[it] == null && resolvedNames[it] == null
+        }.distinct()
+        if (unknown.isNotEmpty()) {
+            val resolved = viewModel.apiClient.resolveUserNames(unknown)
+            if (resolved.isNotEmpty()) resolvedNames = resolvedNames + resolved
+        }
+    }
+    LaunchedEffect(initialOpenPicker, loading) {
+        if (initialOpenPicker && !pickerOpenedForPrompt && !loading && owner.isNotBlank()) {
+            pickerOpenedForPrompt = true
+            pickPhotos()
+        }
+    }
 
-    Dialog(onDismissRequest = onDismiss,
+    fun discardUpload(then: () -> Unit = {}) {
+        val job = uploadJob
+        uploadJob = null
+        selectedPhotos = emptyList()
+        uploadError = null
+        uploadStage = ""
+        uploadProgress = 0f
+        scope.launch {
+            job?.discard(viewModel.apiClient, owner)
+            withContext(Dispatchers.Main) { then() }
+        }
+    }
+
+    fun finishUploadSuccess(current: List<JsonObject>?) {
+        uploadJob?.deleteFiles()
+        uploadJob = null
+        selectedPhotos = emptyList()
+        uploadError = null
+        uploadMessage = "Đã đăng Rollcall tuần này."
+        if (current != null) {
+            posts = current
+            ownPosted = true
+        } else {
+            refresh++
+        }
+    }
+
+    suspend fun reconcileOwnPost(): List<JsonObject>? {
+        val current = try {
+            fetchWeek(anchor)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { return null }
+        return current.takeIf { rows -> rows.any { rollcallPostUser(it) == owner } }
+    }
+
+    fun startUpload() {
+        if (uploading || selectedPhotos.size != 2) return
+        uploading = true
+        uploadError = null
+        uploadMessage = null
+        uploadTask = scope.launch {
+            try {
+                val job = uploadJob ?: run {
+                    val prepared = prepareRollcallPhotos(context, selectedPhotos) { label, fraction ->
+                        uploadStage = label
+                        uploadProgress = fraction * 0.25f
+                    }
+                    RollcallUploadJob(prepared).also { uploadJob = it }
+                }
+                // A previous attempt may have reached the server even though
+                // its acknowledgement was lost. Reconcile before posting again
+                // so a retry cannot create a duplicate Rollcall.
+                if (job.postAttempted && !job.posted) {
+                    reconcileOwnPost()?.let { current ->
+                        finishUploadSuccess(current)
+                        return@launch
+                    }
+                }
+                val result = job.upload(viewModel.apiClient, owner, week, year) { label, fraction ->
+                    uploadStage = label
+                    uploadProgress = 0.25f + fraction * 0.75f
+                }
+                result.onSuccess {
+                    finishUploadSuccess(null)
+                }.onFailure { failure ->
+                    if (job.postAttempted) {
+                        reconcileOwnPost()?.let { current ->
+                            finishUploadSuccess(current)
+                            return@launch
+                        }
+                    }
+                    uploadError = failure.message ?: "Không đăng được Rollcall"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                uploadError = null
+                uploadStage = ""
+            } catch (e: Exception) {
+                uploadError = e.message ?: "Không đăng được Rollcall"
+            } finally {
+                uploading = false
+                uploadTask = null
+            }
+        }
+    }
+
+    fun cancelUpload() {
+        val task = uploadTask
+        scope.launch {
+            task?.cancel()
+            task?.join()
+            uploading = false
+            discardUpload()
+        }
+    }
+
+    Dialog(onDismissRequest = { if (!uploading) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
             val dialogHeight = minOf(maxHeight * 0.86f, 680.dp)
@@ -1205,10 +1438,10 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             ) {
                 Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Box(Modifier.fillMaxWidth().height(54.dp)) {
-                        IconButton(enabled = owner.isNotBlank(), onClick = { pickPhotos() },
+                        IconButton(enabled = owner.isNotBlank() && !uploading, onClick = { pickPhotos() },
                             modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
                             Icon(Icons.Default.FileUpload, "Đăng Rollcall",
-                                tint = Color.White,
+                                tint = Color.White.copy(alpha = if (uploading) 0.35f else 1f),
                                 modifier = Modifier.size(24.dp))
                         }
                         Column(Modifier.align(Alignment.Center).padding(horizontal = 46.dp),
@@ -1217,9 +1450,11 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             Text(weekLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
+                        IconButton(enabled = !uploading, onClick = onDismiss,
+                            modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
                             Icon(Icons.Default.Close, "Đóng Rollcall",
-                                tint = Color.White, modifier = Modifier.size(24.dp))
+                                tint = Color.White.copy(alpha = if (uploading) 0.35f else 1f),
+                                modifier = Modifier.size(24.dp))
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1227,8 +1462,16 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                         Text(message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                     }
+                    uploadMessage?.let { message ->
+                        Text(message, color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
+                    if (ownPosted && uploadMessage == null) {
+                        Text("Bạn đã đăng Rollcall tuần này.", color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    }
                     if (targetMissing && !loading && posts.isNotEmpty()) {
-                        Text("Bài từ thông báo không có trong tuần này.", color = Color.White.copy(alpha = 0.6f),
+                        Text("Bài từ thông báo không còn trong các tuần gần đây.", color = Color.White.copy(alpha = 0.6f),
                             fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             textAlign = TextAlign.Center)
                     }
@@ -1251,17 +1494,49 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
                             items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
-                                val uid = post.string("user_id") ?: post.string("user").orEmpty()
+                                val uid = rollcallPostUser(post)
                                 val friend = names[uid]
-                                val name = if (uid == owner) "Bạn" else friend?.displayName?.ifBlank { friend.username }.orEmpty().ifBlank { "Bạn bè" }
+                                val resolved = resolvedNames[uid]
+                                val name = if (uid == owner) "Bạn"
+                                    else friend?.displayName?.ifBlank { friend.username }
+                                        ?: resolved?.first ?: "Bạn bè"
+                                val avatar = if (uid == owner) currentUser.profilePictureUrl
+                                    else friend?.avatarUrl?.takeIf { it.isNotBlank() }
+                                        ?: resolved?.second.orEmpty()
                                 Box(Modifier.animateItem(
                                     fadeInSpec = androidx.compose.animation.core.tween(150),
                                     placementSpec = null,
                                     fadeOutSpec = androidx.compose.animation.core.tween(120)
                                 )) {
-                                    RollcallFloatingCard(post, name,
-                                        if (uid == owner) currentUser.profilePictureUrl else friend?.avatarUrl.orEmpty(),
-                                        uid, onComments = { commentPost = post })
+                                    RollcallFloatingCard(
+                                        post = post,
+                                        name = name,
+                                        avatarUrl = avatar,
+                                        uid = uid,
+                                        owner = owner,
+                                        actionInFlight = postActionInFlight == post.string("uid"),
+                                        onComments = { itemUid ->
+                                            commentItemUid = itemUid
+                                            commentPost = post
+                                        },
+                                        onReaction = { itemUid, emoji ->
+                                            val postUid = post.string("uid").orEmpty()
+                                            if (postActionInFlight == null && itemUid.isNotBlank()) {
+                                                postActionInFlight = postUid
+                                                scope.launch {
+                                                    val result = viewModel.apiClient.postRollcallReaction(
+                                                        owner, itemUid, postUid, uid, emoji)
+                                                    postActionInFlight = null
+                                                    result.onSuccess { refresh++ }
+                                                        .onFailure {
+                                                            selectionError = it.message ?: "Không gửi được cảm xúc"
+                                                        }
+                                                }
+                                            }
+                                        },
+                                        onDelete = { confirmDeletePost = post },
+                                        onReport = { confirmReportPost = post }
+                                    )
                                 }
                             }
                         }
@@ -1271,46 +1546,147 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
     if (selectedPhotos.size == 2) {
-        RollcallUploadPreview(selectedPhotos, onPickAgain = {
-            selectedPhotos = emptyList()
-            pickPhotos()
-        }, onDismiss = { selectedPhotos = emptyList() })
+        RollcallUploadPreview(
+            photos = selectedPhotos,
+            uploading = uploading,
+            stage = uploadStage,
+            progress = uploadProgress,
+            error = uploadError,
+            alreadyPosted = ownPosted,
+            retry = uploadJob != null,
+            onConfirm = { startUpload() },
+            onPickAgain = { discardUpload { pickPhotos() } },
+            onDismiss = { if (uploading) cancelUpload() else discardUpload() }
+        )
     }
     commentPost?.let { initial ->
         val post = initial.string("uid")?.let { id -> posts.firstOrNull { it.string("uid") == id } } ?: initial
-        RollcallCommentsSheet(post, owner, friends, currentUser.displayName, currentUser.profilePictureUrl,
-            onDismiss = { commentPost = null })
+        RollcallCommentsSheet(
+            viewModel = viewModel,
+            post = post,
+            owner = owner,
+            friends = friends,
+            resolvedNames = resolvedNames,
+            ownName = currentUser.displayName,
+            ownAvatar = currentUser.profilePictureUrl,
+            initialItemUid = commentItemUid,
+            onPostUpdated = { updated -> updatePost(updated) },
+            onDismiss = { commentPost = null }
+        )
+    }
+    confirmDeletePost?.let { post ->
+        AlertDialog(
+            onDismissRequest = { if (postActionInFlight == null) confirmDeletePost = null },
+            title = { Text("Xóa Rollcall?") },
+            text = { Text("Bài Rollcall tuần này của bạn sẽ bị xóa khỏi máy chủ.") },
+            confirmButton = {
+                Button(
+                    enabled = postActionInFlight == null,
+                    onClick = {
+                        val postUid = post.string("uid").orEmpty()
+                        postActionInFlight = postUid
+                        scope.launch {
+                            val result = viewModel.apiClient.deleteRollcallPost(owner, postUid)
+                            postActionInFlight = null
+                            confirmDeletePost = null
+                            result.onSuccess {
+                                posts = posts.filterNot { it.string("uid") == postUid }
+                                uploadMessage = "Đã xóa Rollcall của bạn."
+                                refresh++
+                            }.onFailure {
+                                selectionError = it.message ?: "Không xóa được Rollcall"
+                            }
+                        }
+                    }
+                ) { Text("Xóa") }
+            },
+            dismissButton = {
+                TextButton(enabled = postActionInFlight == null,
+                    onClick = { confirmDeletePost = null }) { Text("Hủy") }
+            }
+        )
+    }
+    confirmReportPost?.let { post ->
+        AlertDialog(
+            onDismissRequest = { if (postActionInFlight == null) confirmReportPost = null },
+            title = { Text("Báo cáo Rollcall?") },
+            text = { Text("Bài này sẽ được gửi tới Locket để kiểm tra.") },
+            confirmButton = {
+                Button(
+                    enabled = postActionInFlight == null,
+                    onClick = {
+                        val postUid = post.string("uid").orEmpty()
+                        postActionInFlight = postUid
+                        scope.launch {
+                            val result = viewModel.apiClient.reportRollcallPost(
+                                owner, postUid, rollcallPostUser(post))
+                            postActionInFlight = null
+                            confirmReportPost = null
+                            result.onSuccess { uploadMessage = "Đã báo cáo Rollcall." }
+                                .onFailure {
+                                    selectionError = it.message ?: "Không báo cáo được Rollcall"
+                                }
+                        }
+                    }
+                ) { Text("Báo cáo") }
+            },
+            dismissButton = {
+                TextButton(enabled = postActionInFlight == null,
+                    onClick = { confirmReportPost = null }) { Text("Hủy") }
+            }
+        )
     }
 }
 
 @Composable
-private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: String, uid: String,
-    onComments: () -> Unit) {
+private fun RollcallFloatingCard(
+    post: JsonObject, name: String, avatarUrl: String, uid: String, owner: String,
+    actionInFlight: Boolean,
+    onComments: (String?) -> Unit,
+    onReaction: (String, String) -> Unit,
+    onDelete: () -> Unit,
+    onReport: () -> Unit
+) {
+    val items = remember(post) { post.rows("items") }
     val photos = remember(post) {
-        post.rows("items").mapNotNull { item ->
-            sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
+        items.mapNotNull { item ->
+            val url = sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
                 .mapNotNull { item.string(it) }.firstOrNull { it.startsWith("https://") }
+            url?.let { item to it }
         }
     }
     val comments = post.get("comments")?.takeIf { it.isJsonArray }?.asJsonArray?.size()
-    val reactions = post.get("reactions")?.takeIf { it.isJsonArray }?.asJsonArray?.size()
-    val date = remember(post) {
-        val seconds = post.get("created_at")?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.string("_seconds")?.toLongOrNull()
-        seconds?.let { runCatching {
-            Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault())
-                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-        }.getOrNull() }
+        ?: post.long("comment_count")?.toInt() ?: post.long("comments_count")?.toInt()
+    val reactions = remember(post) {
+        items.sumOf { item ->
+            item.get("reactions")?.takeIf { it.isJsonArray }?.asJsonArray?.size() ?: 0
+        }
     }
+    val date = remember(post) {
+        post.rollcallTimestampMs("created_at", "createdAt")?.let { ms ->
+            runCatching {
+                Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            }.getOrNull()
+        }
+    }
+    val pager = rememberPagerState(pageCount = { maxOf(1, photos.size) })
+    val pagerScope = rememberCoroutineScope()
+    var menuOpen by remember(post.string("uid")) { mutableStateOf(false) }
+    var reactionPickerOpen by remember(post.string("uid")) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (photos.isNotEmpty()) {
-            val pager = rememberPagerState(pageCount = { photos.size })
-            val scope = rememberCoroutineScope()
             val shape = RoundedCornerShape(28.dp)
+            val currentItem = photos[pager.currentPage].first
+            val currentReactions = remember(post, pager.currentPage) {
+                currentItem.rows("reactions")
+                    .mapNotNull { it.string("reaction") }
+                    .groupingBy { it }.eachCount().entries.toList()
+            }
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 20.dp, bottom = 4.dp).aspectRatio(1f)) {
                 if (photos.size > 1) {
                     val behind = (pager.currentPage + 1) % photos.size
-                    MediaAsyncImage(photos[behind], null,
+                    MediaAsyncImage(photos[behind].second, null,
                         Modifier.fillMaxSize().padding(horizontal = 8.dp)
                             .offset(y = (-15).dp).rotate(-4f)
                             .clip(shape).background(LocketAvatarBg),
@@ -1318,13 +1694,55 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
                 }
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
                     .background(LocketAvatarBg), beyondViewportPageCount = 1) { page ->
-                    MediaAsyncImage(photos[page], "Ảnh ${page + 1} của $name",
+                    MediaAsyncImage(photos[page].second, "Ảnh ${page + 1} của $name",
                         Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
                 Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = .42f)).padding(horizontal = 10.dp, vertical = 5.dp))
+                if (currentReactions.isNotEmpty()) {
+                    Row(
+                        Modifier.align(Alignment.BottomStart).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        currentReactions.take(4).forEach { (emoji, count) ->
+                            Text(if (count > 1) "$emoji $count" else emoji, color = Color.White,
+                                fontSize = 14.sp,
+                                modifier = Modifier.clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = .42f))
+                                    .padding(horizontal = 9.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+                if (reactionPickerOpen) {
+                    Row(
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp)
+                            .clip(CircleShape).background(Color.Black.copy(alpha = .72f))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf("❤️", "😂", "😮", "😢", "🔥", "👍").forEach { emoji ->
+                            TextButton(
+                                enabled = !actionInFlight,
+                                onClick = {
+                                    reactionPickerOpen = false
+                                    onReaction(currentItem.string("uid").orEmpty(), emoji)
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) { Text(emoji, fontSize = 20.sp) }
+                        }
+                    }
+                }
+                IconButton(
+                    enabled = !actionInFlight,
+                    onClick = { reactionPickerOpen = !reactionPickerOpen },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(42.dp)
+                        .clip(CircleShape).background(Color.Black.copy(alpha = .42f))
+                ) {
+                    Icon(Icons.Outlined.AddReaction, "Thả cảm xúc vào ảnh này",
+                        tint = Color.White, modifier = Modifier.size(22.dp))
+                }
                 if (photos.size > 1) {
                     Row(Modifier.align(Alignment.BottomCenter).padding(12.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = .38f)).padding(horizontal = 8.dp, vertical = 7.dp),
@@ -1333,7 +1751,7 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
                         for (index in first until minOf(first + 5, photos.size)) {
                             Box(Modifier.size(if (index == pager.currentPage) 8.dp else 6.dp)
                                 .clip(CircleShape).background(Color.White.copy(alpha = if (index == pager.currentPage) 1f else .48f))
-                                .clickable { scope.launch { pager.animateScrollToPage(index) } })
+                                .clickable { pagerScope.launch { pager.animateScrollToPage(index) } })
                         }
                     }
                 }
@@ -1349,20 +1767,57 @@ private fun RollcallFloatingCard(post: JsonObject, name: String, avatarUrl: Stri
                 Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                 date?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
             }
-            if (reactions != null && reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
+            if (reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
                 color = Color.White.copy(alpha = .64f))
-            TextButton(onClick = onComments, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            TextButton(
+                onClick = {
+                    // A Rollcall comment belongs to one photo: the one the
+                    // pager is currently showing.
+                    onComments(photos.getOrNull(pager.currentPage)?.first?.string("uid")
+                        ?: items.firstOrNull()?.string("uid"))
+                },
+                contentPadding = PaddingValues(horizontal = 4.dp)
+            ) {
                 Text(comments?.let { "$it bình luận" } ?: "Bình luận", fontSize = 12.sp,
                     color = Color.White.copy(alpha = .72f))
+            }
+            Box {
+                IconButton(enabled = !actionInFlight, onClick = { menuOpen = true },
+                    modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.MoreVert, "Tùy chọn Rollcall", tint = Color.White)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (uid == owner) {
+                        DropdownMenuItem(
+                            text = { Text("Xóa Rollcall") },
+                            onClick = { menuOpen = false; onDelete() }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Báo cáo Rollcall") },
+                            onClick = { menuOpen = false; onReport() }
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** The picker enforces exactly two distinct images before entering this preview.
- * Publishing remains unavailable until the Rollcall upload contract is verified. */
+/** The picker enforces exactly two distinct images before entering this preview. */
 @Composable
-private fun RollcallUploadPreview(photos: List<android.net.Uri>, onPickAgain: () -> Unit, onDismiss: () -> Unit) {
+private fun RollcallUploadPreview(
+    photos: List<android.net.Uri>,
+    uploading: Boolean,
+    stage: String,
+    progress: Float,
+    error: String?,
+    alreadyPosted: Boolean,
+    retry: Boolean,
+    onConfirm: () -> Unit,
+    onPickAgain: () -> Unit,
+    onDismiss: () -> Unit
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Đăng Rollcall") },
@@ -1375,24 +1830,141 @@ private fun RollcallUploadPreview(photos: List<android.net.Uri>, onPickAgain: ()
                             contentScale = ContentScale.Crop)
                     }
                 }
-                Text("Đã chọn 2 ảnh. Chưa hỗ trợ đăng Rollcall.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                when {
+                    uploading -> {
+                        Text(stage.ifBlank { "Đang đăng Rollcall…" },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        LinearProgressIndicator(
+                            progress = { progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    error != null -> Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    alreadyPosted -> Text(
+                        "Bạn đã đăng Rollcall tuần này. Đăng lại có thể bị máy chủ từ chối; " +
+                            "hãy xóa bài cũ trước nếu muốn thay ảnh.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    else -> Text("Đã chọn đúng 2 ảnh. Bấm Đăng để tải lên Rollcall tuần này.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
+                    Text(if (uploading) "Hủy tải lên" else "Đóng")
+                }
             }
         },
-        confirmButton = { Button(onClick = {}, enabled = false) { Text("Đăng") } },
-        dismissButton = { TextButton(onClick = onPickAgain) { Text("Chọn lại") } }
+        confirmButton = {
+            Button(onClick = onConfirm, enabled = !uploading) {
+                Text(if (retry && error != null) "Thử lại" else "Đăng")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onPickAgain, enabled = !uploading) { Text("Chọn lại") }
+        }
     )
 }
 
-/** Read the server-provided comments only. Writes are deliberately disabled until verified. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RollcallCommentsSheet(post: JsonObject, owner: String, friends: List<Friend>,
-    ownName: String, ownAvatar: String, onDismiss: () -> Unit) {
+private fun RollcallCommentsSheet(
+    viewModel: LocketViewModel,
+    post: JsonObject,
+    owner: String,
+    friends: List<Friend>,
+    resolvedNames: Map<String, Pair<String, String>>,
+    ownName: String,
+    ownAvatar: String,
+    initialItemUid: String?,
+    onPostUpdated: (JsonObject) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val postUid = post.string("uid").orEmpty()
+    val postUserUid = rollcallPostUser(post)
     val rawComments = post.get("comments")?.takeIf { it.isJsonArray }?.asJsonArray
-    val comments = post.rows("comments")
+    var comments by remember(postUid) {
+        mutableStateOf(
+            post.rows("comments").sortedWith(
+                compareBy { it.rollcallTimestampMs("created_at", "createdAt") ?: Long.MAX_VALUE }
+            )
+        )
+    }
     val names = remember(friends) { friends.associateBy { it.uid } }
+    var input by remember(postUid) { mutableStateOf("") }
+    var sending by remember(postUid) { mutableStateOf(false) }
+    var sheetError by remember(postUid) { mutableStateOf<String?>(null) }
+    var sheetMessage by remember(postUid) { mutableStateOf<String?>(null) }
+    var replyTo by remember(postUid) { mutableStateOf<JsonObject?>(null) }
+    var likeInFlight by remember(postUid) { mutableStateOf<Set<String>>(emptySet()) }
+    var menuCommentUid by remember(postUid) { mutableStateOf<String?>(null) }
+    var confirmAction by remember(postUid) { mutableStateOf<Pair<JsonObject, String>?>(null) }
+    var actionInFlight by remember(postUid) { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val sheetColor = Color(0xFF242424)
+
+    fun publishUpdated(newComments: List<JsonObject>) {
+        comments = newComments
+        val updated = post.deepCopy()
+        updated.add("comments", JsonArray().apply {
+            newComments.forEach { add(it.deepCopy()) }
+        })
+        onPostUpdated(updated)
+    }
+
+    fun displayName(uid: String): String = when {
+        uid == owner -> ownName.ifBlank { "Bạn" }
+        else -> names[uid]?.displayName?.ifBlank { names[uid]?.username }
+            ?: resolvedNames[uid]?.first ?: "Không rõ người gửi"
+    }
+
+    fun sendComment() {
+        val text = input.trim()
+        if (text.isEmpty() || sending) return
+        val itemUid = replyTo?.let(::rollcallCommentItemUid)
+            ?: initialItemUid
+            ?: post.rows("items").firstOrNull()?.string("uid")
+        if (itemUid.isNullOrBlank() || postUid.isBlank() || postUserUid.isBlank()) {
+            sheetError = "Bài này thiếu thông tin để bình luận."
+            return
+        }
+        sending = true
+        sheetError = null
+        sheetMessage = null
+        val replyUserUid = replyTo?.let(::rollcallCommentUser)?.takeIf { it.isNotBlank() }
+        scope.launch {
+            val result = viewModel.apiClient.postRollcallComment(
+                owner = owner,
+                body = text,
+                postItemUid = itemUid,
+                postUid = postUid,
+                postUserUid = postUserUid,
+                replyUserUid = replyUserUid
+            )
+            sending = false
+            result.onSuccess { created ->
+                val createdUid = created.string("uid")
+                val merged = if (createdUid != null && comments.any { it.string("uid") == createdUid }) {
+                    comments.map { if (it.string("uid") == createdUid) created else it }
+                } else {
+                    comments + created
+                }
+                publishUpdated(merged.sortedWith(
+                    compareBy { it.rollcallTimestampMs("created_at", "createdAt") ?: Long.MAX_VALUE }
+                ))
+                input = ""
+                replyTo = null
+                scope.launch {
+                    if (merged.isNotEmpty()) listState.animateScrollToItem(merged.lastIndex)
+                }
+            }.onFailure {
+                sheetError = it.message ?: "Không gửi được bình luận"
+            }
+        }
+    }
+
+    LaunchedEffect(postUid) {
+        if (comments.isNotEmpty()) listState.scrollToItem(comments.lastIndex)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1405,42 +1977,147 @@ private fun RollcallCommentsSheet(post: JsonObject, owner: String, friends: List
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(rawComments?.size()?.let { "$it bình luận" } ?: "Bình luận",
+            Text("${comments.size} bình luận",
                 fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(16.dp))
             if (comments.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                    Text(if (rawComments?.size() == 0) "Chưa có bình luận" else "Chưa tải được nội dung bình luận",
+                    Text(if (rawComments?.size() == 0 || rawComments == null) "Chưa có bình luận"
+                        else "Chưa tải được nội dung bình luận",
                         color = Color.White.copy(alpha = .6f), fontSize = 14.sp)
                 }
             } else {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(vertical = 8.dp)) {
-                    items(comments) { comment ->
-                        val uid = comment.string("user_id") ?: comment.string("user_uid") ?: comment.string("user")
-                        val friend = uid?.let(names::get)
-                        val name = if (uid == owner) ownName.ifBlank { "Bạn" }
-                            else friend?.displayName?.ifBlank { friend.username }
-                                ?: "Không rõ người gửi"
-                        val avatar = if (uid == owner) ownAvatar else friend?.avatarUrl.orEmpty()
+                    items(comments, key = { it.string("uid") ?: it.toString() }) { comment ->
+                        val uid = rollcallCommentUser(comment)
+                        val friend = names[uid]
+                        val name = displayName(uid)
+                        val avatar = if (uid == owner) ownAvatar
+                            else friend?.avatarUrl?.takeIf { it.isNotBlank() }
+                                ?: resolvedNames[uid]?.second.orEmpty()
                         val body = comment.string("body")
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val commentUid = comment.string("uid").orEmpty()
+                        val likes = comment.stringList("likes")
+                        val liked = owner in likes
+                        val timestamp = comment.rollcallTimestampMs("created_at", "createdAt")
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                             Box(Modifier.size(40.dp).clip(CircleShape).background(LocketAvatarBg)) {
-                                AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid.orEmpty())
+                                AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid)
                             }
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(name, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(start = 8.dp))
+                                    timestamp?.let {
+                                        Text(" · ${formatGroupTimestamp(it)}", fontSize = 11.sp,
+                                            color = Color.White.copy(alpha = .45f))
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 Text(body ?: "Không đọc được bình luận", fontSize = 15.sp,
                                     color = Color.White, modifier = Modifier.clip(RoundedCornerShape(20.dp))
                                         .background(Color(0xFF3D3D3D)).padding(horizontal = 12.dp, vertical = 8.dp))
                             }
-                            IconButton(onClick = {}, enabled = false) {
-                                Icon(Icons.Outlined.FavoriteBorder, "Thích bình luận")
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                IconButton(
+                                    enabled = commentUid.isNotBlank() && commentUid !in likeInFlight,
+                                    onClick = {
+                                        likeInFlight = likeInFlight + commentUid
+                                        sheetError = null
+                                        scope.launch {
+                                            val result = viewModel.apiClient.likeRollcallComment(
+                                                owner, postUid, postUserUid, commentUid, !liked)
+                                            likeInFlight = likeInFlight - commentUid
+                                            result.onSuccess {
+                                                val updated = comment.deepCopy()
+                                                val newLikes = if (liked) likes - owner
+                                                    else (likes + owner).distinct()
+                                                updated.add("likes", JsonArray().apply {
+                                                    newLikes.forEach { add(it) }
+                                                })
+                                                publishUpdated(comments.map {
+                                                    if (it.string("uid") == commentUid) updated else it
+                                                })
+                                            }.onFailure {
+                                                sheetError = it.message ?: "Không thích được bình luận"
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                        if (liked) "Bỏ thích bình luận" else "Thích bình luận",
+                                        tint = if (liked) Color(0xFFFF4D67) else Color.White
+                                    )
+                                }
+                                if (likes.isNotEmpty()) {
+                                    Text("${likes.size}", fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = .6f))
+                                }
+                            }
+                            Box {
+                                IconButton(
+                                    enabled = commentUid.isNotBlank() && !actionInFlight,
+                                    onClick = { menuCommentUid = commentUid },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(Icons.Default.MoreVert, "Tùy chọn bình luận", tint = Color.White)
+                                }
+                                DropdownMenu(
+                                    expanded = menuCommentUid == commentUid,
+                                    onDismissRequest = { menuCommentUid = null }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Trả lời") },
+                                        onClick = {
+                                            menuCommentUid = null
+                                            replyTo = comment
+                                        }
+                                    )
+                                    if (uid == owner) {
+                                        DropdownMenuItem(
+                                            text = { Text("Xóa bình luận") },
+                                            onClick = {
+                                                menuCommentUid = null
+                                                confirmAction = comment to "delete"
+                                            }
+                                        )
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = { Text("Báo cáo bình luận") },
+                                            onClick = {
+                                                menuCommentUid = null
+                                                confirmAction = comment to "report"
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
+                }
+            }
+            sheetError?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+            }
+            sheetMessage?.let { message ->
+                Text(message, color = Color.White.copy(alpha = .72f), fontSize = 13.sp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+            }
+            replyTo?.let { target ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Đang trả lời ${displayName(rollcallCommentUser(target))}",
+                        color = Color.White.copy(alpha = .65f), fontSize = 12.sp,
+                        modifier = Modifier.weight(1f))
+                    IconButton(onClick = { replyTo = null }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, "Hủy trả lời", tint = Color.White,
+                            modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -1448,11 +2125,89 @@ private fun RollcallCommentsSheet(post: JsonObject, owner: String, friends: List
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF333333))
                 .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Thêm bình luận...", color = Color.White.copy(alpha = .45f), modifier = Modifier.weight(1f))
-                IconButton(onClick = {}, enabled = false) { Icon(Icons.Default.ArrowUpward, "Gửi bình luận") }
+                BasicTextField(
+                    value = input,
+                    onValueChange = { input = it.take(2000) },
+                    enabled = !sending,
+                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { sendComment() }),
+                    maxLines = 4,
+                    decorationBox = { inner ->
+                        Box {
+                            if (input.isEmpty()) {
+                                Text("Thêm bình luận...", color = Color.White.copy(alpha = .45f),
+                                    fontSize = 15.sp)
+                            }
+                            inner()
+                        }
+                    }
+                )
+                IconButton(onClick = { sendComment() },
+                    enabled = input.isNotBlank() && !sending) {
+                    if (sending) {
+                        CircularProgressIndicator(Modifier.size(20.dp), color = LocketYellow,
+                            strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
+                            tint = if (input.isNotBlank()) LocketYellow else Color.White.copy(alpha = .4f))
+                    }
+                }
             }
-            Text("Chưa hỗ trợ gửi hoặc thích bình luận", color = Color.White.copy(alpha = .5f),
-                fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(4.dp))
         }
+    }
+
+    confirmAction?.let { (comment, action) ->
+        val isDelete = action == "delete"
+        AlertDialog(
+            onDismissRequest = { if (!actionInFlight) confirmAction = null },
+            title = { Text(if (isDelete) "Xóa bình luận?" else "Báo cáo bình luận?") },
+            text = {
+                Text(if (isDelete) "Bình luận của bạn sẽ bị xóa khỏi máy chủ."
+                    else "Bình luận này sẽ được gửi tới Locket để kiểm tra.")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !actionInFlight,
+                    onClick = {
+                        val commentUid = comment.string("uid").orEmpty()
+                        actionInFlight = true
+                        sheetError = null
+                        scope.launch {
+                            val result = if (isDelete) {
+                                viewModel.apiClient.deleteRollcallComment(
+                                    owner, postUid, postUserUid, commentUid)
+                            } else {
+                                viewModel.apiClient.reportRollcallComment(
+                                    owner, postUid, postUserUid, commentUid)
+                            }
+                            actionInFlight = false
+                            confirmAction = null
+                            result.onSuccess {
+                                if (isDelete) {
+                                    publishUpdated(comments.filterNot {
+                                        it.string("uid") == commentUid
+                                    })
+                                    sheetMessage = "Đã xóa bình luận."
+                                } else {
+                                    sheetMessage = "Đã báo cáo bình luận."
+                                }
+                            }.onFailure {
+                                sheetError = it.message
+                                    ?: if (isDelete) "Không xóa được bình luận"
+                                    else "Không báo cáo được bình luận"
+                            }
+                        }
+                    }
+                ) { Text(if (isDelete) "Xóa" else "Báo cáo") }
+            },
+            dismissButton = {
+                TextButton(enabled = !actionInFlight,
+                    onClick = { confirmAction = null }) { Text("Hủy") }
+            }
+        )
     }
 }

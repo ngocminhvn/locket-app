@@ -2046,7 +2046,7 @@
         "week_of_year"
       ],
       "request_fields_unknown": false,
-      "response_notes": "queryFn validate payload bằng GetRollcallPostsRequestSchema; callsite initialData @1293274 truyền thẳng _closure2_slot0 (userUid) — không khớp schema {year, week_of_year}.",
+      "response_notes": "Week anchor: the original client derives week_of_year/year from the most recent Sunday (getMostRecentSunday + ISO week fields), so Monday-Saturday use the ISO week containing that Sunday and only Sunday starts a new Rollcall week. Posts embed items[] (uid, main_url, thumbnail_url, creation_date, metadata{width,height}, reactions[]) and comments[] (uid, user, body, post_item_uid, likes[] of uids, reply_user_uid, created_at).",
       "success_response": {
         "data": {
           "posts": []
@@ -2118,7 +2118,7 @@
         "tagged_users"
       ],
       "request_fields_unknown": false,
-      "response_notes": "Payload build @1347500: week_of_year/year từ arg, items = processed assets, tagged_users = arg thứ 5 (optional). Hit @1841806 là lời gọi wrapper postRollcall, không phải callable trực tiếp.",
+      "response_notes": "Payload: {week_of_year, year, items, tagged_users}. Each item is exactly {main_url, thumbnail_url, creation_date, width, height} after both renditions upload to gs://locket-rollcall (see storage.rollcall); the callable is not called unless every asset succeeded. Abusive-content rejection surfaces as status 451.",
       "response_note": "Write endpoint — not called during this read-only probe.",
       "verified": "static"
     },
@@ -2152,7 +2152,7 @@
         "postUserUid"
       ],
       "request_fields_unknown": false,
-      "response_notes": "2 shape: snake_case @1347896 {body,post_item_uid,post_uid,post_user_uid,reply_user_uid} và camelCase @1831102 {body,postUid,postItemUid,postUserUid}.",
+      "response_notes": "Original Android sends snake_case {body,post_item_uid,post_uid,post_user_uid,reply_user_uid}; reply_user_uid is omitted when not replying. The camelCase shape seen elsewhere is the Wan client, not the original. Success response carries the created comment at result.data.comment.",
       "response_note": "Write endpoint — not called during this read-only probe.",
       "verified": "static"
     },
@@ -2189,7 +2189,7 @@
         "postUserUid"
       ],
       "request_fields_unknown": false,
-      "response_notes": "2 shape: snake_case @1348007 {post_item_uid,post_uid,post_user_uid,reaction,scale,x,y,rotation} và camelCase @1835395 {postItemUid,postUid,postUserUid,reaction,rotation}.",
+      "response_notes": "Original Android sends snake_case {post_item_uid,post_uid,post_user_uid,reaction,scale,x,y,rotation} with scale=1, x=0, y=1 hardcoded. The camelCase shape seen elsewhere is the Wan client, not the original. No delete/remove-reaction callable was found.",
       "response_note": "Write endpoint — not called during this read-only probe.",
       "verified": "static"
     },
@@ -2934,12 +2934,27 @@
       "cache_control": "RC video_upload_cache_control, default 'public, max-age=604800'"
     },
     "rollcall": {
-      "path": "users/{uid}/rollcall_posts/{a2_unknown_segment}/{fileId}.{jpg|webp}",
+      "bucket": "gs://locket-rollcall",
+      "path": "users/{uid}/rollcall_posts/{main|thumbnail}/{uuid}.{jpg|webp}",
+      "file_id": "one UUID v4 per photo, shared by its main and thumbnail renditions",
+      "renditions_android_default": {
+        "main": {"size": 2160, "quality": 0.5, "format": "jpeg"},
+        "thumbnail": {"size": 600, "quality": 0.5, "format": "jpeg"}
+      },
+      "content_type": "image/webp for .webp, otherwise image/jpeg",
+      "cache_control": "public, max-age=31536000, immutable (Android default)",
       "custom_metadata": {
         "creator": "{uid}",
         "visibility": "private"
       },
-      "note": "y nghia segment a2 + mapping tham so processAssetSafely chua trace xong -> unknown"
+      "post_item": {
+        "main_url": "download URL of the main rendition",
+        "thumbnail_url": "download URL of the thumbnail rendition",
+        "creation_date": "asset creation time in epoch milliseconds, Date.now() fallback",
+        "width": "original asset width",
+        "height": "original asset height"
+      },
+      "note": "Android original uploads both renditions directly to Firebase Storage, preloads both URLs, and only calls postRollcall when every asset succeeded. createRollcallPreupload/uploadRollcallAsset/deleteRollcallAsset are iOS-side names (preupload was beta-gated) and are not part of the Android flow."
     },
     "download_url": "ref(fullPath).getDownloadURL() sau moi upload; URL dung lam thumbnail_url / video_url gui postMomentV2",
     "md5": "MD5 hex cua chuoi base64 thumbnail (expo-crypto digestStringAsync MD5); anh camera-roll: base64 + '_' + Date.now() truoc khi hash",
@@ -3324,7 +3339,7 @@
           "status": 200
         }
       },
-      "note": "Same call with week_of_year 49 returned 0 posts; getRollcallHistory {} returned 0. Server week_of_year is 1 behind ISO week for this date, so the client must offer the previous week. No post is required to read: the post-gate is client UI only, not server."
+      "note": "Same call with week_of_year 49 returned 0 posts; getRollcallHistory {} returned 0. 2026-11-30 was a Monday in ISO week 49, but the Rollcall anchor is the most recent Sunday (2026-11-29, ISO week 48), which explains the offset; it is not a fixed server-minus-one rule. No post is required to read: the post-gate is client UI only, not server."
     },
     {
       "endpoint": "postMomentV2",
