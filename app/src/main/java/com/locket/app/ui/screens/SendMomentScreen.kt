@@ -529,14 +529,8 @@ internal fun rememberMomentReviewSlots(
                             modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0x99000000)))
                     }
                 }
-                // Developing blur like the original: chrome swaps instantly
-                // around a blurred frame while the upload file is prepared,
-                // then the sharp image that appears is the exact upload
-                // preview. Send stays gated on it (or queues, see controls).
-                DevelopingMediaOverlay(
-                    active = galleryCropState == null && videoFile == null && previewBitmap == null && !previewFailed,
-                    bitmap = exportBitmap, modifier = Modifier.matchParentSize()
-                )
+                // Keep the captured image sharp and unobstructed while encoding.
+                // The same painter slot swaps to the decoded upload bytes when ready.
                 if (videoFile == null && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,

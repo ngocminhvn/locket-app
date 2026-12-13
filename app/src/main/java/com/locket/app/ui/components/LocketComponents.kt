@@ -259,16 +259,13 @@ private enum class SideAction { None, Grid, Share, NewChat }
 @Composable
 private fun BottomSideActionSlot(
     action: SideAction,
-    progress: () -> Float,
+    progress: (SideAction) -> Float,
     content: @Composable (SideAction) -> Unit
 ) {
     Box(
-        // Same animation as the header on tab change: alpha follows pager
-        // position and scale eases 0.85 -> 1 (locketHeaderTransition).
-        // Clip to the slot circle first: the glass layer otherwise draws
-        // past the 54 dp bounds during the transition and the button
-        // reads as squared off with a flat bottom.
-        modifier = Modifier.size(54.dp).clip(CircleShape).locketHeaderTransition(progress),
+        // Keep layout bounds fixed. Transform and clip the actual action
+        // together, rather than clipping an independently scaled glass layer.
+        modifier = Modifier.size(54.dp),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
@@ -283,7 +280,8 @@ private fun BottomSideActionSlot(
                 // The fading-out action is already inert (enabled checks
                 // compare against the current action), so this is visual only.
                 val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
-                val duration = if (progress() < 0.95f) 0 else if (geometryChanges) 150 else 90
+                val visibility = maxOf(progress(initialState), progress(targetState))
+                val duration = if (visibility < 0.95f) 0 else if (geometryChanges) 150 else 90
                 // sizeTransform = null: the default size animation clips
                 // the outgoing circle flat at the bottom mid-transition,
                 // which read as a squared-off button. Fade only.
@@ -299,7 +297,18 @@ private fun BottomSideActionSlot(
             },
             label = "bottomSideAction"
         ) { displayed ->
-            content(displayed)
+            if (displayed != SideAction.None) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    val visible = progress(displayed).coerceIn(0f, 1f)
+                    alpha = visible
+                    scaleX = chromeScale(visible)
+                    scaleY = scaleX
+                    shape = CircleShape
+                    clip = true
+                }, contentAlignment = Alignment.Center) {
+                    content(displayed)
+                }
+            }
         }
     }
 }
@@ -318,6 +327,7 @@ fun FeedBottomBar(
     showNewChatAction: Boolean = false,
     onNewChatClick: () -> Unit = {},
     sideTransitionProgress: () -> Float = { 1f },
+    chatSideTransitionProgress: () -> Float = sideTransitionProgress,
     sideActionsEnabled: Boolean = true,
     ambientBase: Color? = null
 ) {
@@ -330,7 +340,7 @@ fun FeedBottomBar(
     ) {
         BottomSideActionSlot(
             action = if (showSideActions) SideAction.Grid else SideAction.None,
-            progress = sideTransitionProgress
+            progress = { if (it == SideAction.Grid) sideTransitionProgress() else 0f }
         ) { displayed ->
             if (displayed == SideAction.Grid) {
                 IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
@@ -378,7 +388,13 @@ fun FeedBottomBar(
             showNewChatAction -> SideAction.NewChat
             else -> SideAction.None
         }
-        BottomSideActionSlot(trailingAction, sideTransitionProgress) { displayed ->
+        BottomSideActionSlot(trailingAction, { action ->
+            when (action) {
+                SideAction.Share -> sideTransitionProgress()
+                SideAction.NewChat -> chatSideTransitionProgress()
+                else -> 0f
+            }
+        }) { displayed ->
             when (displayed) {
                 SideAction.Share -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled && trailingAction == displayed,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
