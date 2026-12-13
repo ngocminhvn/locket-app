@@ -44,8 +44,10 @@ internal object MomentPushPrefetch {
         if (!PushBridge.isPushAllowed(app) || PushBridge.loggingOut ||
             app.backgroundMediaEpoch() == null || WidgetRefreshReceiver.hasWidgets(app)) return false
         val notifications = app.getSystemService(NotificationManager::class.java) ?: return false
+        val channel = notifications.getNotificationChannel("moment_notifications")
+            ?: notifications.getNotificationChannel("high-priority")
         if (!notifications.areNotificationsEnabled() ||
-            notifications.getNotificationChannel("high-priority")?.importance == NotificationManager.IMPORTANCE_NONE) return false
+            channel?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val network = app.getSystemService(ConnectivityManager::class.java) ?: return false
         return !network.isActiveNetworkMetered &&
             network.restrictBackgroundStatus != ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED

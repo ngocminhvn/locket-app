@@ -156,11 +156,36 @@ class LocketPushService : FirebaseMessagingService() {
             type == "group-user-added" || type == "group-user-removed" -> "group-membership" to "Thành viên nhóm"
             type in GROUP_CHAT_TYPES || route?.type == "group-moment" || route?.type == "group-moment-reaction" ->
                 "group-chat" to "Thông báo nhóm"
-            type in ROLLCALL_TYPES -> "rollcall" to "Rollcall"
+            type == "rollcall-post" -> "rollcall-post" to "Bài Rollcall"
+            type == "rollcall-comment" -> "rollcall-comment" to "Bình luận Rollcall"
+            type == "rollcall-reaction" -> "rollcall-reaction" to "Cảm xúc Rollcall"
+            type == "rollcall-comment-like" -> "rollcall-comment-like" to "Lượt thích bình luận Rollcall"
+            type == "rollcall-prompt" -> "rollcall" to "Rollcall"
+            type == "moment" -> "moment_notifications" to "Khoảnh khắc mới"
             else -> "high-priority" to "Thông báo Locket"
         }
-        manager.createNotificationChannel(android.app.NotificationChannel(channel.first, channel.second,
-            android.app.NotificationManager.IMPORTANCE_HIGH))
+        // New channels inherit the existing parent channel settings once. Do
+        // not recreate or change a channel that the user has already configured.
+        if (manager.getNotificationChannel(channel.first) == null) {
+            val legacyId = when (channel.first) {
+                "moment_notifications" -> "high-priority"
+                "rollcall-post", "rollcall-comment", "rollcall-reaction", "rollcall-comment-like" -> "rollcall"
+                else -> null
+            }
+            val legacy = legacyId?.let(manager::getNotificationChannel)
+            val created = android.app.NotificationChannel(channel.first, channel.second,
+                legacy?.importance ?: android.app.NotificationManager.IMPORTANCE_HIGH)
+            if (legacy != null) {
+                created.setSound(legacy.sound, legacy.audioAttributes)
+                created.vibrationPattern = legacy.vibrationPattern
+                created.enableVibration(legacy.shouldVibrate())
+                created.enableLights(legacy.shouldShowLights())
+                created.lightColor = legacy.lightColor
+                created.setShowBadge(legacy.canShowBadge())
+                created.lockscreenVisibility = legacy.lockscreenVisibility
+            }
+            manager.createNotificationChannel(created)
+        }
         val fallback = when (type) {
             "group-chat-message" -> "Tin nhắn nhóm mới"
             "group-chat-reaction" -> "Cảm xúc tin nhắn nhóm"
