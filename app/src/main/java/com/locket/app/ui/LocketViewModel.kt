@@ -1,6 +1,8 @@
 package com.locket.app.ui
 
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.PhotoRequestPurpose
+import com.locket.app.ui.components.diskPhotoRequest
 import com.locket.app.ui.components.isPhotoMemoryKeyFor
 import android.graphics.Bitmap
 import com.google.gson.JsonArray
@@ -533,28 +535,59 @@ class LocketViewModel(
         }
     }
 
+    private suspend fun preloadDisk(url: String, owner: String) {
+        val app = LocketApplication.instance
+        val key = "disk:$url"
+        if (!prefetchInFlight.add(key)) return
+        try {
+            prefetchSlots.acquire()
+            try {
+                if (!foreground || !activeAccount(owner) || url in deletedMediaUrls) return
+                val cached = withContext(Dispatchers.IO) {
+                    app.imageLoader.diskCache?.openSnapshot(url)?.use { true } ?: false
+                }
+                if (!cached && foreground && activeAccount(owner) && url !in deletedMediaUrls) {
+                    app.imageLoader.execute(diskPhotoRequest(app, url))
+                }
+            } finally {
+                prefetchSlots.release()
+            }
+        } finally {
+            prefetchInFlight.remove(key)
+        }
+    }
+
     internal suspend fun prefetchThumbnailWindow(urls: List<String>, sizePx: Int) =
-        prefetchMomentWindow(MomentPrefetchWindow(urls, null), sizePx)
+        prefetchMomentWindow(MomentPrefetchWindow(emptyList(), null, urls.take(9)), sizePx)
+
+    internal suspend fun prefetchDiskWindow(urls: List<String>) =
+        prefetchThumbnailWindow(urls, 1)
 
     internal suspend fun prefetchMomentWindow(window: MomentPrefetchWindow, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
         val owner = sessionManager.currentUser.uid
-        // Warm the shared backdrop palette for the same window, in the same
-        // priority order, so every page's background color is ready before
-        // the swipe lands instead of being sampled after it settles.
+        val decoded = window.photos.filter { it.isNotBlank() && it !in deletedMediaUrls }.distinct().take(2)
         if (foreground && activeAccount(owner)) {
-            com.locket.app.ui.screens.prefetchAmbientPalettes(
-                app, window.photos.filter { it !in deletedMediaUrls })
+            com.locket.app.ui.screens.prefetchAmbientPalettes(app, decoded)
         }
-        val queue = window.photos.asSequence().filter(String::isNotBlank).distinct()
-            .take(9).iterator()
-        // Workers take the next item as soon as a slot frees up. No batch barrier.
+        // The nearest full-size requests run first; distant files never fill
+        // the decoded memory cache. Keep the existing shared concurrency bound.
         kotlinx.coroutines.coroutineScope {
-            repeat(3) {
+            decoded.forEach { url ->
+                launch {
+                    if (foreground && activeAccount(owner) && url !in deletedMediaUrls) {
+                        preload(photoRequest(app, url, sizePx, PhotoRequestPurpose.Ui).build())
+                    }
+                }
+            }
+        }
+        val queue = window.diskPhotos.asSequence().filter { it.isNotBlank() && it !in decoded }
+            .distinct().take(9).iterator()
+        kotlinx.coroutines.coroutineScope {
+            repeat(2) {
                 launch {
                     while (foreground && activeAccount(owner) && queue.hasNext()) {
-                        val url = queue.next()
-                        if (url !in deletedMediaUrls) preload(photoRequest(app, url, sizePx).build())
+                        preloadDisk(queue.next(), owner)
                     }
                 }
             }

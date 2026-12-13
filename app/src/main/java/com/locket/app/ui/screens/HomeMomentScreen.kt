@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.PhotoRequestPurpose
 import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -168,7 +169,7 @@ fun HomeMomentScreen(
                     val imagePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
                     MediaAsyncImage(
                         model = remember(currentMoment.thumbnailUrl, imagePx) {
-                            photoRequest(context, currentMoment.thumbnailUrl, imagePx).build()
+                            photoRequest(context, currentMoment.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build()
                         },
                         contentDescription = "Moment",
                         modifier = Modifier.fillMaxSize()

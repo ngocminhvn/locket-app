@@ -63,6 +63,8 @@ import com.google.gson.JsonObject
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.RollcallUploadJob
+import com.locket.app.ui.rollcallDiskPrefetchUrls
+import kotlinx.coroutines.flow.collectLatest
 import com.locket.app.ui.prepareRollcallPhotos
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.LocalAvatarFallbackBackground
@@ -1303,6 +1305,20 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Không tải được Rollcall" }
         finally { loading = false }
+    }
+    val rollcallMedia = remember(posts) {
+        posts.map { post -> post.rows("items").mapNotNull { item ->
+            sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
+                .mapNotNull { item.string(it) }.firstOrNull { it.startsWith("https://") }
+        } }
+    }
+    LaunchedEffect(owner, rollcallMedia, uploading, commentPost != null) {
+        if (uploading || commentPost != null || rollcallMedia.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val visible = rollcallListState.layoutInfo.visibleItemsInfo
+            rollcallDiskPrefetchUrls(rollcallMedia,
+                visible.firstOrNull()?.index ?: -1, visible.lastOrNull()?.index ?: -1)
+        }.collectLatest { urls -> viewModel.prefetchDiskWindow(urls) }
     }
     LaunchedEffect(posts, pendingPost) {
         val target = pendingPost ?: return@LaunchedEffect

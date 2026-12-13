@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.PhotoRequestPurpose
 import com.locket.app.ui.components.LocalTabMediaActive
 import com.locket.app.ui.momentPrefetchWindow
 import com.locket.app.ui.MomentPrefetchWindow
@@ -162,14 +163,15 @@ fun HistoryScreen(
             // Confirm the first still is actually decodable, then warm a bounded startup window.
             if (first.videoUrl.isNullOrBlank()) {
                 check(first.thumbnailUrl.isNotBlank()) { "Không tải được ảnh đầu tiên" }
-                check(context.imageLoader.execute(photoRequest(context, first.thumbnailUrl, sizePx).build()) is SuccessResult) {
+                check(context.imageLoader.execute(photoRequest(context, first.thumbnailUrl, sizePx, PhotoRequestPurpose.Ui).build()) is SuccessResult) {
                     "Không tải được ảnh đầu tiên"
                 }
             }
             val startup = selected.take(5)
             viewModel.prefetchMomentWindow(MomentPrefetchWindow(
-                photos = startup.map { it.thumbnailUrl }.filter(String::isNotBlank).distinct(),
-                video = startup.firstNotNullOfOrNull { it.videoUrl?.takeIf(String::isNotBlank) }
+                photos = startup.drop(1).take(2).map { it.thumbnailUrl }.filter(String::isNotBlank).distinct(),
+                video = startup.firstNotNullOfOrNull { it.videoUrl?.takeIf(String::isNotBlank) },
+                diskPhotos = startup.drop(3).map { it.thumbnailUrl }.filter(String::isNotBlank).distinct()
             ), sizePx)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             rewindMoments = selected
@@ -632,7 +634,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                             val context = androidx.compose.ui.platform.LocalContext.current
                             val size = context.resources.displayMetrics.widthPixels
                             val request = remember(context, active.thumbnailUrl, size) {
-                                photoRequest(context, active.thumbnailUrl, size).build()
+                                photoRequest(context, active.thumbnailUrl, size, PhotoRequestPurpose.Ui).build()
                             }
                             MediaAsyncImage(request, active.caption, Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
@@ -1257,7 +1259,7 @@ fun MemoryDetailDialog(
                                 .background(Color(0xFF1E1E20))) {
                                 val selected = page == pager.settledPage
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
-                                MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx).build() }, photo.caption,
+                                MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, photo.caption,
                                     Modifier.fillMaxSize()
                                         .then(photoZoom.gestureModifier(selected && mediaActive && photo.videoUrl.isNullOrBlank()))
                                         .then(if (selected && mediaActive && photo.videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
@@ -1336,7 +1338,7 @@ fun MemoryDetailDialog(
                             }
                             Box(Modifier.offset(x = slotWidth * position).size(60.dp),
                                 contentAlignment = Alignment.Center) {
-                                MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx).build() }, "Ảnh kỷ niệm",
+                                MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx, PhotoRequestPurpose.Ui).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
                                         .clickable(enabled = !share && !delete) {
                                             photoZoom.reset()
@@ -1379,7 +1381,7 @@ private fun MemoryBackdrop(url: String) {
 private fun rememberCalendarPhotoRequest(url: String): ImageRequest {
     val context = androidx.compose.ui.platform.LocalContext.current
     val size = (context.resources.displayMetrics.widthPixels / 8).coerceAtLeast(1)
-    return remember(context, url, size) { photoRequest(context, url, size).build() }
+    return remember(context, url, size) { photoRequest(context, url, size, PhotoRequestPurpose.Ui).build() }
 }
 
 /** The original Memories scroll-under header geometry, also used by Conversations. */

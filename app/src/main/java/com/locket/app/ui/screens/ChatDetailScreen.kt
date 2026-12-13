@@ -70,6 +70,7 @@ import com.locket.app.ui.components.chatBottomInsets
 import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.PhotoRequestPurpose
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import com.locket.app.model.ChatMessage
@@ -404,7 +405,7 @@ fun ChatDetailScreen(
                                                 val imagePx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth }
                                                     ?: context.resources.displayMetrics.widthPixels
                                                 val request = remember(context, url, imagePx) {
-                                                    photoRequest(context, url, imagePx).build()
+                                                    photoRequest(context, url, imagePx, PhotoRequestPurpose.Ui).build()
                                                 }
                                                 MediaAsyncImage(
                                                     model = request,
