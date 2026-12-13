@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -251,14 +252,16 @@ fun LocketBottomBar(
     }
 }
 
-// Keep the measured side slots fixed, but use the same draw-layer
-// fade/scale as the header. The visibility gate handles changes at rest.
+// Keep the side slots fixed. The Liquid Glass backdrop samples in window
+// coordinates: do not scale its parent or rasterize it into an alpha buffer.
+// Ordinary chrome can still use the header's full fade/scale transition.
 @Composable
 private fun BottomSideAction(
     visible: Boolean,
     followingPager: Boolean,
     progress: () -> Float,
-    content: @Composable () -> Unit
+    glassSurface: Boolean = false,
+    content: @Composable (() -> Float) -> Unit
 ) {
     val visibility = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -271,13 +274,19 @@ private fun BottomSideAction(
     // Stop composing hidden glass surfaces after their fade. Read animated
     // opacity in the draw layer, not in composition on every pager frame.
     if (visible || stillVisible) {
+        val fraction = { visibility.value * progress().coerceIn(0f, 1f) }
+        val transition = if (glassSurface) Modifier.graphicsLayer {
+            // Auto alpha compositing implicitly clips to a rectangular layer.
+            // ModulateAlpha keeps the original glass bounds and avoids that buffer.
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = fraction()
+            clip = false
+        } else Modifier.locketHeaderTransition(fraction)
         Box(
-            modifier = Modifier.fillMaxSize().locketHeaderTransition {
-                visibility.value * progress().coerceIn(0f, 1f)
-            },
+            modifier = Modifier.fillMaxSize().then(transition),
             contentAlignment = Alignment.Center
         ) {
-            content()
+            content(fraction)
         }
     }
 }
@@ -309,10 +318,13 @@ fun FeedBottomBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
+            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress, glassSurface = true) { progress ->
                 IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
-                    Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
+                    Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp).graphicsLayer {
+                        scaleX = chromeScale(progress())
+                        scaleY = scaleX
+                    })
                 }
             }
         }
@@ -353,10 +365,13 @@ fun FeedBottomBar(
         // The Home and Chat progress functions have disjoint swipe ranges.
         val chatActionVisible = showNewChatAction && !showSideActions
         Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
+            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress, glassSurface = true) { progress ->
                 IconButton(onClick = onShareClick, enabled = sideActionsEnabled && showSideActions,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
-                    Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
+                    Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp).graphicsLayer {
+                        scaleX = chromeScale(progress())
+                        scaleY = scaleX
+                    })
                 }
             }
             BottomSideAction(chatActionVisible, sideActionsFollowingPager, chatSideTransitionProgress) {
