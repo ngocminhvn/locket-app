@@ -172,6 +172,15 @@ class LocketCache(
         }
     }
 
+    /** A background read can fill a missing row, never overwrite a live row.
+     * Caller holds the application's moment cache write lock. */
+    internal suspend fun insertPrefetchedMoment(account: String, moment: Moment, stillCurrent: () -> Boolean) {
+        val entity = moment.toEntity()
+        db.withTransaction {
+            if (isActive(account) && stillCurrent()) dao.insertMissingMoment(entity)
+        }
+    }
+
     private fun isActive(account: String): Boolean =
         !sessionManager.roomCacheClearPending && sessionManager.isLoggedIn && sessionManager.currentUser.uid == account
 

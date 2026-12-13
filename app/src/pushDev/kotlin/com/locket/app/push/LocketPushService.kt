@@ -117,6 +117,9 @@ class LocketPushService : FirebaseMessagingService() {
             return
         }
         if (type == "moment" || type == "moment-reaction") {
+            if (route?.type == "moment") runCatching {
+                MomentPushPrefetch.schedule(app, session.currentUser.uid, route.target)
+            }
             // New moments and silent invalidations affect the widget; a
             // visible reaction alone does not warrant fetching the feed.
             if (type == "moment" || notification == null) {

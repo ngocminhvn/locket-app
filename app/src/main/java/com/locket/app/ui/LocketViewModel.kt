@@ -143,7 +143,7 @@ class LocketViewModel(
         }
     }
 
-    private val momentWriteLock = Mutex()
+    private val momentWriteLock = LocketApplication.instance.momentCacheWriteLock
     private val cachedFeed = CachedHistory()
     private val cachedOwn = CachedHistory()
     // Count synchronization can advance the server cursor without hydrating the UI index.

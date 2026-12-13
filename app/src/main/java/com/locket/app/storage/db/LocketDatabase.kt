@@ -444,6 +444,9 @@ interface LocketDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMoments(moments: List<MomentEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissingMoment(moment: MomentEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFriends(friends: List<FriendEntity>)
 
