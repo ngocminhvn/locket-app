@@ -147,12 +147,16 @@ fun HistoryScreen(
         if (tabActive) viewModel.catchUpCandidates(currentUser.uid, allMoments, System.currentTimeMillis())
         else emptyList()
     }
-    val catchUpValid = catchUpSession?.all { row ->
-        sharedIndex[row.id]?.let { it.userUid == row.userUid && it.thumbnailUrl == row.thumbnailUrl &&
-            it.videoUrl == row.videoUrl } == true
-    } == true
-    LaunchedEffect(tabActive, catchUpValid) {
-        if (!tabActive || !catchUpValid) catchUpSession = null
+    // Keep the original session membership, but refresh signed URLs and
+    // remove only missing rows. The keyed pager retains surviving pages.
+    val validCatchUp = remember(catchUpSession, sharedIndex) {
+        catchUpSession?.mapNotNull { row ->
+            sharedIndex[row.id]?.takeIf { it.userUid == row.userUid && it.thumbnailUrl.isNotBlank() }
+        }.orEmpty()
+    }
+    LaunchedEffect(tabActive, catchUpSession, validCatchUp) {
+        if (!tabActive || (catchUpSession != null && validCatchUp.isEmpty())) catchUpSession = null
+        else if (catchUpSession != null && validCatchUp != catchUpSession) catchUpSession = validCatchUp
     }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
     var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
@@ -358,7 +362,7 @@ fun HistoryScreen(
 
         ScrollUnderTabHeader("Kỷ niệm", ambient.top, currentUser.profilePictureUrl, onOpenProfile, sharedProfileAvatar)
 
-        catchUpSession?.takeIf { tabActive && catchUpValid && it.isNotEmpty() }?.let { photos ->
+        validCatchUp.takeIf { tabActive && it.isNotEmpty() }?.let { photos ->
             MemoryDetailDialog(viewModel = viewModel, moment = photos.first(), historyMoments = photos,
                 onDismiss = { catchUpSession = null },
                 onReact = {}, catchUp = true)

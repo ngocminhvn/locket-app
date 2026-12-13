@@ -419,7 +419,8 @@ class LocketViewModel(
                 it.id.isNotBlank() && it.id !in deletedMomentIds && it.userUid !in hiddenFriendUids &&
                 it.thumbnailUrl.isNotBlank() && it.timestampMs in (nowMs - 7 * 86_400_000L)..nowMs &&
                 android.net.Uri.encode(it.id) !in catchUpSeen
-        }.distinctBy { it.id }.take(120).toList().asReversed()
+        }.distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampMs }.thenBy { it.id })
+            .take(120).toList()
     }
 
     internal fun recordCatchUpView(owner: String, generation: Long, momentId: String) {
