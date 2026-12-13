@@ -140,6 +140,20 @@ fun HistoryScreen(
     val historyError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsStateWithLifecycle()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
+    var catchUpSession by remember(currentUser.uid) { mutableStateOf<List<Moment>?>(null) }
+    val catchUpRevision by viewModel.catchUpRevision.collectAsStateWithLifecycle()
+    val allMoments by viewModel.moments.collectAsStateWithLifecycle()
+    val catchUpCandidates = remember(allMoments, currentUser.uid, catchUpRevision, today, tabActive) {
+        if (tabActive) viewModel.catchUpCandidates(currentUser.uid, allMoments, System.currentTimeMillis())
+        else emptyList()
+    }
+    val catchUpValid = catchUpSession?.all { row ->
+        sharedIndex[row.id]?.let { it.userUid == row.userUid && it.thumbnailUrl == row.thumbnailUrl &&
+            it.videoUrl == row.videoUrl } == true
+    } == true
+    LaunchedEffect(tabActive, catchUpValid) {
+        if (!tabActive || !catchUpValid) catchUpSession = null
+    }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
     var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
@@ -299,6 +313,14 @@ fun HistoryScreen(
                         PendingMomentPreviews(visibleUploads, viewModel, tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED))
                         MemoryConnector()
                     }
+                    if (catchUpCandidates.isNotEmpty()) {
+                        CatchUpCard(catchUpCandidates.size, onClick = {
+                            if (canLoad && viewingMoment == null && rewindMonth == null) {
+                                catchUpSession = catchUpCandidates
+                            }
+                        })
+                        MemoryConnector()
+                    }
                     RewindCard(monthData.monthTitle, enabled = currentUser.uid.isNotBlank(), onPlay = playRewind)
                     MemoryConnector()
                 }
@@ -336,6 +358,11 @@ fun HistoryScreen(
 
         ScrollUnderTabHeader("Kỷ niệm", ambient.top, currentUser.profilePictureUrl, onOpenProfile, sharedProfileAvatar)
 
+        catchUpSession?.takeIf { tabActive && catchUpValid && it.isNotEmpty() }?.let { photos ->
+            MemoryDetailDialog(viewModel = viewModel, moment = photos.first(), historyMoments = photos,
+                onDismiss = { catchUpSession = null },
+                onReact = {}, catchUp = true)
+        }
         rewindMonth?.let { month ->
             val playlist = rewindMoments
             val dismiss = { rewindMonth = null }
@@ -1160,9 +1187,13 @@ fun MemoryDetailDialog(
     loadingOlder: Boolean = false,
     historyError: String? = null,
     onLoadOlder: () -> Unit = {},
-    onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null
+    onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null,
+    catchUp: Boolean = false
 ) {
-    val photos = remember(moment, historyMoments) { historyPhotos(historyMoments, moment) }
+    val photos = remember(moment, historyMoments, catchUp) {
+        val ordered = historyPhotos(historyMoments, moment)
+        if (catchUp) ordered.asReversed() else ordered
+    }
     val initialPage = remember(photos, moment.id) { photos.indexOfFirst { it.id == moment.id }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = initialPage) { photos.size }
     val scope = rememberCoroutineScope()
@@ -1231,7 +1262,8 @@ fun MemoryDetailDialog(
                     }
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(date.get(Calendar.YEAR).toString(), color = Color.White.copy(alpha = 0.60f),
+                        Text(if (catchUp) "Xem bù · ${pager.settledPage + 1}/${photos.size}" else date.get(Calendar.YEAR).toString(),
+                            color = Color.White.copy(alpha = 0.60f),
                             fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         Text("${date.get(Calendar.DAY_OF_MONTH)} tháng ${date.get(Calendar.MONTH) + 1}",
                             color = Color.White.copy(alpha = 0.90f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1259,17 +1291,24 @@ fun MemoryDetailDialog(
                                 .background(Color(0xFF1E1E20))) {
                                 val selected = page == pager.settledPage
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
+                                var posterReady by remember(photo.id, photo.thumbnailUrl) { mutableStateOf(false) }
+                                val playingPage = selected && !moving && mediaActive
+                                var videoReady by remember(photo.id, photo.videoUrl, playingPage) { mutableStateOf(false) }
+                                RecordCatchUpView(viewModel, currentUser.uid, photo,
+                                    ready = if (photo.videoUrl.isNullOrBlank()) posterReady else videoReady,
+                                    active = playingPage && !share && !delete)
                                 MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, photo.caption,
                                     Modifier.fillMaxSize()
                                         .then(photoZoom.gestureModifier(selected && mediaActive && photo.videoUrl.isNullOrBlank()))
                                         .then(if (selected && mediaActive && photo.videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
                                     contentScale = ContentScale.Crop,
-                                    onLoading = { posterLoading = true },
-                                    onSuccess = { posterLoading = false },
-                                    onError = { posterLoading = false })
+                                    onLoading = { posterLoading = true; posterReady = false },
+                                    onSuccess = { posterLoading = false; posterReady = true },
+                                    onError = { posterLoading = false; posterReady = false })
                                 if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
                                     MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur,
-                                        zoom = if (mediaActive) photoZoom else null)
+                                        zoom = if (mediaActive) photoZoom else null,
+                                        onFirstFrame = { videoReady = true }, onFailure = { videoReady = false })
                                 }
                                 // Only render captions actually attached to the Moment.
                                 // The timestamp below the photo is metadata, not an overlay.

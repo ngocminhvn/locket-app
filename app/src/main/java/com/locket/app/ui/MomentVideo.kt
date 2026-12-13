@@ -195,7 +195,8 @@ private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestu
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
     onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f,
     captionBlur: String? = null, zoom: PhotoZoomState? = null,
-    onLongPress: (() -> Unit)? = null) {
+    onLongPress: (() -> Unit)? = null, onFirstFrame: (() -> Unit)? = null) {
+    val latestFirstFrame by rememberUpdatedState(onFirstFrame)
     val latestMenu by rememberUpdatedState(onLongPress)
     val menuGesture = remember { { latestMenu?.invoke(); Unit } }
     val latestFinished by rememberUpdatedState(onFinished)
@@ -240,6 +241,9 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.playWhenReady = autoPlay
             player.prepare()
             onDispose { gestures.dispose(); player.removeListener(listener); player.release() }
+        }
+        if (onFirstFrame != null) LaunchedEffect(rendered, failed) {
+            if (rendered && !failed) latestFirstFrame?.invoke()
         }
         LaunchedEffect(player, muted) { player.volume = if (muted) 0f else 1f }
         LaunchedEffect(player, autoPlay, playbackSpeed) {
