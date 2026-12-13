@@ -3,6 +3,9 @@ package com.locket.app.ui.screens
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.LocalTabMediaActive
 import com.locket.app.ui.momentPrefetchWindow
+import com.locket.app.ui.MomentPrefetchWindow
+import coil3.imageLoader
+import coil3.request.SuccessResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -73,6 +77,7 @@ import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
 import com.locket.app.model.decodeBirthday
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.MomentVideo
 import com.locket.app.ui.components.liquidGlassEffect
@@ -140,18 +145,41 @@ fun HistoryScreen(
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
     var rewindAttempt by remember(currentUser.uid, rewindMonth) { mutableIntStateOf(0) }
     var rewindOptions by remember(currentUser.uid, rewindMonth) { mutableStateOf<RewindOptions?>(null) }
-    LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, tabActive, canLoad) {
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val rewindForeground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val rewindReady = rewindMoments != null
+    LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, rewindOptions, tabActive, canLoad, rewindForeground) {
         val month = rewindMonth ?: return@LaunchedEffect
         if (!tabActive) { rewindMonth = null; return@LaunchedEffect }
-        if (!canLoad) return@LaunchedEffect
-        rewindMoments = null
+        val options = rewindOptions ?: return@LaunchedEffect
+        if (!canLoad || !rewindForeground || rewindReady) return@LaunchedEffect
         rewindError = null
         try {
-            rewindMoments = viewModel.loadMonthlyRewind(currentUser.uid, month, zone, refresh = rewindAttempt > 0)
+            val all = viewModel.loadMonthlyRewind(currentUser.uid, month, zone, refresh = rewindAttempt > 1)
+            val selected = if (options.ownOnly) all.filter { it.userUid == currentUser.uid } else all
+            check(selected.isNotEmpty()) { "Không có Locket phù hợp trong tháng này." }
+            val sizePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+            val first = selected.first()
+            // Confirm the first still is actually decodable, then warm a bounded startup window.
+            if (first.videoUrl.isNullOrBlank()) {
+                check(first.thumbnailUrl.isNotBlank()) { "Không tải được ảnh đầu tiên" }
+                check(context.imageLoader.execute(photoRequest(context, first.thumbnailUrl, sizePx).build()) is SuccessResult) {
+                    "Không tải được ảnh đầu tiên"
+                }
+            }
+            val startup = selected.take(5)
+            viewModel.prefetchMomentWindow(MomentPrefetchWindow(
+                photos = startup.map { it.thumbnailUrl }.filter(String::isNotBlank).distinct(),
+                video = startup.firstNotNullOfOrNull { it.videoUrl?.takeIf(String::isNotBlank) }
+            ), sizePx)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            rewindMoments = selected
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { rewindError = e.message ?: "Không tải được Rewind" }
+        catch (e: Exception) {
+            rewindError = e.message ?: "Không tải được Rewind"
+            rewindOptions = null
+        }
     }
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
 
     val currentMonth = java.time.YearMonth.from(today)
     val oldestOwnMonth = index.oldestMonth
@@ -312,13 +340,16 @@ fun HistoryScreen(
             val dismiss = { rewindMonth = null }
             val options = rewindOptions
             if (options != null && !playlist.isNullOrEmpty()) {
-                val selected = remember(playlist, options, currentUser.uid) {
-                    if (options.ownOnly) playlist.filter { it.userUid == currentUser.uid } else playlist
-                }
-                if (selected.isNotEmpty()) RewindPlayer(selected, month, currentUser.uid, zone, options, onDismiss = dismiss)
-                else RewindOptionsDialog(month, playlist, currentUser.uid, rewindError, { rewindAttempt++ }, dismiss) { rewindOptions = it }
+                RewindPlayer(playlist, month, currentUser.uid, zone, options, viewModel, onDismiss = dismiss)
             } else {
-                RewindOptionsDialog(month, playlist, currentUser.uid, rewindError, { rewindAttempt++ }, dismiss) { rewindOptions = it }
+                RewindOptionsDialog(month, currentUser.uid, loading = options != null,
+                    error = rewindError, onDismiss = dismiss) {
+                    if (rewindOptions == null) {
+                        rewindError = null
+                        rewindAttempt++
+                        rewindOptions = it
+                    }
+                }
             }
         }
 
@@ -462,73 +493,94 @@ private data class RewindOptions(
 @Composable
 private fun RewindOptionsDialog(
     month: java.time.YearMonth,
-    moments: List<Moment>?,
     owner: String,
+    loading: Boolean,
     error: String?,
-    onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onPlay: (RewindOptions) -> Unit
 ) {
     var options by remember(month, owner) { mutableStateOf(RewindOptions()) }
-    val ownCount = moments?.count { it.userUid == owner }
-    val count = if (options.ownOnly) ownCount else moments?.size
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text("Rewind · Tháng ${month.monthValue}/${month.year}") },
-        text = {
+    var editing by remember(month, owner) { mutableStateOf(false) }
+    val details: (@Composable () -> Unit)? = if (editing || error != null) {
+        {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Nội dung", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !options.ownOnly, onClick = { options = options.copy(ownOnly = false) },
-                        label = { Text("Tất cả") })
-                    FilterChip(selected = options.ownOnly, onClick = { options = options.copy(ownOnly = true) },
-                        enabled = ownCount == null || ownCount > 0, label = { Text("Chỉ mình") })
+                if (editing) {
+                    Text("Nội dung", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !options.ownOnly, onClick = { options = options.copy(ownOnly = false) },
+                            label = { Text("Tất cả") })
+                        FilterChip(selected = options.ownOnly, onClick = { options = options.copy(ownOnly = true) },
+                            label = { Text("Chỉ mình") })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s", color = LocketYellow, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(value = options.imageDurationMs / 100f,
+                        onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
+                        valueRange = 3f..20f, steps = 16,
+                        colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("0,3s", style = MaterialTheme.typography.labelSmall)
+                        Text("2,0s", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Tốc độ video", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(options.videoSpeed.toString().replace('.', ',') + "×", color = LocketYellow, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(value = options.videoSpeed * 10f,
+                        onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
+                        valueRange = 5f..20f, steps = 14,
+                        colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("0,5×", style = MaterialTheme.typography.labelSmall)
+                        Text("2,0×", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s", color = LocketYellow, fontWeight = FontWeight.Bold)
+                if (error != null) com.locket.app.ui.components.FailureDetails(error,
+                    color = MaterialTheme.colorScheme.error)
+            }
+        }
+    } else null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tháng ${month.monthValue}/${month.year}", modifier = Modifier.weight(1f),
+                    fontWeight = FontWeight.Bold)
+                IconButton(enabled = !loading, onClick = { editing = !editing }) {
+                    Icon(Icons.Default.ContentCut, if (editing) "Ẩn tùy chỉnh" else "Tùy chỉnh Rewind")
                 }
-                Slider(value = options.imageDurationMs / 100f,
-                    onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
-                    valueRange = 3f..20f, steps = 16,
-                    colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("0,3s", style = MaterialTheme.typography.labelSmall)
-                    Text("2,0s", style = MaterialTheme.typography.labelSmall)
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Tốc độ video", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(options.videoSpeed.toString().replace('.', ',') + "×", color = LocketYellow, fontWeight = FontWeight.Bold)
-                }
-                Slider(value = options.videoSpeed * 10f,
-                    onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
-                    valueRange = 5f..20f, steps = 14,
-                    colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("0,5×", style = MaterialTheme.typography.labelSmall)
-                    Text("2,0×", style = MaterialTheme.typography.labelSmall)
-                }
-                when {
-                    error != null -> com.locket.app.ui.components.FailureDetails(error, color = MaterialTheme.colorScheme.error, onRetry = onRetry)
-                    moments == null -> Spacer(Modifier.height(22.dp))
-                    count == 0 -> Text("Không có Locket phù hợp trong tháng này.")
-                    else -> Text("$count Locket", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (error == null && moments?.isEmpty() == true) TextButton(onClick = onRetry) { Text("Thử lại") }
             }
         },
+        text = details,
         confirmButton = {
-            Button(onClick = { onPlay(options) }, enabled = (count ?: 0) > 0 && error == null,
-                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black)) {
-                Icon(Icons.Default.PlayArrow, null)
-                Text("Phát Rewind")
+            Button(
+                onClick = {
+                    editing = false
+                    onPlay(options)
+                },
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black)
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                } else {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text("Play")
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Hủy") } })
+        }
+    )
 }
 
 @Composable
 private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, owner: String,
-    zone: java.time.ZoneId, options: RewindOptions, onDismiss: () -> Unit) {
+    zone: java.time.ZoneId, options: RewindOptions, viewModel: LocketViewModel, onDismiss: () -> Unit) {
     val playlist = allMoments
     val speed = options.videoSpeed
     var exportOpen by remember { mutableStateOf(false) }
@@ -541,12 +593,29 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
     var finished by remember(playlist) { mutableStateOf(false) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    var countdown by remember(playlist) { mutableIntStateOf(3) }
+    LaunchedEffect(playlist, foreground) {
+        if (foreground) {
+            while (countdown > 0) {
+                delay(1000L)
+                countdown--
+            }
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(playlist, page, foreground, countdown == 0, finished) {
+        if (foreground && countdown == 0 && !finished && page > 0) {
+            viewModel.prefetchMomentWindow(
+                momentPrefetchWindow(playlist, page, (page + 1).coerceAtMost(playlist.lastIndex), true),
+                context.resources.displayMetrics.widthPixels.coerceAtLeast(1))
+        }
+    }
     val video = active.videoUrl?.takeIf { it.isNotBlank() }
     fun next() {
         if (page < playlist.lastIndex) page++ else { finished = true; playing = false }
     }
-    LaunchedEffect(active.id, ready, failed, playing, foreground, finished, speed) {
-        if (!playing || !foreground || finished) return@LaunchedEffect
+    LaunchedEffect(active.id, ready, failed, playing, foreground, finished, speed, countdown == 0) {
+        if (countdown > 0 || !playing || !foreground || finished) return@LaunchedEffect
         if (video == null && (ready || failed)) {
             delay(if (failed) 1500L else options.imageDurationMs)
             next()
@@ -564,7 +633,11 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
         "$weekday, THÁNG ${date.monthValue} ${date.dayOfMonth}"
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (countdown > 0) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Text(countdown.toString(), color = Color.White, fontSize = 80.sp, fontWeight = FontWeight.Bold)
+            }
+        } else Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
                 contentAlignment = Alignment.Center) {
                 val side = minOf(maxWidth, maxHeight)
