@@ -127,9 +127,10 @@ private suspend fun encodeAdaptive(
             else Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2,
                 side, side, Matrix().apply { setScale(scale, scale) }, true)
         try {
-            // Lossless is useful for smaller frames; larger noisy photos are
-            // unlikely to fit and would waste an expensive encoding pass.
-            if (!videoThumbnail && target <= 2048 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Lossless only for small frames: a camera-size frame almost
+            // never fits the limit losslessly, and the failed pass is the
+            // main reason the developing blur outlasts the original's.
+            if (!videoThumbnail && target <= 1020 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 attempts++
                 encodeWithinLimit(frame, Bitmap.CompressFormat.WEBP_LOSSLESS, 80)?.let {
                     onStats?.invoke(PhotoEncodingStats("WebP Lossless", null, attempts, SystemClock.elapsedRealtime() - started))
@@ -165,24 +166,23 @@ private suspend fun encodeAdaptive(
 }
 
 
-// Try maximum quality first. If oversized, predict the fitting quality
-// from the q100 output size (ln(size) grows ~linearly with quality) and
-// probe there first, then binary-search the remaining ladder interval.
-// The interval always contains every not-yet-excluded level and a fitting
-// probe still verifies higher levels, so the selected quality is exactly
-// the highest fitting ladder level the plain binary search would pick,
-// under the same approximate-monotonicity assumption. A wrong prediction
-// only costs encodes, never quality. Host benchmark (56 fixtures,
-// libwebp): -19% encodes on lossy-search cases, quality parity 56/56.
+// Probe q95 first: it is the highest ladder level and a single encode
+// finishes the common case, keeping the developing blur as short as the
+// original's. If oversized, predict the fitting quality from the q95
+// output size (ln(size) grows ~linearly with quality) and probe there
+// first, then binary-search the remaining ladder interval. The selected
+// quality is the highest fitting ladder level, under the same
+// approximate-monotonicity assumption as before; the only trade is
+// giving up q100/lossless on large frames for capture latency.
 internal fun findPhotoQuality(
     onSelected: ((Int) -> Unit)? = null,
     encode: (Int) -> Pair<ByteArray?, Long>
 ): ByteArray? {
-    val (maxBytes, maxSize) = encode(100)
-    if (maxBytes != null) { onSelected?.invoke(100); return maxBytes }
-    val levels = intArrayOf(65, 75, 85, 90, 95)
+    val (maxBytes, maxSize) = encode(95)
+    if (maxBytes != null) { onSelected?.invoke(95); return maxBytes }
+    val levels = intArrayOf(65, 75, 85, 90)
     val predicted = if (maxSize > ENCODE_TARGET) {
-        100.0 - kotlin.math.ln(maxSize.toDouble() / ENCODE_TARGET) / 0.0362
+        95.0 - kotlin.math.ln(maxSize.toDouble() / ENCODE_TARGET) / 0.0362
     } else {
         Double.NaN
     }

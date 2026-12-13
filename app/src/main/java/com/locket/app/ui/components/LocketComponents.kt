@@ -265,8 +265,10 @@ private fun BottomSideActionSlot(
     Box(
         // Same animation as the header on tab change: alpha follows pager
         // position and scale eases 0.85 -> 1 (locketHeaderTransition).
-        // No clip and no size transform, so the circle never squares off.
-        modifier = Modifier.size(54.dp).locketHeaderTransition(progress),
+        // Clip to the slot circle first: the glass layer otherwise draws
+        // past the 54 dp bounds during the transition and the button
+        // reads as squared off with a flat bottom.
+        modifier = Modifier.size(54.dp).clip(CircleShape).locketHeaderTransition(progress),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(
