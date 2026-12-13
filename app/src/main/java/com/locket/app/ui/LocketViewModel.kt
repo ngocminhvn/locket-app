@@ -601,7 +601,7 @@ class LocketViewModel(
         prefetchMomentWindow(MomentPrefetchWindow(emptyList(), null, urls.take(9)), sizePx)
 
     internal suspend fun prefetchDiskWindow(urls: List<String>) =
-        prefetchThumbnailWindow(urls, 1)
+        prefetchMomentWindow(MomentPrefetchWindow(emptyList(), null, urls.take(10)), 1)
 
     internal suspend fun prefetchMomentWindow(window: MomentPrefetchWindow, sizePx: Int) = withForegroundPrefetch {
         val app = LocketApplication.instance
@@ -622,7 +622,7 @@ class LocketViewModel(
             }
         }
         val queue = window.diskPhotos.asSequence().filter { it.isNotBlank() && it !in decoded }
-            .distinct().take(9).iterator()
+            .distinct().take(10).iterator()
         kotlinx.coroutines.coroutineScope {
             repeat(2) {
                 launch {

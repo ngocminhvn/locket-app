@@ -1209,6 +1209,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     var error by remember(owner, anchor) { mutableStateOf<String?>(null) }
     var loading by remember(owner, anchor) { mutableStateOf(true) }
     var ownPosted by remember(owner, anchor) { mutableStateOf(false) }
+    var currentWeekOwnPostId by remember(owner, anchor) { mutableStateOf<String?>(null) }
     val names = remember(friends) { friends.associateBy { it.uid } }
     var resolvedNames by remember(owner, anchor) {
         mutableStateOf<Map<String, Pair<String, String>>>(emptyMap())
@@ -1276,6 +1277,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         try {
             var rows = fetchWeek(anchor)
             ownPosted = rows.any { rollcallPostUser(it) == owner }
+            currentWeekOwnPostId = rows.firstOrNull { rollcallPostUser(it) == owner }?.string("uid")
             val target = pendingPost
             if (target != null && rows.none { it.string("uid") == target }) {
                 // A notification only carries post_uid, not its week. Search a
@@ -1312,12 +1314,21 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                 .mapNotNull { item.string(it) }.firstOrNull { it.startsWith("https://") }
         } }
     }
-    LaunchedEffect(owner, rollcallMedia, uploading, commentPost != null) {
+    // The current week's own post is an independent candidate, not an
+    // alias for the first visible list item. Never warm an older deep-link post as current.
+    val currentRollcallMedia = remember(posts, rollcallMedia, currentWeekOwnPostId) {
+        val id = currentWeekOwnPostId
+        if (id == null) emptyList() else rollcallMedia.getOrNull(
+            posts.indexOfFirst { it.string("uid") == id }
+        ).orEmpty()
+    }
+    LaunchedEffect(owner, rollcallMedia, currentRollcallMedia, uploading, commentPost != null) {
         if (uploading || commentPost != null || rollcallMedia.isEmpty()) return@LaunchedEffect
         snapshotFlow {
             val visible = rollcallListState.layoutInfo.visibleItemsInfo
             rollcallDiskPrefetchUrls(rollcallMedia,
-                visible.firstOrNull()?.index ?: -1, visible.lastOrNull()?.index ?: -1)
+                visible.firstOrNull()?.index ?: -1, visible.lastOrNull()?.index ?: -1,
+                currentRollcallMedia)
         }.collectLatest { urls -> viewModel.prefetchDiskWindow(urls) }
     }
     LaunchedEffect(posts, pendingPost) {

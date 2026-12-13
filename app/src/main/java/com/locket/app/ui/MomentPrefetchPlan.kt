@@ -37,10 +37,13 @@ internal fun momentPrefetchWindow(
 }
 
 /** Two images per nearby offscreen Rollcall post, in priority order. */
-internal fun rollcallDiskPrefetchUrls(posts: List<List<String>>, first: Int, last: Int): List<String> {
+internal fun rollcallDiskPrefetchUrls(
+    posts: List<List<String>>, first: Int, last: Int, currentUrls: List<String> = emptyList()
+): List<String> {
     if (first < 0 || last < first || last >= posts.size) return emptyList()
     val visible = (first..last).flatMap { posts[it].take(2) }.toSet()
-    return listOf(last + 1, first - 1, last + 2, first - 2)
+    val nearby = listOf(last + 1, first - 1, last + 2, first - 2)
         .flatMap { posts.getOrNull(it).orEmpty().take(2) }
-        .filter { it.startsWith("https://") && it !in visible }.distinct()
+    return (nearby + currentUrls.take(2))
+        .filter { it.startsWith("https://") && it !in visible }.distinct().take(10)
 }
