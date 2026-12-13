@@ -35,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -81,9 +80,8 @@ internal fun PhotoZoomHost(modifier: Modifier = Modifier, content: @Composable B
 /** Optional single-finger playback gestures; the existing two-finger zoom always wins. */
 internal interface VideoGestureControls {
     fun togglePlayback()
-    fun beginSeek(): Boolean
-    fun seekByFraction(fraction: Float)
-    fun endSeek()
+    fun beginFastForward(): Boolean
+    fun endFastForward()
 }
 
 internal class PhotoZoomState(
@@ -148,17 +146,31 @@ internal class PhotoZoomState(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var owns = false
-                var seeking = false
+                var fastForwarding = false
                 var singleCancelled = video != null && active
+                var longPressHandled = false
+                // Only the lower fifth of the video starts the temporary 2x playback.
+                val holdEligible = video != null && !singleCancelled && down.position.y >= size.height * 0.8f
+                val deadline = android.os.SystemClock.uptimeMillis() + viewConfiguration.longPressTimeoutMillis
                 try {
                     do {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val event = if (holdEligible && !singleCancelled && !longPressHandled) {
+                            val remaining = deadline - android.os.SystemClock.uptimeMillis()
+                            if (remaining > 0L) withTimeoutOrNull(remaining) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                            } else null
+                        } else awaitPointerEvent(PointerEventPass.Initial)
+                        if (event == null) {
+                            longPressHandled = true
+                            fastForwarding = video?.beginFastForward() == true
+                            continue
+                        }
                         val fingers = event.changes.count { it.pressed }
                         if (video != null && event.changes.any { it.id != down.id }) {
                             singleCancelled = true
-                            if (seeking) {
-                                video.endSeek()
-                                seeking = false
+                            if (fastForwarding) {
+                                video.endFastForward()
+                                fastForwarding = false
                             }
                         }
                         if (fingers >= 2) {
@@ -193,38 +205,33 @@ internal class PhotoZoomState(
                             val change = event.changes.firstOrNull { it.id == down.id }
                             if (change == null || change.isConsumed) {
                                 singleCancelled = true
-                                if (seeking) {
-                                    video.endSeek()
-                                    seeking = false
+                                if (fastForwarding) {
+                                    video.endFastForward()
+                                    fastForwarding = false
                                 }
+                            } else if (fastForwarding) {
+                                event.changes.forEach { it.consume() }
                             } else {
                                 val delta = change.position - down.position
                                 val held = change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis
-                                if (!seeking && delta.getDistance() > viewConfiguration.touchSlop) {
-                                    // A normal swipe belongs to the pager. Only a hold followed by
-                                    // a horizontal drag may claim the video scrub.
-                                    seeking = change.pressed && held && abs(delta.x) > abs(delta.y) && video.beginSeek()
-                                    singleCancelled = !seeking
-                                }
-                                if (seeking) {
-                                    video.seekByFraction(delta.x / size.width.coerceAtLeast(1).toFloat())
-                                    event.changes.forEach { it.consume() }
-                                } else if (!singleCancelled && !change.pressed) {
-                                    if (!held) {
+                                if (delta.getDistance() > viewConfiguration.touchSlop) {
+                                    singleCancelled = true
+                                } else if (!change.pressed) {
+                                    if (!held && !longPressHandled) {
                                         video.togglePlayback()
                                         change.consume()
                                     }
                                     singleCancelled = true
                                 }
                             }
-                            if (!seeking && !singleCancelled && event.changes.any { it.pressed }) {
+                            if (!fastForwarding && !singleCancelled && event.changes.any { it.pressed }) {
                                 val finalEvent = awaitPointerEvent(PointerEventPass.Final)
                                 if (finalEvent.changes.any { it.isConsumed }) singleCancelled = true
                             }
                         }
-                    } while (event.changes.any { it.pressed })
+                    } while (event == null || event.changes.any { it.pressed })
                 } finally {
-                    if (seeking) video?.endSeek()
+                    if (fastForwarding) video?.endFastForward()
                     if (owns) release()
                 }
             }

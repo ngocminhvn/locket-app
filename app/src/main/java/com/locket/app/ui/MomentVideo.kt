@@ -1,7 +1,6 @@
 package com.locket.app.ui
 
 import android.content.Context
-import android.os.SystemClock
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
@@ -149,63 +148,43 @@ private object VideoSoundPreference {
     }
 }
 
-/** Scrub the existing player, at most ten seeks per second plus the final position. */
+/** Temporarily play at 2x while the viewer holds the lower edge. No seek or player restart. */
 private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestureControls {
     private var disposed = false
-    private var seeking = false
+    private var fastForwarding = false
     private var resumePlayback = false
-    private var startMs = 0L
-    private var durationMs = 0L
-    private var targetMs = 0L
-    private var sentMs = 0L
-    private var lastSeekAt = 0L
+    private var originalSpeed = 1f
 
     override fun togglePlayback() {
-        if (!disposed && player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) {
+        if (!disposed && !fastForwarding && player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) {
             player.playWhenReady = !player.playWhenReady
         }
     }
 
-    override fun beginSeek(): Boolean {
-        if (disposed || seeking ||
-            !player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) ||
-            !player.isCurrentMediaItemSeekable || player.duration <= 0L) return false
-        durationMs = player.duration
-        startMs = player.currentPosition.coerceIn(0L, durationMs - 1L)
-        targetMs = startMs
-        sentMs = startMs
-        lastSeekAt = SystemClock.elapsedRealtime() - 100L
+    override fun beginFastForward(): Boolean {
+        if (disposed || fastForwarding ||
+            !player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) ||
+            !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return false
         resumePlayback = player.playWhenReady
-        seeking = true
-        player.pause()
+        originalSpeed = player.playbackParameters.speed
+        fastForwarding = true
+        player.setPlaybackSpeed(2f)
+        player.play()
         return true
     }
 
-    override fun seekByFraction(fraction: Float) {
-        if (disposed || !seeking || !fraction.isFinite()) return
-        targetMs = (startMs + (fraction.coerceIn(-1f, 1f) * durationMs.toDouble()).toLong())
-            .coerceIn(0L, durationMs - 1L)
-        val now = SystemClock.elapsedRealtime()
-        if (targetMs != sentMs && now - lastSeekAt >= 100L &&
-            player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
-            player.seekTo(targetMs)
-            sentMs = targetMs
-            lastSeekAt = now
+    override fun endFastForward() {
+        if (disposed || !fastForwarding) return
+        fastForwarding = false
+        if (!resumePlayback) player.pause()
+        if (player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+            player.setPlaybackSpeed(originalSpeed)
         }
-    }
-
-    override fun endSeek() {
-        if (disposed || !seeking) return
-        seeking = false
-        if (targetMs != sentMs && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
-            player.seekTo(targetMs)
-        }
-        player.playWhenReady = resumePlayback
     }
 
     fun dispose() {
         disposed = true
-        seeking = false
+        fastForwarding = false
     }
 }
 
@@ -270,7 +249,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             label = "videoFirstFrame"
         )
         Box(modifier) {
-            // Capture only the media layer; the existing sound control stays outside zoom/seek.
+            // Capture only the media layer; the existing sound control stays outside zoom/playback gestures.
             Box(Modifier.fillMaxSize()
                 .then(zoom?.gestureModifier(rendered && !failed, video = gestures) ?: Modifier)
                 .then(if (zoom != null) zoom.imageModifier() else Modifier)) {
