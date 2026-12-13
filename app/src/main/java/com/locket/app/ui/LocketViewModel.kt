@@ -395,47 +395,6 @@ class LocketViewModel(
         sessionManager.writeAux(owner, "moment-view-receipts-disabled", if (enabled) null else "true")
     }
 
-    // Local viewing history is independent of the optional server receipt.
-    // Keep only a bounded set of real displayed IDs, scoped to account/generation.
-    private val _catchUpRevision = MutableStateFlow(0L)
-    internal val catchUpRevision = _catchUpRevision.asStateFlow()
-    private var catchUpAccount: Pair<String, Long>? = null
-    private val catchUpSeen = linkedSetOf<String>()
-
-    private fun loadCatchUpSeen(owner: String) {
-        val account = owner to sessionManager.avatarGeneration
-        if (catchUpAccount == account) return
-        catchUpAccount = account
-        catchUpSeen.clear()
-        catchUpSeen.addAll(sessionManager.readAux(owner, "catch-up-seen-v1").orEmpty()
-            .lineSequence().filter { it.isNotBlank() }.take(512).toList())
-    }
-
-    internal fun catchUpCandidates(owner: String, rows: List<Moment>, nowMs: Long): List<Moment> {
-        if (owner.isBlank() || !activeAccount(owner)) return emptyList()
-        loadCatchUpSeen(owner)
-        return rows.asSequence().filter {
-            it.userUid.isNotBlank() && it.userUid != owner && !it.isLocal &&
-                it.id.isNotBlank() && it.id !in deletedMomentIds && it.userUid !in hiddenFriendUids &&
-                it.thumbnailUrl.isNotBlank() && it.timestampMs in (nowMs - 7 * 86_400_000L)..nowMs &&
-                android.net.Uri.encode(it.id) !in catchUpSeen
-        }.distinctBy { it.id }.sortedWith(compareBy<Moment> { it.timestampMs }.thenBy { it.id })
-            .take(120).toList()
-    }
-
-    internal fun recordCatchUpView(owner: String, generation: Long, momentId: String) {
-        if (!activeAccount(owner) || !foreground || sessionManager.avatarGeneration != generation) return
-        val moment = momentIndex.value[momentId] ?: return
-        if (moment.userUid == owner || moment.userUid.isBlank() || moment.isLocal ||
-            moment.id in deletedMomentIds || moment.userUid in hiddenFriendUids) return
-        loadCatchUpSeen(owner)
-        val id = android.net.Uri.encode(momentId)
-        if (!catchUpSeen.add(id)) return
-        while (catchUpSeen.size > 512) catchUpSeen.remove(catchUpSeen.first())
-        sessionManager.writeAux(owner, "catch-up-seen-v1", catchUpSeen.joinToString("\n"))
-        _catchUpRevision.value++
-    }
-
     fun markMomentViewed(momentUid: String) {
         val owner = sessionManager.currentUser.uid
         val generation = sessionManager.avatarGeneration
@@ -3610,9 +3569,6 @@ class LocketViewModel(
         viewedMomentUids.clear()
         momentViewsInFlight.clear()
         receiptAccount = null
-        catchUpSeen.clear()
-        catchUpAccount = null
-        _catchUpRevision.value++
         _momentViewCounts.value = emptyMap()
         _momentViewers.value = emptyMap()
         _momentViewCursors.value = emptyMap()

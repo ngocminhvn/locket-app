@@ -166,11 +166,6 @@ fun HomeMomentScreen(
                 if (currentMoment != null) {
                     val videoUrl = currentMoment.videoUrl
                     var imageLoading by remember(currentMoment.thumbnailUrl) { mutableStateOf(true) }
-                    var posterReady by remember(currentMoment.id, currentMoment.thumbnailUrl) { mutableStateOf(false) }
-                    var videoReady by remember(currentMoment.id, videoUrl, isActive) { mutableStateOf(false) }
-                    RecordCatchUpView(viewModel, currentUser.uid, currentMoment,
-                        ready = if (videoUrl.isNullOrBlank()) posterReady else videoReady,
-                        active = isActive && menuAction == null && gridTransition?.running != true)
                     val imagePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
                     MediaAsyncImage(
                         model = remember(currentMoment.thumbnailUrl, imagePx) {
@@ -181,19 +176,17 @@ fun HomeMomentScreen(
                             .then(photoZoom.gestureModifier(isActive && videoUrl.isNullOrBlank()))
                             .then(if (isActive && videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
                         contentScale = ContentScale.Crop,
-                        onLoading = { imageLoading = true; posterReady = false },
+                        onLoading = { imageLoading = true },
                         onSuccess = {
                             imageLoading = false
-                            posterReady = true
                             gridTransition?.painter(MomentSurface.Feed, currentMoment.id, it.painter)
                         },
-                        onError = { imageLoading = false; posterReady = false }
+                        onError = { imageLoading = false }
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {
                         key(currentMoment.id) {
                             MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur,
-                                zoom = photoZoom, onLongPress = { if (!photoZoom.active) menuAction = "menu" },
-                                onFirstFrame = { videoReady = true }, onFailure = { videoReady = false })
+                                zoom = photoZoom, onLongPress = { if (!photoZoom.active) menuAction = "menu" })
                         }
                     }
 
