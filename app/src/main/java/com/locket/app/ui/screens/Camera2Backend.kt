@@ -547,7 +547,10 @@ internal class Camera2Engine(
             // the viewfinder is live again behind the review transition.
             if (!closed.get()) {
                 val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
-                createSession(surfaces, gen) { startPreviewRepeating() }
+                createSession(surfaces, gen) { configured ->
+                    if (configured) startPreviewRepeating()
+                    else fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không khôi phục được preview Camera2")
+                }
             }
             val finalize = recordFinalize
             recordFinalize = null
@@ -573,7 +576,10 @@ internal class Camera2Engine(
             recordingActive = false
             if (!closed.get() && device != null) {
                 val surfaces = listOfNotNull(previewSurface, imageReader?.surface)
-                createSession(surfaces, generation) { startPreviewRepeating() }
+                createSession(surfaces, generation) { configured ->
+                    if (configured) startPreviewRepeating()
+                    else fail(CameraOpenFailure.SESSION_CONFIGURATION, "Không khôi phục được preview Camera2")
+                }
             }
         }
         if (finalize != null) textureView.post { finalize(error) }
@@ -584,7 +590,9 @@ internal class Camera2Engine(
         if (closed.get() || device != null) return
         val gen = generation
         handler?.post {
-            if (closed.get() || gen != generation) return@post
+            // Surface availability and open() may both enqueue an opening.
+            // Check ownership on the worker before allocating any surfaces.
+            if (closed.get() || gen != generation || openingOrOpen) return@post
             try {
                 val cameraId = selectCameraId()
                     ?: run {
