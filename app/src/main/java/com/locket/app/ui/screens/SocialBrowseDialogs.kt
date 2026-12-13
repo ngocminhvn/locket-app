@@ -362,11 +362,15 @@ internal fun GroupsBrowseDialog(
             }
         } else {
             val active = id ?: return
-            write("groupChatOp", JsonObject().apply {
-                addProperty("type", "sendMessage"); addProperty("group_id", active)
-                addProperty("client_token", java.util.UUID.randomUUID().toString())
-                add("intensity", com.google.gson.JsonNull.INSTANCE); addProperty("message", content)
-            }) { message = "" }
+            busy = true
+            scope.launch {
+                try {
+                    viewModel.sendGroupText(owner, active, content).onSuccess {
+                        if (id == active && message.trim() == content) message = ""
+                    }.onFailure { groupFailure(it.message) }
+                    revision++
+                } finally { busy = false }
+            }
         }
     }
 
@@ -383,8 +387,11 @@ internal fun GroupsBrowseDialog(
         api.groupCall("getGroupMessages", args, owner).onSuccess { data ->
             if (id != active) return@onSuccess
             if (data.get("messages")?.isJsonArray != true) { groupFailure("Phản hồi tin nhắn không hợp lệ") { revision++ }; return@onSuccess }
+            val incoming = data.rows("messages")
+            viewModel.reconcileGroupSends(owner, active, incoming)
+            if (id != active || viewModel.currentUser.value.uid != owner) return@onSuccess
             val removed = data.get("removed_message_ids")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }?.toSet().orEmpty()
-            records = (data.rows("messages") + records).filter { it.string("id") != null && it.string("id") !in removed }
+            records = (incoming + records).filter { it.string("id") != null && it.string("id") !in removed }
                 .distinctBy { it.string("id") }.sortedByDescending { it.long("created_at") ?: 0L }
             if (before != null || cursor == null) cursor = data.long("before_timestamp")?.takeIf { before == null || it < before }
         }.onFailure { if (id == active) groupFailure(it.message) { revision++ } }

@@ -60,6 +60,15 @@ class SessionManager(context: Context) {
         if (owner.isNotBlank() && currentUser.uid == owner) prefs.edit().putString("aux:${owner}:${key}", json).apply()
     }
 
+    // Used for write-ahead command journals, not ordinary cache writes.
+    // Call on IO; the account-transition monitor makes the check and commit atomic.
+    @Synchronized
+    internal fun writeAuxDurably(owner: String, generation: Long, key: String, json: String): Boolean {
+        if (owner.isBlank() || !isLoggedIn || roomCacheClearPending ||
+            currentUser.uid != owner || avatarGeneration != generation) return false
+        return prefs.edit().putString("aux:${owner}:${key}", json).commit()
+    }
+
     var savedEmail: String?
         get() = prefs.getString("saved_email", null)
         set(value) = prefs.edit().putString("saved_email", value).apply()

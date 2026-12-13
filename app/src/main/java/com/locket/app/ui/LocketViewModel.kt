@@ -1056,6 +1056,106 @@ class LocketViewModel(
         }
     }
 
+    // Send-only write-ahead journal. Keep only the token, membership and text
+    // fingerprint (no message body); unresolved sends are never replayed.
+    private val groupSendLock = Mutex()
+    private val groupSendJournalKey = "group-send-journal-v1"
+    private data class GroupSendEntry(val token: String, val groupId: String, val membership: Long, val digest: String)
+
+    private fun groupSendEntries(owner: String): List<GroupSendEntry> {
+        val rows = org.json.JSONArray(sessionManager.readAux(owner, groupSendJournalKey) ?: "[]")
+        check(rows.length() <= 128) { "Nhật ký gửi nhóm không hợp lệ" }
+        return List(rows.length()) { index ->
+            val row = rows.getJSONObject(index)
+            GroupSendEntry(row.getString("token"), row.getString("group"), row.getLong("membership"), row.getString("digest"))
+        }
+    }
+
+    private suspend fun saveGroupSendEntries(owner: String, generation: Long, rows: List<GroupSendEntry>): Boolean =
+        withContext(Dispatchers.IO) {
+            val json = org.json.JSONArray()
+            rows.forEach { row ->
+                json.put(org.json.JSONObject().put("token", row.token).put("group", row.groupId)
+                    .put("membership", row.membership).put("digest", row.digest))
+            }
+            sessionManager.writeAuxDurably(owner, generation, groupSendJournalKey, json.toString())
+        }
+
+    private fun groupWireString(row: JsonObject, key: String): String? =
+        row.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
+
+    private fun currentGroupMembership(owner: String, groupId: String, rows: List<JsonObject>): Long? {
+        val group = rows.firstOrNull { groupWireString(it, "id") == groupId } ?: return null
+        if (group.get("removed_at")?.let { !it.isJsonNull } == true) return null
+        val member = group.get("users")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.firstOrNull { it.isJsonObject && groupWireString(it.asJsonObject, "user_id") == owner }
+            ?.asJsonObject ?: return null
+        return member.get("joined_at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+            ?.asString?.toLongOrNull()?.takeIf { it > 0 }
+    }
+
+    internal suspend fun sendGroupText(owner: String, groupId: String, content: String): Result<JsonObject> =
+        groupSendLock.withLock {
+            val generation = sessionManager.avatarGeneration
+            fun active() = activeAccount(owner) && sessionManager.avatarGeneration == generation
+            try {
+                check(active() && owner.isNotBlank() && groupId.isNotBlank() && content.isNotBlank()) { "Thao tác nhóm không hợp lệ" }
+                // Require a fresh membership before creating a command. Raw Long
+                // is compared as received; no guess about its timestamp unit.
+                val groups = refreshGroupRows(owner).getOrThrow()
+                check(active()) { "Phiên đăng nhập đã thay đổi" }
+                val membership = currentGroupMembership(owner, groupId, groups)
+                    ?: error("Chưa xác minh được tư cách thành viên nhóm")
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(content.toByteArray(Charsets.UTF_8))
+                    .let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+                // A verified new membership invalidates old commands for this group.
+                val rows = groupSendEntries(owner).filterNot { it.groupId == groupId && it.membership != membership }
+                check(rows.none { it.groupId == groupId && it.membership == membership && it.digest == digest }) {
+                    "Tin nhắn này chưa được xác nhận. Hãy tải lại nhóm để kiểm tra; app không tự gửi lại vì có thể bị trùng."
+                }
+                check(rows.size < 128) { "Còn quá nhiều lệnh gửi nhóm chưa xác nhận; hãy tải lại các cuộc trò chuyện" }
+                val token = java.util.UUID.randomUUID().toString()
+                check(saveGroupSendEntries(owner, generation, rows + GroupSendEntry(token, groupId, membership, digest))) {
+                    "Không lưu được nhật ký gửi nhóm"
+                }
+                check(active()) { "Phiên đăng nhập đã thay đổi" }
+                val ack = apiClient.groupCall("groupChatOp", JsonObject().apply {
+                    addProperty("type", "sendMessage")
+                    addProperty("group_id", groupId)
+                    addProperty("client_token", token)
+                    addProperty("message", content)
+                    add("intensity", com.google.gson.JsonNull.INSTANCE)
+                    add("moment_id", com.google.gson.JsonNull.INSTANCE)
+                }, owner).getOrThrow()
+                check(active()) { "Phiên đăng nhập đã thay đổi" }
+                check(groupWireString(ack, "id") != null) { "Máy chủ chưa xác nhận ID tin nhắn; hãy tải lại nhóm" }
+                // If cleanup fails, retain the unresolved token; a later server
+                // echo can reconcile it. Never turn a confirmed send into retry.
+                saveGroupSendEntries(owner, generation, rows)
+                Result.success(ack)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Result.failure(e) }
+        }
+
+    internal suspend fun reconcileGroupSends(owner: String, groupId: String, messages: List<JsonObject>) {
+        groupSendLock.withLock {
+            val generation = sessionManager.avatarGeneration
+            if (!activeAccount(owner)) return@withLock
+            val tokens = messages.mapNotNullTo(HashSet()) {
+                if (groupWireString(it, "user_id") == owner && groupWireString(it, "id") != null)
+                    groupWireString(it, "client_token") else null
+            }
+            if (tokens.isEmpty()) return@withLock
+            try {
+                val entries = groupSendEntries(owner)
+                val remaining = entries.filterNot { it.groupId == groupId && it.token in tokens }
+                if (remaining.size != entries.size) saveGroupSendEntries(owner, generation, remaining)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Keep the journal; never replay or erase an ambiguous send. */ }
+        }
+    }
+
     internal fun requestGroupRefresh() {
         val account = sessionManager.currentUser.uid
         if (foreground && activeAccount(account) && account.isNotBlank()) {
