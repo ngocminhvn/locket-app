@@ -223,15 +223,17 @@ fun ChatDetailScreen(
         }.toMap()
     }
     val latestPhoto = photoRows.values.firstOrNull()
-    val conversationUrl by remember(listState, photoRows, latestPhoto, headerHeight, composerHeight, density) {
+    val conversationUrl by remember(listState, photoRows, latestPhoto, topPadding, bottomPadding, density) {
         derivedStateOf {
             val layout = listState.layoutInfo
-            val top = layout.viewportStartOffset + with(density) { topPadding.roundToPx() }
-            val bottom = layout.viewportEndOffset - with(density) { bottomPadding.roundToPx() }
+            // Reverse layout measures item offsets from the bottom. Before/after
+            // padding therefore correspond to composer/header respectively.
+            val start = layout.viewportStartOffset + layout.beforeContentPadding
+            val end = layout.viewportEndOffset - layout.afterContentPadding
             layout.visibleItemsInfo.asSequence()
                 .mapNotNull { item ->
                     val url = photoRows[item.key] ?: return@mapNotNull null
-                    val visible = (minOf(item.offset + item.size, bottom) - maxOf(item.offset, top)).coerceAtLeast(0)
+                    val visible = (minOf(item.offset + item.size, end) - maxOf(item.offset, start)).coerceAtLeast(0)
                     if (visible > 0) url to visible else null
                 }.maxByOrNull { it.second }?.first ?: latestPhoto
         }
