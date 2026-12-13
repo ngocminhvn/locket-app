@@ -1,2 +1,2 @@
-Build Dev: bottom nav side actions fade by pager position, instant capture review
-Source: da8d29b
+Build Dev: bottom nav side buttons fade without size clip
+Source: 6d6519c

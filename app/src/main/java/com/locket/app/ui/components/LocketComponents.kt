@@ -1,6 +1,7 @@
 package com.locket.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -267,8 +268,6 @@ private fun BottomSideActionSlot(
         modifier = Modifier.size(54.dp).graphicsLayer {
             val fraction = progress().coerceIn(0f, 1f)
             alpha = fraction * fraction * (3f - 2f * fraction)
-            shape = CircleShape
-            clip = true
         },
         contentAlignment = Alignment.Center
     ) {
@@ -285,10 +284,17 @@ private fun BottomSideActionSlot(
                 // compare against the current action), so this is visual only.
                 val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
                 val duration = if (progress() < 0.95f) 0 else if (geometryChanges) 150 else 90
+                // sizeTransform = null: the default size animation clips
+                // the outgoing circle flat at the bottom mid-transition,
+                // which read as a squared-off button. Fade only.
                 if (geometryChanges) {
-                    fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
+                    ContentTransform(fadeIn(tween(duration)), fadeOut(tween(duration)), sizeTransform = null)
                 } else {
-                    fadeIn(tween(duration, delayMillis = duration)) togetherWith fadeOut(tween(duration))
+                    ContentTransform(
+                        fadeIn(tween(duration, delayMillis = duration)),
+                        fadeOut(tween(duration)),
+                        sizeTransform = null
+                    )
                 }
             },
             label = "bottomSideAction"
