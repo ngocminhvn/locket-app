@@ -529,10 +529,12 @@ internal fun rememberMomentReviewSlots(
                             modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0x99000000)))
                     }
                 }
-                DevelopingMediaOverlay(
-                    active = galleryCropState == null && videoFile == null && previewBitmap == null && !previewFailed,
-                    bitmap = exportBitmap, modifier = Modifier.matchParentSize()
-                )
+                // No developing blur for a normal photo: the captured frame
+                // above is already sharp and identical to what the preview
+                // showed, so review reads as instant. Processing continues
+                // in the background, the exact upload preview replaces the
+                // source frame when ready, and Send stays gated on it
+                // (or queues, see controls) — the sent file is unchanged.
                 if (videoFile == null && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -573,21 +575,34 @@ internal fun rememberMomentReviewSlots(
                 }
                 val canSend = cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
                 val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
-                MomentSendButton(
-                    enabled = canSend,
-                    normalAppearance = canSend || preparingPhoto || isPosting,
-                    posting = isPosting,
-                    description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
-                    onClick = {
-                        val recipients = when {
-                            streakRecovery -> emptyList()
-                            selfOnly || selectedGroupId != null -> emptyList()
-                            sendAll -> emptyList()
-                            else -> selected.toList()
-                        }
-                        onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+                // Tapping Send while the photo is still processing queues
+                // the send instead of doing nothing: it fires the moment
+                // the exact upload file is ready, with the recipient and
+                // caption state as they stand then. Closing review first
+                // discards the queue with this composition.
+                var pendingSend by remember { mutableStateOf(false) }
+                fun performSend() {
+                    val recipients = when {
+                        streakRecovery -> emptyList()
+                        selfOnly || selectedGroupId != null -> emptyList()
+                        sendAll -> emptyList()
+                        else -> selected.toList()
                     }
+                    onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
+                        com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+                }
+                LaunchedEffect(pendingSend, canSend) {
+                    if (pendingSend && canSend) {
+                        pendingSend = false
+                        performSend()
+                    }
+                }
+                MomentSendButton(
+                    enabled = canSend || preparingPhoto,
+                    normalAppearance = canSend || preparingPhoto || isPosting,
+                    posting = isPosting || pendingSend,
+                    description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
+                    onClick = { if (preparingPhoto) pendingSend = true else performSend() }
                 )
                 IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {

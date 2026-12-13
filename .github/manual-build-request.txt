@@ -1,2 +1,2 @@
-Build Dev: seamless capture chrome crossfade, fixed review geometry, bottom nav fade
-Source: e4559c5
+Build Dev: bottom nav side actions fade by pager position, instant capture review
+Source: da8d29b

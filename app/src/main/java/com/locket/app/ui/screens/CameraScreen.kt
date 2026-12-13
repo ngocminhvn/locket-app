@@ -2448,7 +2448,10 @@ private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier =
 private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(150)),
+        // Review chrome appears at full opacity in the same frame the
+        // capture lands, like the original; only the outgoing camera
+        // chrome fades underneath it. Exit still fades for caption editing.
+        enter = fadeIn(tween(0)),
         exit = fadeOut(tween(150))
     ) {
         content()

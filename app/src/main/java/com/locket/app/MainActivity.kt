@@ -857,14 +857,21 @@ class MainActivity : ComponentActivity() {
                                         newMoments = newMoments,
                                         showNewChatAction = headerPage == 2,
                                         onNewChatClick = { newChatOpen = true },
-                                        sideTransitionProgress = { headerProgress() * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f },
-                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
-                                        trailingShapeDuringGesture = {
-                                            // Share and compose occupy the same 54 dp slot.
-                                            // Only scale when a slot appears/disappears.
+                                        // Side actions follow the real pager position:
+                                        // grid/share exist only near Home (page 1),
+                                        // new-chat only near Chat (page 2). The old
+                                        // per-page offset progress faded them out
+                                        // mid-swipe then back in on the next tab.
+                                        sideTransitionProgress = {
                                             val position = pager.currentPage + pager.currentPageOffsetFraction
-                                            !(position > 1f && feedChrome && !isGrid)
-                                        }
+                                            val home = (1f - 2f * kotlin.math.abs(position - 1f)).coerceIn(0f, 1f)
+                                            val chat = (1f - 2f * kotlin.math.abs(position - 2f)).coerceIn(0f, 1f)
+                                            maxOf(
+                                                home * if (headerPage == 1 && !isGrid) homeVerticalProgress else 1f,
+                                                chat
+                                            )
+                                        },
+                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady)
                                     )
                                 }
                             }

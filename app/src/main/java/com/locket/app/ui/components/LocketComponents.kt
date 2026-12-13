@@ -259,16 +259,14 @@ private enum class SideAction { None, Grid, Share, NewChat }
 private fun BottomSideActionSlot(
     action: SideAction,
     progress: () -> Float,
-    shapeDuringGesture: () -> Boolean = { true },
     content: @Composable (SideAction) -> Unit
 ) {
     Box(
+        // Pure fade tied to pager position. No scale: shrinking side
+        // buttons while swiping read as a glitch, not a transition.
         modifier = Modifier.size(54.dp).graphicsLayer {
             val fraction = progress().coerceIn(0f, 1f)
             alpha = fraction * fraction * (3f - 2f * fraction)
-            val scale = if (shapeDuringGesture()) chromeScale(fraction) else 1f
-            scaleX = scale
-            scaleY = scale
             shape = CircleShape
             clip = true
         },
@@ -279,13 +277,14 @@ private fun BottomSideActionSlot(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
             transitionSpec = {
-                // Side actions always fade, even mid-swipe: forcing a zero
-                // duration while the pager moves made grid/share/new-chat
-                // pop out in one frame instead of fading with the gesture.
+                // During a swipe the position-driven alpha above is the
+                // animation and the action flips while alpha is near zero,
+                // so swap instantly. A timed fade only applies to flips
+                // that happen at rest (grid open/close, camera/feed settle).
                 // The fading-out action is already inert (enabled checks
                 // compare against the current action), so this is visual only.
                 val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
-                val duration = if (geometryChanges) 150 else 90
+                val duration = if (progress() < 0.95f) 0 else if (geometryChanges) 150 else 90
                 if (geometryChanges) {
                     fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
                 } else {
@@ -314,7 +313,6 @@ fun FeedBottomBar(
     onNewChatClick: () -> Unit = {},
     sideTransitionProgress: () -> Float = { 1f },
     sideActionsEnabled: Boolean = true,
-    trailingShapeDuringGesture: () -> Boolean = { true },
     ambientBase: Color? = null
 ) {
     val sideGlass = rememberLocketSideNavigationGlass(ambientBase)
@@ -374,7 +372,7 @@ fun FeedBottomBar(
             showNewChatAction -> SideAction.NewChat
             else -> SideAction.None
         }
-        BottomSideActionSlot(trailingAction, sideTransitionProgress, trailingShapeDuringGesture) { displayed ->
+        BottomSideActionSlot(trailingAction, sideTransitionProgress) { displayed ->
             when (displayed) {
                 SideAction.Share -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled && trailingAction == displayed,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
