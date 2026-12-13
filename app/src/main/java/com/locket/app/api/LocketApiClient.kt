@@ -523,7 +523,7 @@ class LocketApiClient(
                     username = optString(u, "username"),
                     displayName = displayName,
                     profilePictureUrl = profileAvatar(u) ?: previousOwnAvatar,
-                    badge = optString(u, "badge").ifBlank { "gold" },
+                    badge = optString(u, "badge"),
                     birthdayMdd = parseBirthday(u, requireShared = false)
                 )
                 return@withContext Result.success(user)
@@ -551,7 +551,7 @@ class LocketApiClient(
                     displayName = displayName,
                     email = extractString(fields, "email"),
                     profilePictureUrl = profileAvatar(fields, firestore = true) ?: previousOwnAvatar,
-                    badge = extractString(fields, "badge").ifBlank { "gold" },
+                    badge = extractString(fields, "badge"),
                     birthdayMdd = if (userUid == getUid()) parseFirestoreBirthday(fields) else null
                 )
                 Result.success(user)

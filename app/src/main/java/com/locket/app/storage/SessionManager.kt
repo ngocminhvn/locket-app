@@ -303,7 +303,7 @@ class SessionManager(context: Context) {
             username = "",
             displayName = "",
             profilePictureUrl = "",
-            badge = "gold"
+            badge = ""
         )
     }
 

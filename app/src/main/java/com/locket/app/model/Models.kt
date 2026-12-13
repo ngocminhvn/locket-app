@@ -6,7 +6,8 @@ data class User(
     val displayName: String = "",
     val email: String = "",
     val profilePictureUrl: String = "",
-    val badge: String = "gold",
+    // Server badge only; local appearance is stored separately.
+    val badge: String = "",
     val birthdayMdd: Int? = null
 )
 

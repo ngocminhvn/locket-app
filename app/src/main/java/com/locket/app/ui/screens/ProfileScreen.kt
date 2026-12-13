@@ -327,7 +327,7 @@ fun ProfileScreen(
                         Icon(Icons.Default.Favorite, null, tint = LocketBlack, modifier = Modifier.size(14.dp).background(LocketYellow, CircleShape))
                     }
                 },
-                title = "Huy hiệu Locket Gold",
+                title = "Huy hiệu Gold (trên máy)",
                 trailing = {
                     Switch(
                         checked = goldBadgeActive,
