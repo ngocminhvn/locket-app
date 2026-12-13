@@ -87,6 +87,7 @@ fun HomeMomentScreen(
     ambientBase: Color? = null
 ) {
     val context = LocalContext.current
+    val gridTransition = LocalMomentGridTransition.current
     val friends by viewModel.friends.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val momentViewCounts by viewModel.momentViewCounts.collectAsStateWithLifecycle()
@@ -135,6 +136,7 @@ fun HomeMomentScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1.0f)
+                    .then(momentTransitionModifier(MomentSurface.Feed, currentMoment?.id, measure = isActive))
                     .clip(RoundedCornerShape(46.dp))
                     .background(Color(0xFF1E1E1E))
                     .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
@@ -174,7 +176,10 @@ fun HomeMomentScreen(
                             .then(if (isActive && videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
                         contentScale = ContentScale.Crop,
                         onLoading = { imageLoading = true },
-                        onSuccess = { imageLoading = false },
+                        onSuccess = {
+                            imageLoading = false
+                            gridTransition?.painter(MomentSurface.Feed, currentMoment.id, it.painter)
+                        },
                         onError = { imageLoading = false }
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {

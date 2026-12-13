@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.LocketTopBar
@@ -437,6 +438,12 @@ class MainActivity : ComponentActivity() {
                 val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
                     rememberLazyGridState()
                 }
+                val gridTransition = remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { MomentGridTransition() }
+                LaunchedEffect(currentScreen, gridTransition) {
+                    val flight = gridTransition.flight ?: return@LaunchedEffect
+                    val expected = if (flight.destination == MomentSurface.Grid) "grid" else "feed"
+                    if (currentScreen != expected) gridTransition.finish()
+                }
                 val tabRoutes = remember { listOf("history", "camera", "chat") }
 
                 LaunchedEffect(isLoggedIn) {
@@ -592,9 +599,13 @@ class MainActivity : ComponentActivity() {
                     } else if (showFriendsScreen && !showProfileScreen) {
                         showFriendsScreen = false
                     } else if (currentScreen == "grid" && !showProfileScreen && !showFriendsScreen) {
-                        widgetTargetId = null
-                        selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == lastViewedMomentId }.coerceAtLeast(0)
-                        currentScreen = "feed"
+                        if (gridTransition.running) gridTransition.finish()
+                        else {
+                            gridTransition.begin(lastViewedMomentId, MomentSurface.Feed)
+                            widgetTargetId = null
+                            selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == lastViewedMomentId }.coerceAtLeast(0)
+                            currentScreen = "feed"
+                        }
                     } else {
                         showProfileScreen = false
                         showFriendsScreen = false
@@ -737,6 +748,8 @@ class MainActivity : ComponentActivity() {
                             val headerPage = pager.currentPage
                             val feedChrome = isGrid || homeNavFeed
                             fun returnToViewedMoment() {
+                                if (gridTransition.running) return
+                                gridTransition.begin(lastViewedMomentId, MomentSurface.Feed)
                                 widgetTargetId = null
                                 val id = lastViewedMomentId
                                 selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == id }
@@ -748,6 +761,10 @@ class MainActivity : ComponentActivity() {
                                 currentScreen = "feed"
                             }
                             fun openPhotoGrid() {
+                                if (gridTransition.running) return
+                                if (homeNavFeed && homeSettled && homeTabSwipeEnabled) {
+                                    gridTransition.begin(lastViewedMomentId, MomentSurface.Grid)
+                                }
                                 homeFilterOpen = false
                                 currentScreen = "grid"
                             }
@@ -874,6 +891,13 @@ class MainActivity : ComponentActivity() {
                             }
                                 },
                                 overlay = {
+                            if (gridTransition.running) {
+                                Box(Modifier.fillMaxSize().pointerInput(gridTransition) {
+                                    awaitPointerEventScope {
+                                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                    }
+                                })
+                            }
                             if (homeFilterOpen && headerPage == 1) {
                                 val filterFriends = remember(friends, profile) {
                                     val own = profile.takeIf { it.uid.isNotBlank() }?.let {
@@ -896,7 +920,7 @@ class MainActivity : ComponentActivity() {
                                 state = pager,
                                 modifier = Modifier.fillMaxSize().background(mainAmbient.brush()),
                                 beyondViewportPageCount = 1,
-                                userScrollEnabled = !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
+                                userScrollEnabled = !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
@@ -909,7 +933,8 @@ class MainActivity : ComponentActivity() {
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     com.locket.app.ui.components.LocalTabMediaActive provides mediaActive,
-                                    LocalMainAmbient provides mainAmbient
+                                    LocalMainAmbient provides mainAmbient,
+                                    LocalMomentGridTransition provides gridTransition
                                 ) {
                                     when (page) {
                                         0 -> tabStateHolder.SaveableStateProvider("history") {
@@ -924,66 +949,75 @@ class MainActivity : ComponentActivity() {
                                         1 -> {
                                             // Only bind the camera when its page is actually being displayed.
                                             // Prefetched but invisible pages must not keep the hardware open.
-                                            if (isGrid) {
-                                                HomeGridScreen(
-                                                    viewModel = viewModel,
-                                                    gridState = homeGridState,
-                                                    onMomentClick = { index, id ->
-                                                        lastViewedMomentId = id
-                                                        widgetTargetId = null
-                                                        selectedGridIndex = index
-                                                        homeNavFeed = true
-                                                        homeNavVisible = true
-                                                        homeVerticalProgress = 1f
-                                                        homeFilterOpen = false
-                                                        currentScreen = "feed"
+                                            Box(Modifier.fillMaxSize()) {
+                                                if (!isGrid) {
+                                                    key(widgetHomeGeneration) {
+                                                        HomePagerScreen(
+                                                            viewModel = viewModel,
+                                                            startOnCamera = currentScreen != "feed",
+                                                            initialMomentIndex = selectedGridIndex,
+                                                            initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" },
+                                                            onNavigate = { destination ->
+                                                                if (destination == "profile") showProfileScreen = true
+                                                                else currentScreen = destination
+                                                            },
+                                                            onOpenFriends = { showFriendsScreen = true },
+                                                            onOpenProfile = { showProfileScreen = true },
+                                                            onTabSwipeEnabledChange = { enabled ->
+                                                                if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
+                                                            },
+                                                            tabActive = tabActive,
+                                                            tabVisible = mediaActive,
+                                                            onNavigationState = { visible, feed ->
+                                                                homeNavVisible = visible
+                                                                homeNavFeed = feed
+                                                            },
+                                                            cameraRequest = homeCameraRequest,
+                                                            pauseCamera = rollcallOpen,
+                                                            shareRequest = homeShareRequest,
+                                                            sharedProfileAvatar = true,
+                                                            sharedFriendFilterOpen = homeFilterOpen,
+                                                            onSharedFriendFilterChange = { homeFilterOpen = it },
+                                                            tabTransitionProgress = homeChromeProgress,
+                                                            onVerticalChromeProgress = { homeVerticalProgress = it },
+                                                            onAmbientChange = { mainAmbient = it },
+                                                            onSettledMoment = {
+                                                                lastViewedMomentId = it
+                                                                if (it == widgetTargetId) widgetTargetId = null
+                                                                // Original re-clears on every momentum-scroll
+                                                                // end in History, so a missed clear or a moment
+                                                                // arriving while viewing self-heals here.
+                                                                if (newMoments > 0 && profile.uid.isNotBlank()) {
+                                                                    momentBadges.acknowledge(profile.uid)
+                                                                    com.locket.app.widget.LocketWidgetUpdater
+                                                                        .updateAll(applicationContext)
+                                                                }
+                                                            },
+                                                            newMoments = newMoments
+                                                        )
                                                     }
-                                                )
-                                            } else {
-                                                key(widgetHomeGeneration) {
-                                                    HomePagerScreen(
-                                                        viewModel = viewModel,
-                                                        startOnCamera = currentScreen != "feed",
-                                                        initialMomentIndex = selectedGridIndex,
-                                                        initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" },
-                                                        onNavigate = { destination ->
-                                                            if (destination == "profile") showProfileScreen = true
-                                                            else currentScreen = destination
-                                                        },
-                                                        onOpenFriends = { showFriendsScreen = true },
-                                                        onOpenProfile = { showProfileScreen = true },
-                                                        onTabSwipeEnabledChange = { enabled ->
-                                                            if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
-                                                        },
-                                                        tabActive = tabActive,
-                                                        tabVisible = mediaActive,
-                                                        onNavigationState = { visible, feed ->
-                                                            homeNavVisible = visible
-                                                            homeNavFeed = feed
-                                                        },
-                                                        cameraRequest = homeCameraRequest,
-                                                        pauseCamera = rollcallOpen,
-                                                        shareRequest = homeShareRequest,
-                                                        sharedProfileAvatar = true,
-                                                        sharedFriendFilterOpen = homeFilterOpen,
-                                                        onSharedFriendFilterChange = { homeFilterOpen = it },
-                                                        tabTransitionProgress = homeChromeProgress,
-                                                        onVerticalChromeProgress = { homeVerticalProgress = it },
-                                                        onAmbientChange = { mainAmbient = it },
-                                                        onSettledMoment = {
-                                                            lastViewedMomentId = it
-                                                            if (it == widgetTargetId) widgetTargetId = null
-                                                            // Original re-clears on every momentum-scroll
-                                                            // end in History, so a missed clear or a moment
-                                                            // arriving while viewing self-heals here.
-                                                            if (newMoments > 0 && profile.uid.isNotBlank()) {
-                                                                momentBadges.acknowledge(profile.uid)
-                                                                com.locket.app.widget.LocketWidgetUpdater
-                                                                    .updateAll(applicationContext)
+                                                }
+                                                if (isGrid || gridTransition.expanding) {
+                                                    Box(Modifier.fillMaxSize().graphicsLayer {
+                                                        alpha = if (gridTransition.expanding)
+                                                            (1f - gridTransition.progress).coerceIn(0f, 1f) else 1f
+                                                    }.background(mainAmbient.brush())) {
+                                                        HomeGridScreen(
+                                                            viewModel = viewModel,
+                                                            gridState = homeGridState,
+                                                            onMomentClick = { index, id ->
+                                                                gridTransition.begin(id, MomentSurface.Feed)
+                                                                lastViewedMomentId = id
+                                                                widgetTargetId = null
+                                                                selectedGridIndex = index
+                                                                homeNavFeed = true
+                                                                homeNavVisible = true
+                                                                homeVerticalProgress = 1f
+                                                                homeFilterOpen = false
+                                                                currentScreen = "feed"
                                                             }
-                                                        },
-                                                        newMoments = newMoments
-                                                    )
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1004,6 +1038,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            MomentGridTransitionOverlay(gridTransition)
+                            }
+                            BackHandler(enabled = gridTransition.running) { gridTransition.finish() }
+                            LaunchedEffect(lifecycleState, gridTransition) {
+                                if (!lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) gridTransition.finish()
                             }
                         }
                         else -> {

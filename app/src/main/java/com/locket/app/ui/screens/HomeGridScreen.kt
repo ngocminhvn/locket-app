@@ -36,6 +36,19 @@ fun HomeGridScreen(
     gridState: LazyGridState = rememberLazyGridState()
 ) {
     val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
+    val transition = LocalMomentGridTransition.current
+    val flight = transition?.flight
+    LaunchedEffect(flight, moments, gridState) {
+        if (flight?.destination != MomentSurface.Grid) return@LaunchedEffect
+        val index = moments.indexOfFirst { it.id == flight.id }
+        if (index < 0) return@LaunchedEffect
+        val layout = gridState.layoutInfo
+        val item = layout.visibleItemsInfo.firstOrNull { it.key == flight.id }
+        if (item == null || item.offset.y < layout.viewportStartOffset ||
+            item.offset.y + item.size.height > layout.viewportEndOffset) {
+            gridState.scrollToItem(index)
+        }
+    }
     val historyLoading by viewModel.historyLoading.collectAsStateWithLifecycle()
     val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
     val historyError by viewModel.historyError.collectAsStateWithLifecycle()
@@ -103,6 +116,7 @@ fun HomeGridScreen(
                 Box(
                     modifier = Modifier
                         .aspectRatio(1.0f)
+                        .then(momentTransitionModifier(MomentSurface.Grid, moment.id))
                         .clip(RoundedCornerShape(18.dp))
                         .background(LocketJournalDayBg)
                         .clickable { onMomentClick(index, moment.id) }
@@ -111,7 +125,8 @@ fun HomeGridScreen(
                         model = imageRequest,
                         contentDescription = moment.caption,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { transition?.painter(MomentSurface.Grid, moment.id, it.painter) }
                     )
                 }
             }
