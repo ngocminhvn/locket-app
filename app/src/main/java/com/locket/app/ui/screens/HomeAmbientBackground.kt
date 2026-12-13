@@ -14,6 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.lerp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.locket.app.LocketApplication
+import com.locket.app.storage.AvatarImages
+import com.locket.app.storage.AvatarProfiles
 import androidx.core.graphics.ColorUtils
 import coil3.toBitmap
 import coil3.imageLoader
@@ -187,21 +193,69 @@ internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPal
     return AmbientPalette(top, middle, bottom)
 }
 
-/** The older repo used a saturation-weighted RGB tint of the visible
- * attachment. Keep that look, with a cached 48 px software sample and one
- * color animation instead of re-decoding on each scroll. */
+/** Chat uses the same avatar source and bucket as its header. Color results
+ * are small, account-scoped and invalidated when the avatar URL changes. */
 @Composable
-internal fun rememberChatPhotoTint(url: String?): Color {
+internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
     val context = LocalContext.current.applicationContext
+    val app = context as LocketApplication
+    val profiles = app.avatarProfiles
+    val account = profiles.account()
     val active = LocalTabMediaActive.current
-    var tint by remember { mutableStateOf(url?.let { paletteCache.get(chatTintKey(it))?.middle } ?: LocketBlack) }
-    LaunchedEffect(context, url, active) {
-        if (!active) return@LaunchedEffect
-        if (url.isNullOrBlank()) tint = LocketBlack
-        else loadAmbientPalette(context, url, chatTint = true)?.let { tint = it.middle }
+    val source = if (account != null && !uid.isNullOrBlank()) key(account, uid, avatarUrl) {
+        val updates = remember(account, uid, avatarUrl) { profiles.observe(account, uid, avatarUrl.orEmpty()) }
+        val value by updates.collectAsStateWithLifecycle(
+            remember(account, uid, avatarUrl) { profiles.source(account, uid, avatarUrl.orEmpty()) }
+        )
+        value
+    } else AvatarProfiles.Source(avatarUrl.orEmpty())
+    val size = AvatarImages.bucketPx(64f, LocalDensity.current.density)
+    val cacheKey = "chat-avatar:${account?.uid}:${account?.generation}:${uid.orEmpty()}:${source.url}"
+    var tint by remember(cacheKey) { mutableStateOf(paletteCache.get(cacheKey)?.middle ?: LocketBlack) }
+    LaunchedEffect(account, uid, source, size, active) {
+        if (!active || account == null || !profiles.isActive(account) || !source.url.startsWith("https://")) return@LaunchedEffect
+        if (paletteCache.get(cacheKey) != null) return@LaunchedEffect
+        val next = try {
+            if (uid.isNullOrBlank()) {
+                // Custom group images use the normal media image cache.
+                loadAmbientPalette(context, source.url, chatTint = true)?.middle
+            } else {
+                val resident = AvatarImages.retainedBitmap(account, uid, size)
+                    ?.takeIf { AvatarImages.retainedUrl(account, uid, size) == source.url }
+                val bitmap = resident ?: AvatarImages.bitmap(
+                    app.imageLoader.execute(AvatarImages.request(context, account, uid, source, size))
+                )
+                withContext(Dispatchers.Default) {
+                    bitmap?.let {
+                        val sample = Bitmap.createScaledBitmap(it, 48, 48, true)
+                        try { makeChatPhotoTint(sample) } finally { if (sample !== it) sample.recycle() }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { null }
+        if (next != null && profiles.isActive(account)) {
+            paletteCache.put(cacheKey, AmbientPalette(next, next, next))
+            tint = next
+        }
     }
-    val animated by animateColorAsState(tint, tween(300, easing = ambientQuadOut), label = "chat-photo-tint")
+    val animated by animateColorAsState(tint, tween(300, easing = ambientQuadOut), label = "chat-avatar-tint")
     return animated
+}
+
+internal fun chatComposerTintBrush(color: Color): Brush = Brush.verticalGradient(
+    colors = listOf(
+        lerp(color, Color.White, 0.135f).copy(alpha = 0.82f),
+        lerp(color, Color.White, 0.085f).copy(alpha = 0.82f)
+    )
+)
+
+internal fun chatTintChrome(color: Color, top: Boolean): Brush {
+    val stops = floatArrayOf(0f, 0.2667f, 0.4667f, 0.6667f, 0.8667f, 1f)
+    val alpha = if (top) floatArrayOf(1f, 0.823f, 0.676f, 0.52f, 0.18f, 0f)
+        else floatArrayOf(0f, 0.04f, 0.10f, 0.18f, 0.28f, 0.42f)
+    return Brush.verticalGradient(*Array(stops.size) { stops[it] to color.copy(alpha = alpha[it]) })
 }
 
 private fun makeChatPhotoTint(bitmap: Bitmap): Color {

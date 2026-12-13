@@ -265,6 +265,15 @@ internal fun GroupsBrowseDialog(
         }.toSet()
     }
     val names = rememberGroupMemberProfiles(viewModel, owner, friends, groups, historicalUids)
+    val groupImage = group?.string("image_url")?.takeIf { it.startsWith("https://") }
+    val avatarMembers = if (screen == "draft") selected.toList() else members
+    val tintMember = avatarMembers.firstOrNull { it != owner && !names[it]?.avatarUrl.isNullOrBlank() }
+    val tintUrl = groupImage ?: tintMember?.let { names[it]?.avatarUrl }
+    val groupChatColor = if (screen == "chat" || screen == "draft" || screen == "info") {
+        key(owner, id) { rememberChatAvatarTint(if (groupImage != null) null else tintMember, tintUrl) }
+    } else Color.Black
+    val groupChatBubble = lerp(groupChatColor, Color.White, 0.12f)
+    val groupComposerBrush = remember(groupChatColor) { chatComposerTintBrush(groupChatColor) }
 
     fun name(uid: String?): String = when {
         uid == owner -> currentUser.displayName.ifBlank { "Bạn" }
@@ -478,7 +487,7 @@ internal fun GroupsBrowseDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(groupChatColor)
                 .chatBottomInsets()
         ) {
             when (screen) {
@@ -574,16 +583,7 @@ internal fun GroupsBrowseDialog(
                     val density = LocalDensity.current
                     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     var headerHeight by remember(id) { mutableStateOf(0.dp) }
-                    val headerBrush = remember {
-                        Brush.verticalGradient(
-                            0f to Color.Black,
-                            0.2667f to Color.Black.copy(alpha = 0.823f),
-                            0.4667f to Color.Black.copy(alpha = 0.676f),
-                            0.6667f to Color.Black.copy(alpha = 0.52f),
-                            0.8667f to Color.Black.copy(alpha = 0.18f),
-                            1f to Color.Transparent
-                        )
-                    }
+                    val headerBrush = remember(groupChatColor) { chatTintChrome(groupChatColor, top = true) }
                     val header: @Composable (Modifier) -> Unit = { modifier ->
                     ChatHeader(
                         modifier = modifier,
@@ -715,7 +715,7 @@ internal fun GroupsBrowseDialog(
                                             ChatMessageContent(
                                                 text = text(m),
                                                 own = false,
-                                                background = Color(0xFF262628)
+                                                background = groupChatBubble
                                             )
                                         }
                                     }
@@ -764,7 +764,8 @@ internal fun GroupsBrowseDialog(
                         },
                         sending = busy,
                         showQuickEmojis = screen == "chat",
-                        sendOnIme = true
+                        sendOnIme = true,
+                        background = groupComposerBrush
                     )
                 }
             }

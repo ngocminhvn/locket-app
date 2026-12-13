@@ -205,7 +205,7 @@ fun ChatDetailScreen(
     val attachmentIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
     val cachedAttachments by viewModel.cachedChatAttachments.collectAsStateWithLifecycle()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
-    val friendsByUid = remember(friends, friend) { (friends + friend).associateBy { it.uid } }
+    val friendsByUid = remember(friends, friend) { (listOf(friend) + friends).associateBy { it.uid } }
     val density = LocalDensity.current
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var headerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
@@ -213,55 +213,15 @@ fun ChatDetailScreen(
     val topPadding = headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp)
     val bottomPadding = (composerHeight.takeIf { it > 0.dp } ?: 92.dp) + 8.dp
 
-    // Restore the original repo's scroll-driven photo tint. Ignore repeated
-    // attachment cards and keep the latest real photo as the fallback.
-    val photoRows = remember(chatRows, activeConversationId, repeatedMomentCards) {
-        chatRows.mapNotNull { row ->
-            val message = row.message ?: return@mapNotNull null
-            if (message.conversationId != activeConversationId || message.id in repeatedMomentCards) return@mapNotNull null
-            message.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { row.key to it }
-        }.toMap()
-    }
-    val latestPhoto = photoRows.values.firstOrNull()
-    val conversationUrl by remember(listState, photoRows, latestPhoto, topPadding, bottomPadding, density) {
-        derivedStateOf {
-            val layout = listState.layoutInfo
-            // Reverse layout measures item offsets from the bottom. Before/after
-            // padding therefore correspond to composer/header respectively.
-            val start = layout.viewportStartOffset + layout.beforeContentPadding
-            val end = layout.viewportEndOffset - layout.afterContentPadding
-            layout.visibleItemsInfo.asSequence()
-                .mapNotNull { item ->
-                    val url = photoRows[item.key] ?: return@mapNotNull null
-                    val visible = (minOf(item.offset + item.size, end) - maxOf(item.offset, start)).coerceAtLeast(0)
-                    if (visible > 0) url to visible else null
-                }.maxByOrNull { it.second }?.first ?: latestPhoto
-        }
-    }
-    val chatColor = key(myUid, friend.uid) { rememberChatPhotoTint(conversationUrl) }
+    // Stable conversation tint follows the peer's current avatar, not the scroll position.
+    val peerAvatar = friendsByUid[friend.uid]?.avatarUrl ?: friend.avatarUrl
+    val chatColor = key(myUid, friend.uid) { rememberChatAvatarTint(friend.uid, peerAvatar) }
     val ambient = AmbientPalette(chatColor, chatColor, chatColor)
     val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
     val sentColor = Color(0xFFF2F0EF)
-    // One continuous, softly tinted surface; reuse the animated conversation
-    // palette rather than a fixed gray or another image extraction/render pass.
-    val composerBrush = remember(ambient.middle, ambient.bottom) {
-        val tint = lerp(ambient.bottom, ambient.middle, 0.55f)
-        Brush.verticalGradient(
-            colors = listOf(
-                lerp(tint, Color.White, 0.135f).copy(alpha = 0.82f),
-                lerp(tint, Color.White, 0.085f).copy(alpha = 0.82f)
-            )
-        )
-    }
-    val chromeStops = floatArrayOf(0f, 0.2667f, 0.4667f, 0.6667f, 0.8667f, 1f)
-    val topChrome = remember(ambient.top) {
-        val alpha = floatArrayOf(1f, 0.823f, 0.676f, 0.52f, 0.18f, 0f)
-        Brush.verticalGradient(*Array(chromeStops.size) { chromeStops[it] to ambient.top.copy(alpha = alpha[it]) })
-    }
-    val bottomChrome = remember(ambient.bottom) {
-        val alpha = floatArrayOf(0f, 0.04f, 0.10f, 0.18f, 0.28f, 0.42f)
-        Brush.verticalGradient(*Array(chromeStops.size) { chromeStops[it] to ambient.bottom.copy(alpha = alpha[it]) })
-    }
+    val composerBrush = remember(chatColor) { chatComposerTintBrush(chatColor) }
+    val topChrome = remember(chatColor) { chatTintChrome(chatColor, top = true) }
+    val bottomChrome = remember(chatColor) { chatTintChrome(chatColor, top = false) }
 
     fun sendText(text: String, clearInput: Boolean = false) {
         if (text.isBlank() || sending) return
