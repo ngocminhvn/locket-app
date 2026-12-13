@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
     private var sessionStartupReady = false
+    private var startupModel by mutableStateOf<LocketViewModel?>(null)
     private var accountChanging by mutableStateOf(false)
     private var addAccountOnStart = false
     private var accountRestartPending = false
@@ -205,13 +206,7 @@ class MainActivity : ComponentActivity() {
             tokenRefreshLock = sessionManager.tokenRefreshLock,
             replaceTokens = sessionManager::replaceTokens
         )
-        setContent {
-            LocketTheme {
-                Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.CircularProgressIndicator()
-                }
-            }
-        }
+        installUi(sessionManager)
         // A normal launcher start proves at least one alias is enabled. Only
         // check on a fresh Activity opened through another entry (widget/push/share).
         if (savedInstanceState == null && (intent.action != android.content.Intent.ACTION_MAIN ||
@@ -375,8 +370,21 @@ class MainActivity : ComponentActivity() {
                 else -> Unit
             }
         })
+        startupModel = viewModel
+    }
+
+    // A single composition keeps the theme and root owner alive during session
+    // recovery. Authenticated content is still gated on the original checks.
+    private fun installUi(sessionManager: com.locket.app.storage.SessionManager) {
         setContent {
             LocketTheme {
+                val viewModel = startupModel
+                if (viewModel == null) {
+                    Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator()
+                    }
+                    return@LocketTheme
+                }
                 if (!initialPermissionsReady) {
                     LaunchedEffect(Unit) { requestInitialPermissions() }
                     Box(Modifier.fillMaxSize().background(LocketBlack), contentAlignment = Alignment.Center) {
