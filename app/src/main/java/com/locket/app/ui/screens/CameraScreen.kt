@@ -1805,6 +1805,14 @@ fun CameraScreen(
         targetValue = if (editingCaption) 1f else 0f,
         animationSpec = tween(150), label = "caption background"
     )
+    // Camera chrome fades out on the same 150 ms clock as the review chrome
+    // fades in, instead of vanishing in one frame under the incoming layer.
+    // Read only inside graphicsLayer lambdas so the animation stays in the
+    // draw phase and never recomposes this screen per frame.
+    val reviewChromeProgress by animateFloatAsState(
+        targetValue = if (review != null) 1f else 0f,
+        animationSpec = tween(150), label = "review chrome"
+    )
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
@@ -1848,7 +1856,9 @@ fun CameraScreen(
                     .then(if (review != null) Modifier.graphicsLayer {
                         // Reserve the normal review geometry even while typing. Only
                         // move the photo by the amount actually covered by the IME.
-                        // Normal review: weights .55 / 1 / 1 / .55 and a 40 dp history slot.
+                        // Camera and review share one geometry: weights
+                        // .55 / 1.25 / 1.05 / .3 and a 40 dp history slot, so
+                        // the frame never shifts when review opens.
                         val imeBottom = captionIme.getBottom(density)
                         val root = cameraLayoutSize
                         translationY = if (imeBottom == 0 || root == IntSize.Zero) {
@@ -1859,7 +1869,7 @@ fun CameraScreen(
                             val controls = 98.dp.roundToPx() + 40.dp.roundToPx()
                             val frameHeight = root.width.coerceAtMost((root.height - header).coerceAtLeast(0))
                             val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0)
-                            val frameTop = header + (free * (0.55f / 3.1f)).roundToInt()
+                            val frameTop = header + (free * (0.55f / 3.15f)).roundToInt()
                             val keyboardTop = root.height - imeBottom
                             val overlap = (frameTop + frameHeight + 12.dp.roundToPx() - keyboardTop).coerceAtLeast(0)
                             -overlap.coerceAtMost(frameTop.coerceAtLeast(0)).toFloat()
@@ -2168,23 +2178,24 @@ fun CameraScreen(
             }
 
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
-            Box(Modifier.weight(if (review == null) 1.25f else 1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 ReviewChromeFade(visible = review != null && !editingCaption) {
                     review?.indicators?.invoke()
                 }
             }
 
-            // Shutter and review controls occupy the same 98 dp row.
-            if (review != null) {
-                Box(Modifier.fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
-                    ReviewChromeFade(visible = !editingCaption) {
-                        review.controls()
-                    }
-                }
-            } else Row(
+            // Shutter and review controls occupy the same 98 dp row and
+            // crossfade in place: the camera row stays composed under the
+            // review controls while it fades out, inert once review opens.
+            Box(Modifier.fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer { translationY = chromeOffsetPx() + 2.dp.toPx() }
+                    .graphicsLayer {
+                        alpha = 1f - reviewChromeProgress
+                        translationY = chromeOffsetPx() + 2.dp.toPx()
+                    }
+                    .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
                     .padding(horizontal = 40.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -2196,7 +2207,7 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .clickable(
-                            enabled = chromeReady && !creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto,
+                            enabled = review == null && chromeReady && !creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto,
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
                         ) {
                             if (nextUpload != null) pendingPickerOpen = true
@@ -2251,9 +2262,9 @@ fun CameraScreen(
                         .locketHeaderTransition(chromeProgress)
                         .semantics {
                             contentDescription = "Chụp ảnh, giữ để quay video"
-                            onClick { if (chromeReady) { tapShutter(); true } else false }
+                            onClick { if (review == null && chromeReady) { tapShutter(); true } else false }
                         }
-                        .then(if (chromeReady) Modifier.pointerInput(Unit) {
+                        .then(if (review == null && chromeReady) Modifier.pointerInput(Unit) {
                             var held = false
                             detectTapGestures(
                                 onPress = {
@@ -2283,7 +2294,7 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
-                        .clickable(enabled = chromeReady &&
+                        .clickable(enabled = review == null && chromeReady &&
                             (!creativeBusy || creativeMode == CreativeCaptureMode.BOOTH) &&
                             !holdingShutter && !isRecording && !processingVideo && !capturingPhoto) {
                             // Booth capture reads and snapshots the bitmap and lens on the main
@@ -2305,13 +2316,23 @@ fun CameraScreen(
                     ReferenceIcon(ReferenceGlyph.Flip, "Đổi camera", Color.White, Modifier.size(38.dp))
                 }
             }
+            if (review != null) {
+                ReviewChromeFade(visible = !editingCaption) {
+                    review.controls()
+                }
+            }
+            }
 
-            Spacer(modifier = Modifier.weight(if (review == null) 1.05f else 1f))
+            Spacer(modifier = Modifier.weight(1.05f))
             Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-                if (review == null) Row(
-                    modifier = Modifier.graphicsLayer { translationY = chromeOffsetPx() }
+                Row(
+                    modifier = Modifier.graphicsLayer {
+                            alpha = 1f - reviewChromeProgress
+                            translationY = chromeOffsetPx()
+                        }
                         .locketHeaderTransition(chromeProgress)
-                        .clickable(enabled = chromeReady) { openLatest() }.padding(horizontal = 14.dp),
+                        .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
+                        .clickable(enabled = review == null && chromeReady) { openLatest() }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -2328,7 +2349,7 @@ fun CameraScreen(
                     Icon(Icons.Default.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
-            Spacer(modifier = Modifier.weight(if (review == null) 0.3f else 0.55f))
+            Spacer(modifier = Modifier.weight(0.3f))
 
             // Bottom Navigation Bar
             if (sharedFooterHeight != null || review != null) {
@@ -2428,7 +2449,7 @@ private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) 
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(120))
+        exit = fadeOut(tween(150))
     ) {
         content()
     }

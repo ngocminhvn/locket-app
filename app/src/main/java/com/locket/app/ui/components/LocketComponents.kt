@@ -3,8 +3,6 @@ package com.locket.app.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -281,11 +279,15 @@ private fun BottomSideActionSlot(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
             transitionSpec = {
+                // Side actions always fade, even mid-swipe: forcing a zero
+                // duration while the pager moves made grid/share/new-chat
+                // pop out in one frame instead of fading with the gesture.
+                // The fading-out action is already inert (enabled checks
+                // compare against the current action), so this is visual only.
                 val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
-                val duration = if (progress() < 0.95f) 0 else if (geometryChanges) 160 else 90
-                if (geometryChanges && duration > 0) {
-                    (fadeIn(tween(duration)) + scaleIn(tween(duration), initialScale = ChromeMinScale)) togetherWith
-                        (fadeOut(tween(duration)) + scaleOut(tween(duration), targetScale = ChromeMinScale))
+                val duration = if (geometryChanges) 150 else 90
+                if (geometryChanges) {
+                    fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))
                 } else {
                     fadeIn(tween(duration, delayMillis = duration)) togetherWith fadeOut(tween(duration))
                 }

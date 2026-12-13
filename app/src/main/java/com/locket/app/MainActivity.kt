@@ -13,8 +13,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.collect
@@ -747,10 +751,26 @@ class MainActivity : ComponentActivity() {
                                 homeFilterOpen = false
                                 currentScreen = "grid"
                             }
+                            // Shared chrome fades on the same 150 ms clock as
+                            // the camera review chrome instead of popping out
+                            // in one frame when review opens or closes.
+                            val topChromeVisible = isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen
+                            val bottomChromeVisible = isGrid || !homeSettled || homeNavVisible
                             LocketScaffold(
                                 topBar = {
-                            if (isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen) {
-                                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                            AnimatedVisibility(
+                                visible = topChromeVisible,
+                                enter = fadeIn(tween(150)),
+                                exit = fadeOut(tween(150)),
+                                modifier = Modifier.align(Alignment.TopCenter)
+                            ) {
+                                Box(Modifier.fillMaxWidth().then(
+                                    if (!topChromeVisible) Modifier.pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                        }
+                                    } else Modifier
+                                )) {
                                     if (headerPage == 1) {
                                         LocketTopBar(
                                             title = if (!feedChrome) "${friends.size} Bạn bè"
@@ -795,13 +815,24 @@ class MainActivity : ComponentActivity() {
                             }
                                 },
                                 bottomBar = {
-                            if (isGrid || !homeSettled || homeNavVisible) {
+                            AnimatedVisibility(
+                                visible = bottomChromeVisible,
+                                enter = fadeIn(tween(150)),
+                                exit = fadeOut(tween(150)),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
                                 val conversations by viewModel.conversations.collectAsStateWithLifecycle()
                                 val unreadGroups by viewModel.unreadGroupIds.collectAsStateWithLifecycle()
                                 val unreadConversations = remember(conversations, unreadGroups) {
                                     conversations.count { it.unreadCount > 0 } + unreadGroups.size
                                 }
-                                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                                Box(Modifier.fillMaxWidth().then(
+                                    if (!bottomChromeVisible) Modifier.pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                        }
+                                    } else Modifier
+                                )) {
                                     FeedBottomBar(
                                         onGridClick = { if (!pager.isScrollInProgress) openPhotoGrid() },
                                         onHistoryClick = { currentScreen = "history" },
