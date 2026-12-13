@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+
+
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.PhotoRequestPurpose
 import android.widget.Toast
@@ -495,6 +497,7 @@ private fun MomentReplyDialog(
             keyboard?.show()
         }
         val firstName = moment.userName.trim().substringBefore(' ').ifBlank { moment.userUid }
+        val entrance = rememberLocketEntrance()
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -508,7 +511,7 @@ private fun MomentReplyDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(bottom = 14.dp)) {
+                    modifier = Modifier.padding(bottom = 14.dp).locketSmallEntrance(entrance)) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
                         AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName, uid = moment.userUid)
@@ -545,8 +548,9 @@ private fun MomentReplyDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     val canSend = message.isNotBlank() && !sending
+                    val sendTint by rememberLocketStateColor(if (canSend) LocketYellow else Color.White.copy(alpha = 0.16f))
                     Box(Modifier.size(28.dp).clip(CircleShape)
-                        .background(if (canSend) LocketYellow else Color.White.copy(alpha = 0.16f))
+                        .background(sendTint)
                         .clickable(enabled = canSend, onClick = onSend),
                         contentAlignment = Alignment.Center) {
                         if (sending) CircularProgressIndicator(Modifier.size(15.dp),

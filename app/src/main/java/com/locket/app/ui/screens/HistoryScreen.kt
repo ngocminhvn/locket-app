@@ -1,5 +1,8 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketEntrance
+import com.locket.app.ui.components.locketSmallEntrance
+
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.PhotoRequestPurpose
 import com.locket.app.ui.components.LocalTabMediaActive
@@ -871,7 +874,8 @@ private fun MonthCardDynamic(
                                     onDismissRequest = { selectedEvent = null },
                                     properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val entrance = rememberLocketEntrance()
+                                    Column(Modifier.locketSmallEntrance(entrance), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Row(
                                             Modifier.widthIn(max = 210.dp)
                                                 .clip(RoundedCornerShape(15.dp))

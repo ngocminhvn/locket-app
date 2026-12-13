@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketStateColor
+
 import com.locket.app.ui.theme.*
 
 import android.content.ComponentName
@@ -324,8 +326,10 @@ private fun AppearanceTitle(title: String, subtitle: String) {
 }
 @Composable
 private fun AppearanceCheck(selected: Boolean) {
-    Box(Modifier.size(28.dp).clip(CircleShape).background(if (selected) LocketYellow else Color.Transparent)
-        .border(2.dp, if (selected) LocketYellow else Color(0xFF555555), CircleShape), contentAlignment = Alignment.Center) {
+    val fill by rememberLocketStateColor(if (selected) LocketYellow else Color.Transparent)
+    val ring by rememberLocketStateColor(if (selected) LocketYellow else Color(0xFF555555))
+    Box(Modifier.size(28.dp).clip(CircleShape).background(fill)
+        .border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
         if (selected) Icon(Icons.Default.Check, "Đang sử dụng", tint = Color.Black, modifier = Modifier.size(20.dp))
     }
 }

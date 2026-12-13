@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLiveHeadMotion
+import com.locket.app.ui.components.rememberLocketEntrance
+import com.locket.app.ui.components.locketSmallEntrance
+
 import android.widget.Toast
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -173,6 +177,18 @@ fun ChatDetailScreen(
     }
     // Fade in the first available batch once; live updates and older pages keep
     // the existing list visible, with no loading row or repeated animation.
+    val head = chatRows.firstOrNull()
+    val headMotion = rememberLiveHeadMotion(
+        scopeKey = myUid to friend.uid,
+        headKey = head?.key,
+        headTimestamp = head?.timestamp ?: 0L,
+        // A confirmed own message replaces its pending row without replay.
+        // Large attached moment cards keep their existing media transition.
+        eligible = head?.pending != null || (head?.message?.let {
+            !it.isMe && it.thumbnailUrl.isNullOrBlank()
+        } == true),
+        active = chatOpened && chatSettled && !isChatLoading
+    )
     val hasChatRows = chatRows.isNotEmpty()
     val messageAlpha = remember(friend.uid) { Animatable(if (hasChatRows) 1f else 0f) }
     LaunchedEffect(friend.uid, hasChatRows) {
@@ -333,7 +349,7 @@ fun ChatDetailScreen(
                     items(chatRows, key = { it.key }) { row ->
                         val draft = row.pending
                         if (draft != null) {
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                            Column(Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key)), horizontalAlignment = Alignment.End) {
                                 if (row.key in timeHeaderKeys) {
                                     ChatTimeHeader(
                                         formatTime(row.timestamp),
@@ -350,7 +366,7 @@ fun ChatDetailScreen(
                             }
                         } else {
                             val msg = requireNotNull(row.message)
-                            Column(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key))) {
                                 if (row.key in timeHeaderKeys) {
                                     ChatTimeHeader(
                                         formatTime(msg.createdAtMs),
@@ -611,6 +627,7 @@ private fun ReceivedMessageMenu(
     selectedEmoji: String?, onDismiss: () -> Unit, onCopy: () -> Unit,
     onReport: () -> Unit, onReact: (String) -> Unit, onMore: () -> Unit
 ) {
+    val entrance = rememberLocketEntrance()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val w = constraints.maxWidth.toFloat()
@@ -646,6 +663,7 @@ private fun ReceivedMessageMenu(
         val surface = tint.copy(alpha = 0.98f)
         if (canReact) Row(
             Modifier.offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
+                .locketSmallEntrance(entrance)
                 .width(barWidth).height(64.dp).clip(CircleShape).background(surface)
                 .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
                 .padding(horizontal = 8.dp),
@@ -667,6 +685,7 @@ private fun ReceivedMessageMenu(
         }
         Column(
             Modifier.offset { IntOffset(menuX.roundToInt(), menuY.roundToInt()) }
+                .locketSmallEntrance(entrance)
                 .width(menuWidth).clip(RoundedCornerShape(18.dp)).background(surface)
                 .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
         ) {

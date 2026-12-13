@@ -1,5 +1,8 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLiveHeadMotion
+import com.locket.app.ui.components.rememberLocketStateColor
+
 import com.locket.app.ui.normalizeGroupTimestampMs
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -239,6 +242,14 @@ internal fun GroupsBrowseDialog(
     var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
 
+    val groupHead = records.firstOrNull()
+    val groupHeadMotion = rememberLiveHeadMotion(
+        scopeKey = owner to id,
+        headKey = groupHead?.string("id"),
+        headTimestamp = normalizeGroupTimestampMs(groupHead?.long("created_at")),
+        eligible = groupHead?.obj("content")?.string("type") == "text",
+        active = screen == "chat" && id != null
+    )
     val shownThrough = if (screen == "chat") records.firstOrNull()?.let {
         normalizeGroupTimestampMs(it.long("created_at"))
     } ?: 0L else 0L
@@ -649,7 +660,9 @@ internal fun GroupsBrowseDialog(
                                         Instant.ofEpochMilli(olderMs).atZone(zone).toLocalDate()
                                 )
 
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth().then(
+                                groupHeadMotion.modifierFor(m.string("id").orEmpty())
+                            )) {
                                 if (showTimestamp) {
                                     Text(
                                         text = formatGroupTimestamp(msgMs),
@@ -1505,11 +1518,12 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                 contentColor = Color.White
             ) {
                 Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    val actionTint by rememberLocketStateColor(Color.White.copy(alpha = if (uploading) 0.35f else 1f))
                     Box(Modifier.fillMaxWidth().height(54.dp)) {
                         IconButton(enabled = owner.isNotBlank() && !uploading, onClick = { pickPhotos() },
                             modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
                             Icon(Icons.Default.FileUpload, "Đăng Rollcall",
-                                tint = Color.White.copy(alpha = if (uploading) 0.35f else 1f),
+                                tint = actionTint,
                                 modifier = Modifier.size(24.dp))
                         }
                         Column(Modifier.align(Alignment.Center).padding(horizontal = 46.dp),
@@ -1521,7 +1535,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                         IconButton(enabled = !uploading, onClick = onDismiss,
                             modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
                             Icon(Icons.Default.Close, "Đóng Rollcall",
-                                tint = Color.White.copy(alpha = if (uploading) 0.35f else 1f),
+                                tint = actionTint,
                                 modifier = Modifier.size(24.dp))
                         }
                     }

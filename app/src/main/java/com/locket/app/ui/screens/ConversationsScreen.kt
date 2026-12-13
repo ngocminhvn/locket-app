@@ -1,5 +1,8 @@
 package com.locket.app.ui.screens
 
+import androidx.compose.animation.core.tween
+import com.locket.app.ui.components.LocketMicroMotion
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -178,6 +181,11 @@ fun ConversationsScreen(
                             is ConversationListEntry.Group -> {
                                 Row(
                                     modifier = Modifier
+                                        .then(if (canLoad) Modifier.animateItem(
+                                            fadeInSpec = null,
+                                            placementSpec = tween(LocketMicroMotion.PLACEMENT_MS),
+                                            fadeOutSpec = null
+                                        ) else Modifier)
                                         .fillMaxWidth()
                                         .clickable { selectedGroupId = entry.id }
                                         .heightIn(min = 84.dp)
@@ -231,6 +239,11 @@ fun ConversationsScreen(
                                 val unread = conv.unreadCount > 0
                                 Row(
                                     modifier = Modifier
+                                        .then(if (canLoad) Modifier.animateItem(
+                                            fadeInSpec = null,
+                                            placementSpec = tween(LocketMicroMotion.PLACEMENT_MS),
+                                            fadeOutSpec = null
+                                        ) else Modifier)
                                         .fillMaxWidth()
                                         .clickable { onOpenChatDetail(conv.friend) }
                                         .heightIn(min = 84.dp)

@@ -1,5 +1,20 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
@@ -35,4 +50,83 @@ internal fun resolveTouchAxis(dx: Float, dy: Float, slop: Float): TouchAxis {
         abs(dy) > abs(dx) * 1.3f -> TouchAxis.Vertical
         else -> TouchAxis.Undecided
     }
+}
+
+
+// New micro-motion uses bounded, one-shot tweens. Existing motion specs are
+// deliberately unchanged; Android's Compose motion duration scale applies.
+internal object LocketMicroMotion {
+    const val STATE_MS = 120
+    const val ENTER_MS = 140
+    const val PLACEMENT_MS = 180
+}
+
+@Composable
+internal fun rememberLocketStateColor(target: Color): State<Color> =
+    animateColorAsState(target, tween(LocketMicroMotion.STATE_MS), label = "locket-state-color")
+
+@Composable
+internal fun rememberLocketEntrance(): State<Float> {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) {
+        progress.animateTo(1f, tween(LocketMicroMotion.ENTER_MS, easing = LinearOutSlowInEasing))
+    }
+    return progress.asState()
+}
+
+internal fun Modifier.locketSmallEntrance(progress: State<Float>): Modifier = graphicsLayer {
+    val fraction = progress.value
+    alpha = fraction
+    scaleX = 0.95f + 0.05f * fraction
+    scaleY = scaleX
+}
+
+internal class LiveHeadMotion(
+    private val key: State<String?>,
+    private val progress: State<Float>
+) {
+    // Only the newest qualifying row owns a graphics layer; old rows do not.
+    fun modifierFor(rowKey: String): Modifier = if (key.value == rowKey) {
+        Modifier.graphicsLayer {
+            val fraction = progress.value
+            alpha = fraction
+            translationY = 4.dp.toPx() * (1f - fraction)
+        }
+    } else Modifier
+}
+
+/** Baseline the first batch; only strictly newer head rows may animate.
+ * A high-water timestamp prevents old pages, deletion and reorder from
+ * replaying history. No timer, per-row state or offscreen animation.
+ */
+@Composable
+internal fun rememberLiveHeadMotion(
+    scopeKey: Any?,
+    headKey: String?,
+    headTimestamp: Long,
+    eligible: Boolean,
+    active: Boolean
+): LiveHeadMotion {
+    var watermark by remember(scopeKey) { mutableLongStateOf(Long.MIN_VALUE) }
+    val animatedKey = remember(scopeKey) { mutableStateOf<String?>(null) }
+    val progress = remember(scopeKey) { Animatable(1f) }
+    LaunchedEffect(scopeKey, headKey, headTimestamp, eligible, active) {
+        if (!active) {
+            watermark = Long.MIN_VALUE
+            return@LaunchedEffect
+        }
+        if (headKey.isNullOrBlank() || headTimestamp <= 0L || headTimestamp <= watermark) return@LaunchedEffect
+        val animate = watermark != Long.MIN_VALUE && eligible
+        watermark = headTimestamp
+        if (animate) {
+            progress.snapTo(0f)
+            animatedKey.value = headKey
+            try {
+                progress.animateTo(1f, tween(LocketMicroMotion.ENTER_MS, easing = LinearOutSlowInEasing))
+            } finally {
+                animatedKey.value = null
+            }
+        }
+    }
+    return remember(animatedKey, progress) { LiveHeadMotion(animatedKey, progress.asState()) }
 }
