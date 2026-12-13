@@ -77,18 +77,14 @@ class LocketApplication : Application(), SingletonImageLoader.Factory {
     // worker can read the warm RAM cache, but must not repopulate it.
     private val photoMemoryLock = Any()
     private var visibleActivities = 0
-    private var activityEpoch = 0L
-    // Serialize background cache inserts with the existing ViewModel moment writes.
+    // Shared lock for moment cache writes.
     internal val momentCacheWriteLock = kotlinx.coroutines.sync.Mutex()
 
-    internal fun backgroundMediaEpoch(): Long? = synchronized(photoMemoryLock) {
-        activityEpoch.takeIf { visibleActivities == 0 }
-    }
     private var photoMemoryCache: MemoryCache? = null
 
     private val photoLifecycle = object : ActivityLifecycleCallbacks {
         override fun onActivityStarted(activity: Activity) {
-            synchronized(photoMemoryLock) { visibleActivities++; activityEpoch++ }
+            synchronized(photoMemoryLock) { visibleActivities++ }
         }
         override fun onActivityStopped(activity: Activity) {
             synchronized(photoMemoryLock) {

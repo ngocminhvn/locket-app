@@ -115,16 +115,6 @@ class LocketViewModel(
     }
     private val hiddenFriendUids = mutableSetOf<String>()
 
-    // Best-effort background warming must respect locally confirmed privacy actions.
-    // Separate hide and block so unblocking cannot clear an independent hide.
-    private fun recordPrefetchSuppression(owner: String, key: String, uid: String, suppress: Boolean) {
-        if (!activeAccount(owner) || uid.isBlank()) return
-        val ids = readAuxList<String>(owner, key,
-            object : com.google.gson.reflect.TypeToken<List<String>>() {}.type).toMutableSet()
-        if (suppress) ids.add(uid) else ids.remove(uid)
-        sessionManager.writeAux(owner, key, auxGson.toJson(ids))
-    }
-
     private val _moments = MutableStateFlow<List<Moment>>(emptyList())
     val moments: StateFlow<List<Moment>> = _moments.asStateFlow()
     private val _momentIndex = MutableStateFlow(MomentIndex(java.time.ZoneId.systemDefault()))
@@ -3123,7 +3113,6 @@ class LocketViewModel(
             if (!activeAccount(account)) return@launch
             if (res.isSuccess) {
                 hiddenFriendUids.add(userUid)
-                recordPrefetchSuppression(account, "prefetch-blocked-senders-v1", userUid, true)
                 removeMomentsFromCache(account, hiddenOwner = userUid) { it.userUid == userUid }
                 val updatedFriends = _friends.value.filter { it.uid != userUid }
                 _friends.value = updatedFriends
@@ -3151,7 +3140,6 @@ class LocketViewModel(
             val res = apiClient.unblockUser(userUid)
             if (!activeAccount(account) || sessionManager.avatarGeneration != generation) return@launch
             if (res.isSuccess) {
-                recordPrefetchSuppression(account, "prefetch-blocked-senders-v1", userUid, false)
                 _blockedUsers.value = _blockedUsers.value.filter { it.uid != userUid }
                 onSuccess()
             } else {
@@ -3433,7 +3421,6 @@ class LocketViewModel(
             if (!activeAccount(account)) return@launch
             if (res.isSuccess) {
                 hiddenFriendUids.add(userUid)
-                recordPrefetchSuppression(account, "prefetch-hidden-senders-v1", userUid, true)
                 removeMomentsFromCache(account, hiddenOwner = userUid) { it.userUid == userUid }
                 onSuccess()
             } else {
@@ -3450,7 +3437,6 @@ class LocketViewModel(
             apiClient.fetchBlockedUsers().onSuccess { blocked ->
                 if (activeAccount(owner) && sessionManager.avatarGeneration == generation) {
                     _blockedUsers.value = blocked
-                    sessionManager.writeAux(owner, "prefetch-blocked-senders-v1", auxGson.toJson(blocked.map { it.uid }))
                 }
             }
         }

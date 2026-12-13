@@ -114,15 +114,9 @@ class LocketPushService : FirebaseMessagingService() {
                 return
             }
             postEventNotification(app, route, notification, message.messageId, type, data)
-            if (route?.type == "rollcall-post") {
-                MomentPushPrefetch.scheduleRollcall(app, session.currentUser.uid, route.target, data["user_uid"])
-            }
             return
         }
         if (type == "moment" || type == "moment-reaction") {
-            if (route?.type == "moment") runCatching {
-                MomentPushPrefetch.schedule(app, session.currentUser.uid, route.target)
-            }
             // New moments and silent invalidations affect the widget; a
             // visible reaction alone does not warrant fetching the feed.
             if (type == "moment" || notification == null) {
