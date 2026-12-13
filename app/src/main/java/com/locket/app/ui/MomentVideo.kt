@@ -194,7 +194,10 @@ private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestu
 @Composable
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
     onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f,
-    captionBlur: String? = null, zoom: PhotoZoomState? = null) {
+    captionBlur: String? = null, zoom: PhotoZoomState? = null,
+    onLongPress: (() -> Unit)? = null) {
+    val latestMenu by rememberUpdatedState(onLongPress)
+    val menuGesture = remember { { latestMenu?.invoke(); Unit } }
     val latestFinished by rememberUpdatedState(onFinished)
     val latestFailure by rememberUpdatedState(onFailure)
     val context = LocalContext.current
@@ -251,7 +254,8 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
         Box(modifier) {
             // Capture only the media layer; the existing sound control stays outside zoom/playback gestures.
             Box(Modifier.fillMaxSize()
-                .then(zoom?.gestureModifier(rendered && !failed, video = gestures) ?: Modifier)
+                .then(zoom?.gestureModifier(rendered && !failed, video = gestures,
+                    onVideoLongPress = if (onLongPress != null) menuGesture else null) ?: Modifier)
                 .then(if (zoom != null) zoom.imageModifier() else Modifier)) {
                 AndroidView(factory = { ctx -> TextureView(ctx).apply {
                     alpha = 0f

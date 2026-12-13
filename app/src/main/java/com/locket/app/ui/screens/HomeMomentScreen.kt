@@ -179,7 +179,8 @@ fun HomeMomentScreen(
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {
                         key(currentMoment.id) {
-                            MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur, zoom = photoZoom)
+                            MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur,
+                                zoom = photoZoom, onLongPress = { if (!photoZoom.active) menuAction = "menu" })
                         }
                     }
 

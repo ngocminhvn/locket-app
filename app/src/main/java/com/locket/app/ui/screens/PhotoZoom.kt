@@ -141,16 +141,19 @@ internal class PhotoZoomState(
         return true
     }
 
-    fun gestureModifier(enabled: Boolean, maxScale: Float = 4f, video: VideoGestureControls? = null): Modifier =
-        if (!enabled) Modifier else Modifier.pointerInput(this, maxScale, video) {
+    fun gestureModifier(enabled: Boolean, maxScale: Float = 4f, video: VideoGestureControls? = null,
+        onVideoLongPress: (() -> Unit)? = null): Modifier =
+        if (!enabled) Modifier else Modifier.pointerInput(this, maxScale, video, onVideoLongPress) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var owns = false
                 var fastForwarding = false
                 var singleCancelled = video != null && active
                 var longPressHandled = false
-                // Only the lower fifth of the video starts the temporary 2x playback.
-                val holdEligible = video != null && !singleCancelled && down.position.y >= size.height * 0.8f
+                var menuOpened = false
+                // The initial touch decides the action: lower fifth = 2x, elsewhere = existing menu.
+                val bottomHold = down.position.y >= size.height * 0.8f
+                val holdEligible = video != null && !singleCancelled && (bottomHold || onVideoLongPress != null)
                 val deadline = android.os.SystemClock.uptimeMillis() + viewConfiguration.longPressTimeoutMillis
                 try {
                     do {
@@ -162,7 +165,16 @@ internal class PhotoZoomState(
                         } else awaitPointerEvent(PointerEventPass.Initial)
                         if (event == null) {
                             longPressHandled = true
-                            fastForwarding = video?.beginFastForward() == true
+                            if (bottomHold) {
+                                fastForwarding = video?.beginFastForward() == true
+                            } else {
+                                menuOpened = true
+                                onVideoLongPress?.invoke()
+                            }
+                            continue
+                        }
+                        if (menuOpened) {
+                            event.changes.forEach { it.consume() }
                             continue
                         }
                         val fingers = event.changes.count { it.pressed }
