@@ -360,8 +360,18 @@ class LocketViewModel(
     val historyLoading = _historyLoading.asStateFlow()
     private val _historyHasMore = MutableStateFlow(true)
     val historyHasMore = _historyHasMore.asStateFlow()
-    private val _historyError = MutableStateFlow<String?>(null)
-    val historyError = _historyError.asStateFlow()
+    internal sealed interface HistoryPagingProblem {
+        val message: String
+        data class Stalled(override val message: String) : HistoryPagingProblem
+        data class Failure(override val message: String) : HistoryPagingProblem
+    }
+
+    private val _historyProblem = MutableStateFlow<HistoryPagingProblem?>(null)
+    internal val historyProblem = _historyProblem.asStateFlow()
+    // Preserve the existing UI and retry contract. Availability remains independent
+    // of a temporary stall/failure; only a confirmed end exhausts the cursor.
+    val historyError: StateFlow<String?> = _historyProblem.map { it?.message }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val viewedMomentUids = ArrayDeque<String>()
     private val momentViewsInFlight = mutableSetOf<Pair<String, String>>()
@@ -844,7 +854,7 @@ class LocketViewModel(
     private fun loadOlderMoments(minResults: Int) {
         if (!_isLoggedIn.value || _historyLoading.value || !_historyHasMore.value) return
         _historyLoading.value = true
-        _historyError.value = null
+        _historyProblem.value = null
         val account = sessionManager.currentUser.uid
         val generation = sessionManager.avatarGeneration
         val selection = _selectedFriend.value?.uid
@@ -858,12 +868,12 @@ class LocketViewModel(
                 var added = 0
                 var requests = 0
                 val seenCursors = HashSet<LocketApiClient.HistoryCursor?>()
-                while (active() && serverFeedHasMore && _historyError.value == null &&
+                while (active() && serverFeedHasMore && _historyProblem.value == null &&
                     _selectedFriend.value?.uid == selection && requests < 3 && added < minResults.coerceIn(1, 48)) {
                     currentCoroutineContext().ensureActive()
                     val cursor = historyCursor
                     if (!seenCursors.add(cursor)) {
-                        _historyError.value = "Phân trang lịch sử bị lặp; hãy thử lại"
+                        _historyProblem.value = HistoryPagingProblem.Stalled("Phân trang lịch sử bị lặp; hãy thử lại")
                         break
                     }
                     requests++
@@ -890,9 +900,9 @@ class LocketViewModel(
                         enrichMomentNames(account, resolved)
                         val next = page.nextPageToken
                         if (next == null && page.partial) {
-                            _historyError.value = "Phản hồi lịch sử chưa đầy đủ"
+                            _historyProblem.value = HistoryPagingProblem.Failure("Phản hồi lịch sử chưa đầy đủ")
                         } else if (next != null && next in seenCursors) {
-                            _historyError.value = "Máy chủ trả lại con trỏ lịch sử đã đọc"
+                            _historyProblem.value = HistoryPagingProblem.Stalled("Máy chủ trả lại con trỏ lịch sử đã đọc")
                         } else {
                             historyCursor = next
                             serverFeedHasMore = next != null
@@ -912,13 +922,13 @@ class LocketViewModel(
                 // A sparse or duplicate-only window must not trigger an
                 // unbounded chain of automatic requests from a near-end grid.
                 if (active() && requests == 3 && added == 0 && serverFeedHasMore &&
-                    _historyError.value == null && _selectedFriend.value?.uid == selection) {
-                    _historyError.value = "Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại"
+                    _historyProblem.value == null && _selectedFriend.value?.uid == selection) {
+                    _historyProblem.value = HistoryPagingProblem.Stalled("Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại")
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (active()) _historyError.value = e.localizedMessage ?: "Không tải được ảnh cũ"
+                if (active()) _historyProblem.value = HistoryPagingProblem.Failure(e.localizedMessage ?: "Không tải được ảnh cũ")
             } finally {
                 if (active()) _historyLoading.value = false
             }
@@ -1155,7 +1165,7 @@ class LocketViewModel(
     fun selectFriend(friend: Friend?) {
         if (_selectedFriend.value?.uid != friend?.uid) {
             // A sparse result for the previous filter must not block the new one.
-            _historyError.value = null
+            if (_historyProblem.value is HistoryPagingProblem.Stalled) _historyProblem.value = null
         }
         _selectedFriend.value = friend
     }
@@ -1362,7 +1372,7 @@ class LocketViewModel(
                         historyCursor = page.nextPageToken
                         serverFeedHasMore = page.nextPageToken != null
                         publishHistoryAvailability()
-                        _historyError.value = null
+                        _historyProblem.value = null
                     }
                     val app = LocketApplication.instance
                     val before = app.momentBadgeStore.counts.value
@@ -1699,7 +1709,7 @@ class LocketViewModel(
                     // Own history is only a metadata fallback for streak/count here.
                     launch {
                         refreshFeedNow(account)
-                        if (activeAccount(account) && _historyHasMore.value && _historyError.value == null) {
+                        if (activeAccount(account) && _historyHasMore.value && _historyProblem.value == null) {
                             val missing = 48 - _moments.value.size
                             if (missing > 0) loadOlderMoments(missing)
                             else if (historyCursor == null) loadOlderMoments()
@@ -3486,7 +3496,7 @@ class LocketViewModel(
         historyJob?.cancel()
         historyCursor = null
         _historyHasMore.value = true
-        _historyError.value = null
+        _historyProblem.value = null
         _historyLoading.value = false
         com.locket.app.push.FriendRequestPushJob.cancel(LocketApplication.instance)
         ownAvatarJob?.cancel(); ownAvatarJob = null; ownAvatarJobSource = null
