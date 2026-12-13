@@ -251,9 +251,8 @@ fun LocketBottomBar(
     }
 }
 
-// Keep each glass surface at its measured size. Pager motion only changes
-// opacity; neither AnimatedContent nor a scaling/clipping layer may resize it.
-// A separate visibility gate handles route changes that occur at rest.
+// Keep the measured side slots fixed, but use the same draw-layer
+// fade/scale as the header. The visibility gate handles changes at rest.
 @Composable
 private fun BottomSideAction(
     visible: Boolean,
@@ -273,8 +272,8 @@ private fun BottomSideAction(
     // opacity in the draw layer, not in composition on every pager frame.
     if (visible || stillVisible) {
         Box(
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                alpha = visibility.value * progress().coerceIn(0f, 1f)
+            modifier = Modifier.fillMaxSize().locketHeaderTransition {
+                visibility.value * progress().coerceIn(0f, 1f)
             },
             contentAlignment = Alignment.Center
         ) {

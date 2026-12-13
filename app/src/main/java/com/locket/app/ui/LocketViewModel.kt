@@ -3208,24 +3208,6 @@ class LocketViewModel(
 
     suspend fun requestGeneralPhoneCode(phone: String) = apiClient.requestEditedPhoneCode(phone)
     suspend fun changeGeneralPhone(phone: String, code: String) = apiClient.verifyEditedPhone(phone, code)
-    private val birthdaySharingLock = Mutex()
-
-    internal fun lastConfirmedBirthdaySharing(owner: String): Boolean? =
-        sessionManager.readAux(owner, "birthday-sharing-ack-v1")?.toBooleanStrictOrNull()
-
-    internal suspend fun changeBirthdaySharing(owner: String, enabled: Boolean): Result<Unit> =
-        birthdaySharingLock.withLock {
-            val generation = sessionManager.avatarGeneration
-            if (!activeAccount(owner)) return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
-            val result = apiClient.setBirthdaySharing(owner, enabled)
-            if (!activeAccount(owner) || sessionManager.avatarGeneration != generation) {
-                return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
-            }
-            if (result.isSuccess) sessionManager.writeAux(owner, "birthday-sharing-ack-v1", enabled.toString())
-            else sessionManager.writeAux(owner, "birthday-sharing-ack-v1", null)
-            result
-        }
-
     suspend fun changeGeneralBirthday(month: Int, day: Int): Result<Unit> {
         val owner = _currentUser.value.uid
         if (!activeAccount(owner)) return Result.failure(IllegalStateException("Chưa đăng nhập"))

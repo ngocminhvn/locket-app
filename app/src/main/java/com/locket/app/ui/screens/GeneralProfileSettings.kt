@@ -42,11 +42,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var sharingAck by remember(user.uid) { mutableStateOf(viewModel.lastConfirmedBirthdaySharing(user.uid)) }
-    var sharingDialog by remember(user.uid) { mutableStateOf(false) }
-    var sharingChoice by remember(user.uid) { mutableStateOf<Boolean?>(null) }
-    var sharingBusy by remember(user.uid) { mutableStateOf(false) }
-    var sharingError by remember(user.uid) { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
         loading = true
@@ -79,60 +74,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
         runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
     }?.let { "${it.dayOfMonth}/${it.monthValue}" }
     GeneralRow(Icons.Default.Cake, "Ngày sinh", shown(birthdayLabel)) { open("birthday") }
-    if (user.uid.isNotBlank()) {
-        GeneralRow(Icons.Default.Cake, "Chia sẻ sinh nhật", when (sharingAck) {
-            true -> "Lần xác nhận gần nhất: bật"
-            false -> "Lần xác nhận gần nhất: tắt"
-            null -> "Chưa xác minh trạng thái"
-        }) {
-            sharingChoice = null
-            sharingError = null
-            sharingDialog = true
-        }
-    }
-    if (sharingDialog) {
-        val owner = user.uid
-        AlertDialog(
-            onDismissRequest = { if (!sharingBusy) sharingDialog = false },
-            title = { Text("Chia sẻ sinh nhật") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Chọn quyền chia sẻ với bạn bè. Trạng thái hiện tại trên máy chủ chưa được xác minh.")
-                    listOf(false, true).forEach { enabled ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = !sharingBusy) { sharingChoice = enabled },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = sharingChoice == enabled, onClick = { sharingChoice = enabled },
-                                enabled = !sharingBusy)
-                            Text(if (enabled) "Cho phép chia sẻ" else "Không chia sẻ")
-                        }
-                    }
-                    if (sharingBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    sharingError?.let { com.locket.app.ui.components.FailureDetails(it) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !sharingBusy && sharingChoice != null, onClick = {
-                    val choice = sharingChoice ?: return@TextButton
-                    sharingBusy = true
-                    sharingError = null
-                    scope.launch {
-                        try {
-                            val result = viewModel.changeBirthdaySharing(owner, choice)
-                            if (viewModel.currentUser.value.uid != owner) return@launch
-                            if (result.isSuccess) {
-                                sharingAck = choice
-                                sharingDialog = false
-                            } else {
-                                sharingAck = null
-                                sharingError = result.exceptionOrNull()?.message ?: "Không cập nhật được"
-                            }
-                        } finally { sharingBusy = false }
-                    }
-                }) { Text("Xác nhận") }
-            },
-            dismissButton = { TextButton(enabled = !sharingBusy, onClick = { sharingDialog = false }) { Text("Hủy") } }
-        )
-    }
     if (readError != null) {
         com.locket.app.ui.components.FailureDetails(readError.orEmpty(), onRetry = if (loading) null else {{ scope.launch { refresh() }; Unit }})
     }

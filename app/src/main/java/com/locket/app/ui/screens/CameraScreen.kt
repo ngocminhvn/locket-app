@@ -323,7 +323,9 @@ fun CameraScreen(
     }
     androidx.activity.compose.BackHandler(enabled = creativeBusy) { creativeJob?.cancel() }
     val canSwipe = !creativeBusy && !pinchingCamera && !exposureDragging && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto && capturedBitmap == null && galleryCrop == null
-    val engineReady = boundCamera != null || camera2Engine?.isReady == true
+    val engineReady = if (effectiveBackend == CameraBackend.CAMERA2) {
+        videoStreamReady && camera2Engine?.isReady == true
+    } else boundCamera != null
     // Never interrupt capture, recording, creative work or review.
     LaunchedEffect(cameraPreferences.engine, cameraPaused, capturingPhoto, isRecording, holdingShutter, creativeBusy, capturedBitmap == null) {
         if (capturingPhoto || isRecording || holdingShutter || creativeBusy || capturedBitmap != null) return@LaunchedEffect
@@ -1391,8 +1393,7 @@ fun CameraScreen(
             if (creativeMode == CreativeCaptureMode.BOOTH && creativeTimer == 0) {
                 // A tap while a manual booth is waiting takes the next shot.
                 // Ignore extra taps during capture, fill animation or export.
-                if (engineReady && videoStreamReady &&
-                    previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                if (engineReady && videoStreamReady && previewStreaming()) {
                     manualBoothShutter?.complete(Unit)
                 }
             } else creativeJob?.cancel()

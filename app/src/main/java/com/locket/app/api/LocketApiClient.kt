@@ -767,39 +767,6 @@ class LocketApiClient(
         catch (e: Exception) { Result.failure(e) }
     }
 
-    /** Explicit privacy preference; verified 2.2.3 list-of-objects contract.
-     * Do not infer its current value from the presence of a birthday. */
-    internal suspend fun setBirthdaySharing(owner: String, enabled: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            check(owner.isNotBlank() && getUid() == owner && ensureFreshToken() && getUid() == owner) {
-                "Phiên đăng nhập đã thay đổi"
-            }
-            val payload = JsonObject().apply {
-                add("data", JsonObject().apply {
-                    add("preferences", JsonArray().apply {
-                        add(JsonObject().apply {
-                            addProperty("type", "share_birthday")
-                            addProperty("value", enabled)
-                        })
-                    })
-                })
-            }
-            val response = callEndpoint("setUserPreferences", payload, expectedOwner = owner)
-            check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
-            val errors = response?.get("errors")
-            val error = response?.get("error")
-            val status = response?.get("status")?.takeUnless { it.isJsonNull }?.asInt
-            val success = response?.get("success")?.takeUnless { it.isJsonNull }
-            check(status == 200 && (errors == null || errors.isJsonNull ||
-                (errors.isJsonArray && errors.asJsonArray.size() == 0)) &&
-                (error == null || error.isJsonNull) && (success == null || success.asBoolean)) {
-                callableError(response, "Máy chủ chưa xác nhận thay đổi quyền chia sẻ sinh nhật")
-            }
-            Result.success(Unit)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { Result.failure(e) }
-    }
-
     suspend fun changeBirthday(month: Int, day: Int): Result<Unit> = withContext(Dispatchers.IO) {
         try {
             check(ensureFreshToken()) { "Chưa đăng nhập" }

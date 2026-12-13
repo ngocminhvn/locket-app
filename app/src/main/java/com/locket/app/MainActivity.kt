@@ -895,12 +895,9 @@ class MainActivity : ComponentActivity() {
                                         // Each action follows its own page. An outgoing
                                         // Home action must never inherit Chat's fade-in.
                                         sideTransitionProgress = {
-                                            homeChromeProgress() * if (isGrid) 1f else homeVerticalProgress
+                                            headerProgress() * if (isGrid) 1f else homeVerticalProgress
                                         },
-                                        chatSideTransitionProgress = {
-                                            val position = pager.currentPage + pager.currentPageOffsetFraction
-                                            (1f - 2f * kotlin.math.abs(position - 2f)).coerceIn(0f, 1f)
-                                        },
+                                        chatSideTransitionProgress = headerProgress,
                                         sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
                                         sideActionsFollowingPager = pager.isScrollInProgress
                                     )
