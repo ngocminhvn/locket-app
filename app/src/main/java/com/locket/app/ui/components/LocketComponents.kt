@@ -1,7 +1,6 @@
 package com.locket.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -252,63 +251,34 @@ fun LocketBottomBar(
     }
 }
 
-// Fixed geometry for side actions. Use the pager's progress during swipes;
-// use a short timed transition for direct route changes (e.g. feed <-> grid).
-private enum class SideAction { None, Grid, Share, NewChat }
-
+// Keep each glass surface at its measured size. Pager motion only changes
+// opacity; neither AnimatedContent nor a scaling/clipping layer may resize it.
+// A separate visibility gate handles route changes that occur at rest.
 @Composable
-private fun BottomSideActionSlot(
-    action: SideAction,
-    progress: (SideAction) -> Float,
-    content: @Composable (SideAction) -> Unit
+private fun BottomSideAction(
+    visible: Boolean,
+    followingPager: Boolean,
+    progress: () -> Float,
+    content: @Composable () -> Unit
 ) {
-    Box(
-        // Keep layout bounds fixed. Transform and clip the actual action
-        // together, rather than clipping an independently scaled glass layer.
-        modifier = Modifier.size(54.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedContent(
-            targetState = action,
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-            transitionSpec = {
-                // During a swipe the position-driven alpha above is the
-                // animation and the action flips while alpha is near zero,
-                // so swap instantly. A timed fade only applies to flips
-                // that happen at rest (grid open/close, camera/feed settle).
-                // The fading-out action is already inert (enabled checks
-                // compare against the current action), so this is visual only.
-                val geometryChanges = initialState == SideAction.None || targetState == SideAction.None
-                val visibility = maxOf(progress(initialState), progress(targetState))
-                val duration = if (visibility < 0.95f) 0 else if (geometryChanges) 150 else 90
-                // sizeTransform = null: the default size animation clips
-                // the outgoing circle flat at the bottom mid-transition,
-                // which read as a squared-off button. Fade only.
-                if (geometryChanges) {
-                    ContentTransform(fadeIn(tween(duration)), fadeOut(tween(duration)), sizeTransform = null)
-                } else {
-                    ContentTransform(
-                        fadeIn(tween(duration, delayMillis = duration)),
-                        fadeOut(tween(duration)),
-                        sizeTransform = null
-                    )
-                }
+    val visibility = animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(if (followingPager) 0 else 150),
+        label = "bottomSideAction"
+    )
+    val stillVisible by remember(visibility) {
+        derivedStateOf { visibility.value > 0f }
+    }
+    // Stop composing hidden glass surfaces after their fade. Read animated
+    // opacity in the draw layer, not in composition on every pager frame.
+    if (visible || stillVisible) {
+        Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = visibility.value * progress().coerceIn(0f, 1f)
             },
-            label = "bottomSideAction"
-        ) { displayed ->
-            if (displayed != SideAction.None) {
-                Box(Modifier.fillMaxSize().graphicsLayer {
-                    val visible = progress(displayed).coerceIn(0f, 1f)
-                    alpha = visible
-                    scaleX = chromeScale(visible)
-                    scaleY = scaleX
-                    shape = CircleShape
-                    clip = true
-                }, contentAlignment = Alignment.Center) {
-                    content(displayed)
-                }
-            }
+            contentAlignment = Alignment.Center
+        ) {
+            content()
         }
     }
 }
@@ -329,7 +299,8 @@ fun FeedBottomBar(
     sideTransitionProgress: () -> Float = { 1f },
     chatSideTransitionProgress: () -> Float = sideTransitionProgress,
     sideActionsEnabled: Boolean = true,
-    ambientBase: Color? = null
+    ambientBase: Color? = null,
+    sideActionsFollowingPager: Boolean = false
 ) {
     val sideGlass = rememberLocketSideNavigationGlass(ambientBase)
     val inactive = Color.White.copy(alpha = 0.52f)
@@ -338,11 +309,8 @@ fun FeedBottomBar(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BottomSideActionSlot(
-            action = if (showSideActions) SideAction.Grid else SideAction.None,
-            progress = { if (it == SideAction.Grid) sideTransitionProgress() else 0f }
-        ) { displayed ->
-            if (displayed == SideAction.Grid) {
+        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
                 IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
                     Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
@@ -382,26 +350,19 @@ fun FeedBottomBar(
                     }
                 }
             }
-        // One fixed trailing slot: Share on Home, yellow pen on Chat.
-        val trailingAction = when {
-            showSideActions -> SideAction.Share
-            showNewChatAction -> SideAction.NewChat
-            else -> SideAction.None
-        }
-        BottomSideActionSlot(trailingAction, { action ->
-            when (action) {
-                SideAction.Share -> sideTransitionProgress()
-                SideAction.NewChat -> chatSideTransitionProgress()
-                else -> 0f
-            }
-        }) { displayed ->
-            when (displayed) {
-                SideAction.Share -> IconButton(onClick = onShareClick, enabled = sideActionsEnabled && trailingAction == displayed,
+        // Separate action layers share a fixed slot, not a size transition.
+        // The Home and Chat progress functions have disjoint swipe ranges.
+        val chatActionVisible = showNewChatAction && !showSideActions
+        Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+            BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
+                IconButton(onClick = onShareClick, enabled = sideActionsEnabled && showSideActions,
                     modifier = Modifier.fillMaxSize().glassEffect(sideGlass, CircleShape)) {
                     Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
-                SideAction.NewChat -> FloatingActionButton(
-                    onClick = { if (sideActionsEnabled && trailingAction == displayed) onNewChatClick() },
+            }
+            BottomSideAction(chatActionVisible, sideActionsFollowingPager, chatSideTransitionProgress) {
+                FloatingActionButton(
+                    onClick = { if (sideActionsEnabled && chatActionVisible) onNewChatClick() },
                     containerColor = LocketYellow,
                     contentColor = LocketOnYellow,
                     shape = CircleShape,
@@ -409,7 +370,6 @@ fun FeedBottomBar(
                 ) {
                     Icon(Icons.Default.Edit, "Tin nhắn mới", tint = Color.Black, modifier = Modifier.size(24.dp))
                 }
-                else -> Unit
             }
         }
     }

@@ -867,7 +867,8 @@ class MainActivity : ComponentActivity() {
                                             val position = pager.currentPage + pager.currentPageOffsetFraction
                                             (1f - 2f * kotlin.math.abs(position - 2f)).coerceIn(0f, 1f)
                                         },
-                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady)
+                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
+                                        sideActionsFollowingPager = pager.isScrollInProgress
                                     )
                                 }
                             }
