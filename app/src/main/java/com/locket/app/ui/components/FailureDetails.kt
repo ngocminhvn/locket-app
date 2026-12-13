@@ -44,7 +44,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private data class UiFailure(val title: String, val message: String, val retry: (() -> Unit)?)
+private data class UiFailure(
+    val title: String,
+    val message: String,
+    val retry: (() -> Unit)?,
+    val occurrence: Any = Any()
+)
 private val pendingFailures = MutableStateFlow<List<UiFailure>>(emptyList())
 
 // Each modal window needs its own popup anchor. Only the top registered host renders.
@@ -60,7 +65,14 @@ private object FailureTopPosition : PopupPositionProvider {
 internal fun reportFailure(message: String, title: String = "Thao tác thất bại", onRetry: (() -> Unit)? = null) {
     val failure = UiFailure(title, safeMomentDiagnostic(message.ifBlank { "Không có thông tin chi tiết" }), onRetry)
     pendingFailures.update { rows ->
-        if (rows.any { it.title == failure.title && it.message == failure.message } || rows.size >= 5) rows else rows + failure
+        val index = rows.indexOfFirst { it.title == failure.title && it.message == failure.message }
+        when {
+            index >= 0 -> rows.toMutableList().apply {
+                this[index] = failure.copy(retry = failure.retry ?: rows[index].retry)
+            }
+            rows.size >= 5 -> rows
+            else -> rows + failure
+        }
     }
 }
 
@@ -156,15 +168,20 @@ internal fun FailureBanner(
     warning: String? = null,
     retryLabel: String = "Thử lại",
     modifier: Modifier = Modifier,
-    onDiscard: (() -> Unit)? = null
+    onDiscard: (() -> Unit)? = null,
+    occurrence: Any? = null
 ) {
     val detail = remember(message) { safeMomentDiagnostic(message) }
     var expanded by remember(title, message) { mutableStateOf(false) }
     var dragY by remember(title, message) { mutableFloatStateOf(0f) }
     val dismissBanner by rememberUpdatedState(onDismiss)
-    LaunchedEffect(title, message) {
-        kotlinx.coroutines.delay(5_000L)
-        dismissBanner()
+    val autoDismiss = !expanded && onRetry == null && onDiscard == null
+    LaunchedEffect(title, message, occurrence, autoDismiss) {
+        if (autoDismiss) {
+            kotlinx.coroutines.delay(5_000L)
+            // Keep this occurrence's callback: a stale timer must not dismiss a new error.
+            onDismiss()
+        }
     }
     val swipe = Modifier.pointerInput(title, message, expanded) {
         val threshold = 48.dp.toPx()
@@ -249,6 +266,7 @@ internal fun FailureHost(priority: Int = 0) {
             properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
             FailureBanner(title = failure.title, message = failure.message, onDismiss = dismiss,
                 onRetry = failure.retry?.let { retry -> { dismiss(); retry() } },
+                occurrence = failure.occurrence,
                 modifier = Modifier.statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
