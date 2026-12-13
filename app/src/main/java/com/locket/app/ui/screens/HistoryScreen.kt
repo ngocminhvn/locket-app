@@ -500,48 +500,7 @@ private fun RewindOptionsDialog(
     onPlay: (RewindOptions) -> Unit
 ) {
     var options by remember(month, owner) { mutableStateOf(RewindOptions()) }
-    var editing by remember(month, owner) { mutableStateOf(false) }
-    val details: (@Composable () -> Unit)? = if (editing || error != null) {
-        {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (editing) {
-                    Text("Nội dung", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !options.ownOnly, onClick = { options = options.copy(ownOnly = false) },
-                            label = { Text("Tất cả") })
-                        FilterChip(selected = options.ownOnly, onClick = { options = options.copy(ownOnly = true) },
-                            label = { Text("Chỉ mình") })
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Thời gian mỗi ảnh", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s", color = LocketYellow, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(value = options.imageDurationMs / 100f,
-                        onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
-                        valueRange = 3f..20f, steps = 16,
-                        colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0,3s", style = MaterialTheme.typography.labelSmall)
-                        Text("2,0s", style = MaterialTheme.typography.labelSmall)
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tốc độ video", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(options.videoSpeed.toString().replace('.', ',') + "×", color = LocketYellow, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(value = options.videoSpeed * 10f,
-                        onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
-                        valueRange = 5f..20f, steps = 14,
-                        colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("0,5×", style = MaterialTheme.typography.labelSmall)
-                        Text("2,0×", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-                if (error != null) com.locket.app.ui.components.FailureDetails(error,
-                    color = MaterialTheme.colorScheme.error)
-            }
-        }
-    } else null
+    var editing by remember(month, owner) { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -553,13 +512,45 @@ private fun RewindOptionsDialog(
                 }
             }
         },
-        text = details,
+        text = if (editing || error != null) {
+            {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (editing) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Nội dung", modifier = Modifier.weight(1f))
+                            FilterChip(selected = !options.ownOnly, enabled = !loading,
+                                onClick = { options = options.copy(ownOnly = false) }, label = { Text("Tất cả") })
+                            FilterChip(selected = options.ownOnly, enabled = !loading,
+                                onClick = { options = options.copy(ownOnly = true) }, label = { Text("Chỉ mình") })
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Ảnh", modifier = Modifier.weight(1f))
+                            Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s",
+                                color = LocketYellow, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(value = options.imageDurationMs / 100f, enabled = !loading,
+                            onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
+                            valueRange = 3f..20f, steps = 16,
+                            colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Video", modifier = Modifier.weight(1f))
+                            Text(options.videoSpeed.toString().replace('.', ',') + "×",
+                                color = LocketYellow, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(value = options.videoSpeed * 10f, enabled = !loading,
+                            onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
+                            valueRange = 5f..20f, steps = 14,
+                            colors = SliderDefaults.colors(thumbColor = LocketYellow, activeTrackColor = LocketYellow))
+                    }
+                    if (error != null) com.locket.app.ui.components.FailureDetails(error,
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
+        } else null,
         confirmButton = {
             Button(
-                onClick = {
-                    editing = false
-                    onPlay(options)
-                },
+                onClick = { onPlay(options) },
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow, contentColor = Color.Black)
