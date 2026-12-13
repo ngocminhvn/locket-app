@@ -124,6 +124,15 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
             JsonParser.parseString(raw).asJsonArray.any { it.isJsonPrimitive && it.asString == id }
         }.getOrDefault(true)
 
+        fun suppressed(sender: String): Boolean = sender.isBlank() ||
+            listOf("prefetch-hidden-senders-v1", "prefetch-blocked-senders-v1").any { key ->
+                runCatching {
+                    JsonParser.parseString(session.readAux(owner, key) ?: "[]").asJsonArray.any {
+                        it.isJsonPrimitive && it.asString == sender
+                    }
+                }.getOrDefault(true)
+            }
+
         fun client() = LocketApiClient(
             getToken = { session.idToken.takeIf { active() } },
             getUid = { owner.takeIf { active() } },
@@ -136,34 +145,33 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
         try {
             withTimeoutOrNull(30_000L) {
                 MomentPushPrefetch.runner.withLock {
-                    if (!active() || (!rollcall && deleted()) ||
-                        !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
+                    if (!active() || (!rollcall && deleted())) return@withLock
                     if (rollcall) {
-                        warmRollcall(app, client(), owner, id, checkNotNull(rollcallAuthor), ::active)
+                        val author = checkNotNull(rollcallAuthor)
+                        if (suppressed(author) || !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
+                        warmRollcall(app, client(), owner, id, author) { active() && !suppressed(author) }
                         return@withLock
                     }
                     val existing = app.momentCacheWriteLock.withLock {
                         if (active()) app.cache.momentsByIds(listOf(id))[id] else null
                     }
-                    if (!active() || deleted()) return@withLock
-                    val moment = existing ?: run {
-                        val page = client().fetchHistoryPage().getOrNull() ?: return@withLock
-                        page.moments.firstOrNull { it.id == id } ?: return@withLock
-                    }
+                    // The metadata is already warm. Do not spend budget or
+                    // download a possibly expired signed URL from an older row.
+                    if (!active() || deleted() || existing != null ||
+                        !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
+                    val page = client().fetchHistoryPage().getOrNull() ?: return@withLock
+                    val moment = page.moments.firstOrNull { it.id == id } ?: return@withLock
+                    fun eligible() = active() && !deleted() && !suppressed(moment.userUid)
                     currentCoroutineContext().ensureActive()
-                    if (!active() || deleted() || !moment.thumbnailUrl.startsWith("https://")) return@withLock
-                    if (existing == null) {
-                        app.momentCacheWriteLock.withLock {
-                            if (active() && !deleted()) app.cache.insertPrefetchedMoment(owner, moment) {
-                                active() && !deleted()
-                            }
-                        }
+                    if (!eligible() || !moment.thumbnailUrl.startsWith("https://")) return@withLock
+                    app.momentCacheWriteLock.withLock {
+                        if (eligible()) app.cache.insertPrefetchedMoment(owner, moment) { eligible() }
                     }
-                    if (!active() || deleted()) return@withLock
+                    if (!eligible()) return@withLock
                     val cached = withContext(Dispatchers.IO) {
                         app.imageLoader.diskCache?.openSnapshot(moment.thumbnailUrl)?.use { true } ?: false
                     }
-                    if (!cached && active() && !deleted()) {
+                    if (!cached && eligible()) {
                         app.imageLoader.execute(diskPhotoRequest(app, moment.thumbnailUrl))
                     }
                 }
