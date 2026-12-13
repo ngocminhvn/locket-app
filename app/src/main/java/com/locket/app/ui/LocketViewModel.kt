@@ -1021,6 +1021,32 @@ class LocketViewModel(
     private val groupSendJournalKey = "group-send-journal-v1"
     private data class GroupSendEntry(val token: String, val groupId: String, val membership: Long, val digest: String)
 
+    // A recovery request is bound to the exact journal and session that
+    // produced it. Explicit user confirmation retires local entries only.
+    internal class GroupSendRecovery(
+        val owner: String, val groupId: String, val generation: Long,
+        internal val snapshot: String?, internal val tokens: Set<String>,
+        val allEntries: Boolean
+    ) : IllegalStateException("Có lệnh gửi nhóm chưa xác nhận")
+
+    internal suspend fun retireGroupSends(recovery: GroupSendRecovery): Result<Unit> = groupSendLock.withLock {
+        try {
+            check(activeAccount(recovery.owner) && sessionManager.avatarGeneration == recovery.generation) {
+                "Phiên đăng nhập đã thay đổi"
+            }
+            check(sessionManager.readAux(recovery.owner, groupSendJournalKey) == recovery.snapshot) {
+                "Nhật ký đã thay đổi. Hãy kiểm tra tin nhắn và thử lại."
+            }
+            val remaining = if (recovery.allEntries) emptyList() else
+                groupSendEntries(recovery.owner).filterNot { it.groupId == recovery.groupId && it.token in recovery.tokens }
+            check(saveGroupSendEntries(recovery.owner, recovery.generation, remaining)) {
+                "Không lưu được nhật ký gửi nhóm"
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     private fun groupSendEntries(owner: String): List<GroupSendEntry> {
         val rows = org.json.JSONArray(sessionManager.readAux(owner, groupSendJournalKey) ?: "[]")
         check(rows.length() <= 128) { "Nhật ký gửi nhóm không hợp lệ" }
@@ -1069,24 +1095,35 @@ class LocketViewModel(
                     .digest(content.toByteArray(Charsets.UTF_8))
                     .let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
                 // A verified new membership invalidates old commands for this group.
-                val rows = groupSendEntries(owner).filterNot { it.groupId == groupId && it.membership != membership }
-                check(rows.none { it.groupId == groupId && it.membership == membership && it.digest == digest }) {
-                    "Tin nhắn này chưa được xác nhận. Hãy tải lại nhóm để kiểm tra; app không tự gửi lại vì có thể bị trùng."
+                val snapshot = sessionManager.readAux(owner, groupSendJournalKey)
+                val rows = try {
+                    groupSendEntries(owner).filterNot { it.groupId == groupId && it.membership != membership }
+                } catch (e: Exception) {
+                    throw GroupSendRecovery(owner, groupId, generation, snapshot, emptySet(), allEntries = true)
                 }
-                check(rows.size < 128) { "Còn quá nhiều lệnh gửi nhóm chưa xác nhận; hãy tải lại các cuộc trò chuyện" }
+                val conflicts = rows.filter { it.groupId == groupId && it.membership == membership && it.digest == digest }
+                if (conflicts.isNotEmpty()) {
+                    throw GroupSendRecovery(owner, groupId, generation, snapshot,
+                        conflicts.mapTo(HashSet()) { it.token }, allEntries = false)
+                }
+                if (rows.size >= 128) {
+                    throw GroupSendRecovery(owner, groupId, generation, snapshot, emptySet(), allEntries = true)
+                }
                 val token = java.util.UUID.randomUUID().toString()
                 check(saveGroupSendEntries(owner, generation, rows + GroupSendEntry(token, groupId, membership, digest))) {
                     "Không lưu được nhật ký gửi nhóm"
                 }
                 check(active()) { "Phiên đăng nhập đã thay đổi" }
-                val ack = apiClient.groupCall("groupChatOp", JsonObject().apply {
+                val ack = withTimeoutOrNull(30_000L) {
+                    apiClient.groupCall("groupChatOp", JsonObject().apply {
                     addProperty("type", "sendMessage")
                     addProperty("group_id", groupId)
                     addProperty("client_token", token)
                     addProperty("message", content)
                     add("intensity", com.google.gson.JsonNull.INSTANCE)
                     add("moment_id", com.google.gson.JsonNull.INSTANCE)
-                }, owner).getOrThrow()
+                    }, owner).getOrThrow()
+                } ?: error("Chưa xác nhận được tin nhắn. Hãy tải lại nhóm trước khi gửi tiếp.")
                 check(active()) { "Phiên đăng nhập đã thay đổi" }
                 check(groupWireString(ack, "id") != null) { "Máy chủ chưa xác nhận ID tin nhắn; hãy tải lại nhóm" }
                 // If cleanup fails, retain the unresolved token; a later server

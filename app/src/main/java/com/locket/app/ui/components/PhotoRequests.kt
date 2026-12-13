@@ -31,6 +31,7 @@ internal fun photoRequest(context: Context, url: String, sizePx: Int,
     val bucket = photoBucketPx(sizePx)
     val hardware = purpose == PhotoRequestPurpose.Ui && ENABLE_UI_HARDWARE
     return ImageRequest.Builder(context).data(url.takeIf(String::isNotBlank))
+        .diskCacheKey(url)
         .size(bucket, bucket)
         .precision(Precision.EXACT)
         .scale(Scale.FILL)

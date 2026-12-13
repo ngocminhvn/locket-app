@@ -231,6 +231,7 @@ internal fun GroupsBrowseDialog(
     var revision by remember(owner) { mutableIntStateOf(0) }
     var busy by remember(owner) { mutableStateOf(false) }
     var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
+    var sendRecovery by remember(owner, id) { mutableStateOf<LocketViewModel.GroupSendRecovery?>(null) }
     var leaveConfirm by remember(owner, id) { mutableStateOf(false) }
     var editNameOpen by remember(owner, id) { mutableStateOf(false) }
     var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
@@ -376,7 +377,10 @@ internal fun GroupsBrowseDialog(
                 try {
                     viewModel.sendGroupText(owner, active, content).onSuccess {
                         if (id == active && message.trim() == content) message = ""
-                    }.onFailure { groupFailure(it.message) }
+                    }.onFailure {
+                        if (it is LocketViewModel.GroupSendRecovery) sendRecovery = it
+                        else groupFailure(it.message)
+                    }
                     revision++
                 } finally { busy = false }
             }
@@ -779,6 +783,35 @@ internal fun GroupsBrowseDialog(
             onPick = {
                 showEmojiSheet = false
                 if (!busy) send(it)
+            }
+        )
+    }
+
+    sendRecovery?.let { recovery ->
+        AlertDialog(
+            onDismissRequest = { if (!busy) sendRecovery = null },
+            containerColor = LocketModalBg,
+            title = { Text("Tin nhắn chưa xác nhận", color = Color.White) },
+            text = {
+                Text(if (recovery.allEntries)
+                    "Nhật ký gửi nhóm đã đầy hoặc không đọc được. Hãy kiểm tra các cuộc trò chuyện trước. Bỏ toàn bộ nhật ký chưa xác nhận của tài khoản có thể khiến lần gửi sau bị trùng. Không có tin nào được tự gửi lại."
+                else
+                    "Lần gửi trước có thể đã thành công. Hãy kiểm tra lịch sử nhóm. Nếu bỏ theo dõi lệnh cũ, bạn có thể gửi lại thủ công, nhưng tin có thể bị trùng.")
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            viewModel.retireGroupSends(recovery).onFailure { groupFailure(it.message) }
+                            sendRecovery = null
+                            revision++
+                        } finally { busy = false }
+                    }
+                }) { Text(if (recovery.allEntries) "Bỏ toàn bộ nhật ký" else "Bỏ theo dõi lệnh", color = yellow) }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { sendRecovery = null; revision++ }) { Text("Kiểm tra lại") }
             }
         )
     }
