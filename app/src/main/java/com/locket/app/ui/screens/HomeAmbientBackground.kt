@@ -87,13 +87,17 @@ private fun paletteKey(url: String): String = url.substringBefore('?').substring
 private val paletteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 private val paletteInFlight = ConcurrentHashMap<String, Deferred<AmbientPalette?>>()
 
-private suspend fun loadAmbientPalette(context: android.content.Context, url: String): AmbientPalette? {
-    val key = paletteKey(url)
+private fun chatTintKey(url: String): String = "chat-tint:" + url
+
+private suspend fun loadAmbientPalette(
+    context: android.content.Context, url: String, chatTint: Boolean = false
+): AmbientPalette? {
+    val key = if (chatTint) chatTintKey(url) else paletteKey(url)
     paletteCache.get(key)?.let { return it }
     // Dedupe per photo, never serialize across photos: swiping fast must not
     // queue the visible moment's color behind moments already swiped past.
     val deferred = paletteInFlight.computeIfAbsent(key) {
-        paletteScope.async { fetchAmbientPalette(context, url, key) }
+        paletteScope.async { fetchAmbientPalette(context, url, key, chatTint) }
     }
     try {
         return deferred.await()
@@ -103,8 +107,9 @@ private suspend fun loadAmbientPalette(context: android.content.Context, url: St
 }
 
 private suspend fun fetchAmbientPalette(
-    context: android.content.Context, url: String, key: String
+    context: android.content.Context, url: String, key: String, chatTint: Boolean
 ): AmbientPalette? = try {
+    val sampleSide = if (chatTint) 48 else 64
     // Reuse the grid-sized bitmap when it is already resident; otherwise
     // decode at sample size directly instead of through the 160 px photo
     // bucket. The disk entry is shared with the photo request (same signed
@@ -112,10 +117,10 @@ private suspend fun fetchAmbientPalette(
     val resident = context.imageLoader.memoryCache
         ?.get(MemoryCache.Key(photoMemoryKey(url, 160)))?.image
     val bitmap = if (resident != null) {
-        withContext(Dispatchers.Default) { resident.toBitmap(64, 64, Bitmap.Config.ARGB_8888) }
+        withContext(Dispatchers.Default) { resident.toBitmap(sampleSide, sampleSide, Bitmap.Config.ARGB_8888) }
     } else {
         val request = ImageRequest.Builder(context).data(url)
-            .size(64, 64)
+            .size(sampleSide, sampleSide)
             .precision(Precision.EXACT)
             .scale(Scale.FILL)
             .allowHardware(false)
@@ -123,9 +128,16 @@ private suspend fun fetchAmbientPalette(
             .memoryCachePolicy(CachePolicy.DISABLED)
             .build()
         (context.imageLoader.execute(request) as? SuccessResult)
-            ?.image?.toBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            ?.image?.toBitmap(sampleSide, sampleSide, Bitmap.Config.ARGB_8888)
     }
-    withContext(Dispatchers.Default) { bitmap?.let(::makeAmbientPalette) }
+    withContext(Dispatchers.Default) {
+        bitmap?.let {
+            if (chatTint) {
+                val color = makeChatPhotoTint(it)
+                AmbientPalette(color, color, color)
+            } else makeAmbientPalette(it)
+        }
+    }
         ?.also { paletteCache.put(key, it) }
 } catch (cancelled: CancellationException) {
     throw cancelled
@@ -173,6 +185,52 @@ internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPal
     val middle by animateColorAsState(tone(palette.middle), tween(mode.durationMs, easing = mode.easing), label = "ambient-middle")
     val bottom by animateColorAsState(tone(palette.bottom), tween(mode.durationMs, easing = mode.easing), label = "ambient-bottom")
     return AmbientPalette(top, middle, bottom)
+}
+
+/** The older repo used a saturation-weighted RGB tint of the visible
+ * attachment. Keep that look, with a cached 48 px software sample and one
+ * color animation instead of re-decoding on each scroll. */
+@Composable
+internal fun rememberChatPhotoTint(url: String?): Color {
+    val context = LocalContext.current.applicationContext
+    val active = LocalTabMediaActive.current
+    var tint by remember { mutableStateOf(url?.let { paletteCache.get(chatTintKey(it))?.middle } ?: LocketBlack) }
+    LaunchedEffect(context, url, active) {
+        if (!active) return@LaunchedEffect
+        if (url.isNullOrBlank()) tint = LocketBlack
+        else loadAmbientPalette(context, url, chatTint = true)?.let { tint = it.middle }
+    }
+    val animated by animateColorAsState(tint, tween(300, easing = ambientQuadOut), label = "chat-photo-tint")
+    return animated
+}
+
+private fun makeChatPhotoTint(bitmap: Bitmap): Color {
+    val width = bitmap.width
+    val height = bitmap.height
+    val pixels = IntArray(width * height)
+    bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+    var red = 0f
+    var green = 0f
+    var blue = 0f
+    var total = 0f
+    for (y in 0 until height step 2) {
+        for (x in 0 until width step 2) {
+            val pixel = pixels[y * width + x]
+            val r = android.graphics.Color.red(pixel) / 255f
+            val g = android.graphics.Color.green(pixel) / 255f
+            val b = android.graphics.Color.blue(pixel) / 255f
+            val weight = 0.15f + (maxOf(r, g, b) - minOf(r, g, b)) * 2f
+            red += r * weight
+            green += g * weight
+            blue += b * weight
+            total += weight
+        }
+    }
+    if (total <= 0f) return LocketBlack
+    val peak = maxOf(red, green, blue) / total
+    if (peak < 0.04f) return LocketBlack
+    val scale = 0.25f / (peak * total)
+    return Color((red * scale).coerceIn(0f, 1f), (green * scale).coerceIn(0f, 1f), (blue * scale).coerceIn(0f, 1f))
 }
 
 @Composable

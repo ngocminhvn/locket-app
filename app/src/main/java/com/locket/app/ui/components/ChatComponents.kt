@@ -97,11 +97,12 @@ internal fun ChatComposer(
     showQuickEmojis: Boolean = true,
     sendOnIme: Boolean = false,
     background: Brush = SolidColor(Color(0xFF1C1C1E)),
-    chrome: Brush = SolidColor(Color.Transparent)
+    chrome: Brush = SolidColor(Color.Transparent),
+    modifier: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(34.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().background(chrome)
+        modifier = modifier.fillMaxWidth().background(chrome)
             .padding(top = 12.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(shape).background(background)

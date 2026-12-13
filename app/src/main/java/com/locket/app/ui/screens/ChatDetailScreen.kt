@@ -67,7 +67,6 @@ import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
 import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
-import androidx.compose.ui.draw.clipToBounds
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.PhotoRequestPurpose
@@ -210,13 +209,35 @@ fun ChatDetailScreen(
     val density = LocalDensity.current
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var headerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
+    var composerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
     val topPadding = headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp)
+    val bottomPadding = (composerHeight.takeIf { it > 0.dp } ?: 92.dp) + 8.dp
 
-    // Conversation detail uses only genuine attached moment thumbnails.
-    val conversationUrl = remember(messages, activeConversationId) {
-        messages.asReversed().firstOrNull { it.conversationId == activeConversationId && !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+    // Restore the original repo's scroll-driven photo tint. Ignore repeated
+    // attachment cards and keep the latest real photo as the fallback.
+    val photoRows = remember(chatRows, activeConversationId, repeatedMomentCards) {
+        chatRows.mapNotNull { row ->
+            val message = row.message ?: return@mapNotNull null
+            if (message.conversationId != activeConversationId || message.id in repeatedMomentCards) return@mapNotNull null
+            message.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { row.key to it }
+        }.toMap()
     }
-    val ambient = key(friend.uid) { rememberAmbientPalette(conversationUrl, AmbientMode.CONVERSATION) }
+    val latestPhoto = photoRows.values.firstOrNull()
+    val conversationUrl by remember(listState, photoRows, latestPhoto, headerHeight, composerHeight, density) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val top = layout.viewportStartOffset + with(density) { topPadding.roundToPx() }
+            val bottom = layout.viewportEndOffset - with(density) { bottomPadding.roundToPx() }
+            layout.visibleItemsInfo.asSequence()
+                .mapNotNull { item ->
+                    val url = photoRows[item.key] ?: return@mapNotNull null
+                    val visible = (minOf(item.offset + item.size, bottom) - maxOf(item.offset, top)).coerceAtLeast(0)
+                    if (visible > 0) url to visible else null
+                }.maxByOrNull { it.second }?.first ?: latestPhoto
+        }
+    }
+    val chatColor = key(myUid, friend.uid) { rememberChatPhotoTint(conversationUrl) }
+    val ambient = AmbientPalette(chatColor, chatColor, chatColor)
     val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
     val sentColor = Color(0xFFF2F0EF)
     // One continuous, softly tinted surface; reuse the animated conversation
@@ -236,7 +257,7 @@ fun ChatDetailScreen(
         Brush.verticalGradient(*Array(chromeStops.size) { chromeStops[it] to ambient.top.copy(alpha = alpha[it]) })
     }
     val bottomChrome = remember(ambient.bottom) {
-        val alpha = floatArrayOf(0f, 0.111f, 0.332f, 0.576f, 0.723f, 1f)
+        val alpha = floatArrayOf(0f, 0.04f, 0.10f, 0.18f, 0.28f, 0.42f)
         Brush.verticalGradient(*Array(chromeStops.size) { chromeStops[it] to ambient.bottom.copy(alpha = alpha[it]) })
     }
 
@@ -314,13 +335,13 @@ fun ChatDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ambient.brush())
+            .background(chatColor)
             // Apply the larger bottom inset exactly once. The window resizes rather than pans.
             .chatBottomInsets()
     ) {
         Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.boundsInRoot().topLeft }) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            // The list fills the entire IME-safe viewport; only its end
+            // padding reserves the floating chrome at the scroll boundaries.
             // Message Stream: tin nhan that tu server (cache Room + sync)
             if (!hasChatRows) {
                 if (chatOpened && !isChatLoading) {
@@ -344,7 +365,7 @@ fun ChatDetailScreen(
                         .graphicsLayer { alpha = messageAlpha.value }
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
-                    contentPadding = PaddingValues(top = topPadding, bottom = 8.dp),
+                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(chatRows, key = { it.key }) { row ->
@@ -495,8 +516,7 @@ fun ChatDetailScreen(
                 }
             }
 
-                    // Preserve the original floating, translucent header: messages
-                    // scroll underneath it, while the composer reserves its own IME-safe space.
+                    // Header and composer are siblings of the full-height list.
                     ChatHeader(
                         title = headerName,
                         onBack = onBack,
@@ -507,8 +527,9 @@ fun ChatDetailScreen(
                             ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
                         }
                     )
-                }
                 ChatComposer(
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .onSizeChanged { composerHeight = with(density) { it.height.toDp() } },
                     value = inputMessage,
                     onValueChange = { updateDraft(it) },
                     onSendText = { sendText(it, true) },
@@ -522,7 +543,6 @@ fun ChatDetailScreen(
                     background = composerBrush,
                     chrome = bottomChrome
                 )
-            }
 
             val incomingTarget = reactingTo?.takeUnless { it.isMe }
             if (incomingTarget != null && menuConfirm == null && !showReactionPicker) {
