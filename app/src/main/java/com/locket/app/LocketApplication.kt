@@ -30,12 +30,48 @@ class LocketApplication : Application(), SingletonImageLoader.Factory {
     internal lateinit var avatarProfiles: com.locket.app.storage.AvatarProfiles
         private set
 
-    lateinit var database: LocketDatabase
-        private set
+    // Push-only process starts need not construct the database unless they use it.
+    // Synchronized lazy keeps a single Room instance across concurrent callers.
+    val database: LocketDatabase by lazy {
+        Room.databaseBuilder(this, LocketDatabase::class.java, "locket_cache.db")
+            // DB moi lap lan dau (version 1); xoa + tao lai neu schema doi
+            // o ban phat trien sau — cache chi la ban sao du lieu API nen
+            // xoa khong mat du lieu that (sync lai la co).
+            .addMigrations(object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE conversations ADD COLUMN lastMessageAtMs INTEGER")
+                }
+            })
+            .addMigrations(object : Migration(3, 4) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE moments ADD COLUMN overlaysJson TEXT NOT NULL DEFAULT '[]'")
+                }
+            })
+            .addMigrations(object : Migration(4, 5) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE INDEX index_moments_timestampSeconds_id ON moments(timestampSeconds, id)")
+                    db.execSQL("CREATE INDEX index_moments_userUid_timestampSeconds_id ON moments(userUid, timestampSeconds, id)")
+                    db.execSQL("CREATE INDEX index_chat_messages_conversationId_createdAtMs_id ON chat_messages(conversationId, createdAtMs, id)")
+                }
+            })
+            .addMigrations(object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS rewind_picks (owner TEXT NOT NULL, eventKey TEXT NOT NULL, id TEXT NOT NULL, senderUid TEXT NOT NULL, thumbnailUrl TEXT NOT NULL, videoUrl TEXT, caption TEXT NOT NULL, timestampSeconds INTEGER NOT NULL, overlaysJson TEXT NOT NULL, PRIMARY KEY(owner, eventKey, id))")
+                }
+            })
+            .addMigrations(object : Migration(6, 7) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS paging_state (owner TEXT NOT NULL, feedKey TEXT NOT NULL, exhausted INTEGER NOT NULL, lastFetchedAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(owner, feedKey))")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS profile_access (uid TEXT NOT NULL, owner TEXT NOT NULL, lastAccessAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(uid))")
+                    db.execSQL("CREATE INDEX index_profile_access_owner_lastAccessAtMs ON profile_access(owner, lastAccessAtMs)")
+                }
+            })
+            .fallbackToDestructiveMigration()
+            .build()
+    }
 
     // Cache that Room — nguon hien thi chinh cua app (xem LocketCache).
-    lateinit var cache: LocketCache
-        private set
+    val cache: LocketCache by lazy { LocketCache(database, sessionManager) }
 
     // All activities count, including widget configuration. A background FCM
     // worker can read the warm RAM cache, but must not repopulate it.
@@ -83,42 +119,6 @@ class LocketApplication : Application(), SingletonImageLoader.Factory {
         sessionManager = SessionManager(this)
         avatarProfiles = com.locket.app.storage.AvatarProfiles(sessionManager)
         ownAvatarStore = com.locket.app.storage.OwnAvatarStore(this, sessionManager)
-        database = Room.databaseBuilder(this, LocketDatabase::class.java, "locket_cache.db")
-            // DB moi lap lan dau (version 1); xoa + tao lai neu schema doi
-            // o ban phat trien sau — cache chi la ban sao du lieu API nen
-            // xoa khong mat du lieu that (sync lai la co).
-            .addMigrations(object : Migration(2, 3) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("ALTER TABLE conversations ADD COLUMN lastMessageAtMs INTEGER")
-                }
-            })
-            .addMigrations(object : Migration(3, 4) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("ALTER TABLE moments ADD COLUMN overlaysJson TEXT NOT NULL DEFAULT '[]'")
-                }
-            })
-            .addMigrations(object : Migration(4, 5) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("CREATE INDEX index_moments_timestampSeconds_id ON moments(timestampSeconds, id)")
-                    db.execSQL("CREATE INDEX index_moments_userUid_timestampSeconds_id ON moments(userUid, timestampSeconds, id)")
-                    db.execSQL("CREATE INDEX index_chat_messages_conversationId_createdAtMs_id ON chat_messages(conversationId, createdAtMs, id)")
-                }
-            })
-            .addMigrations(object : Migration(5, 6) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("CREATE TABLE IF NOT EXISTS rewind_picks (owner TEXT NOT NULL, eventKey TEXT NOT NULL, id TEXT NOT NULL, senderUid TEXT NOT NULL, thumbnailUrl TEXT NOT NULL, videoUrl TEXT, caption TEXT NOT NULL, timestampSeconds INTEGER NOT NULL, overlaysJson TEXT NOT NULL, PRIMARY KEY(owner, eventKey, id))")
-                }
-            })
-            .addMigrations(object : Migration(6, 7) {
-                override fun migrate(db: SupportSQLiteDatabase) {
-                    db.execSQL("CREATE TABLE IF NOT EXISTS paging_state (owner TEXT NOT NULL, feedKey TEXT NOT NULL, exhausted INTEGER NOT NULL, lastFetchedAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(owner, feedKey))")
-                    db.execSQL("CREATE TABLE IF NOT EXISTS profile_access (uid TEXT NOT NULL, owner TEXT NOT NULL, lastAccessAtMs INTEGER NOT NULL, payloadVersion INTEGER NOT NULL, PRIMARY KEY(uid))")
-                    db.execSQL("CREATE INDEX index_profile_access_owner_lastAccessAtMs ON profile_access(owner, lastAccessAtMs)")
-                }
-            })
-            .fallbackToDestructiveMigration()
-            .build()
-        cache = LocketCache(database, sessionManager)
         if (sessionManager.isLoggedIn && sessionManager.currentUser.uid.isNotBlank()) {
             com.locket.app.ui.MomentOutboxJob.schedule(this, sessionManager.currentUser.uid)
         }
