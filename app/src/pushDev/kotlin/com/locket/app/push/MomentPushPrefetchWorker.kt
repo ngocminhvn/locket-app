@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
-/** Best-effort warming for a new ordinary moment when no widget is installed.
+/** Best-effort warming for ordinary moments and Rollcall using one shared budget.
  * Never trust media URLs in push data, modify server state or mark a moment viewed. */
 internal object MomentPushPrefetch {
     private const val TAG = "moment_push_prefetch"
@@ -40,11 +40,14 @@ internal object MomentPushPrefetch {
         value != null && value.length in 1..128 && value.isNotBlank() &&
             value.none { it == '/' || it.isISOControl() }
 
-    internal fun allowed(app: LocketApplication): Boolean {
+    internal fun allowed(app: LocketApplication, rollcall: Boolean = false): Boolean {
         if (!PushBridge.isPushAllowed(app) || PushBridge.loggingOut ||
-            app.backgroundMediaEpoch() == null || WidgetRefreshReceiver.hasWidgets(app)) return false
+            app.backgroundMediaEpoch() == null || (!rollcall && WidgetRefreshReceiver.hasWidgets(app))) return false
         val notifications = app.getSystemService(NotificationManager::class.java) ?: return false
-        val channel = notifications.getNotificationChannel("moment_notifications")
+        val channel = if (rollcall) {
+            notifications.getNotificationChannel("rollcall-post")
+                ?: notifications.getNotificationChannel("rollcall")
+        } else notifications.getNotificationChannel("moment_notifications")
             ?: notifications.getNotificationChannel("high-priority")
         if (!notifications.areNotificationsEnabled() ||
             channel?.importance == NotificationManager.IMPORTANCE_NONE) return false
@@ -66,11 +69,20 @@ internal object MomentPushPrefetch {
         true
     }
 
-    fun schedule(app: LocketApplication, owner: String, momentId: String?) {
-        if (!validId(momentId) || owner.isBlank() || !allowed(app) ||
+    fun schedule(app: LocketApplication, owner: String, momentId: String?) =
+        enqueue(app, owner, momentId, null)
+
+    fun scheduleRollcall(app: LocketApplication, owner: String, postId: String?, author: String?) {
+        if (!validId(author) || author == owner) return
+        enqueue(app, owner, postId, author)
+    }
+
+    private fun enqueue(app: LocketApplication, owner: String, id: String?, rollcallAuthor: String?) {
+        val rollcall = rollcallAuthor != null
+        if (!validId(id) || owner.isBlank() || !allowed(app, rollcall) ||
             !app.sessionManager.isLoggedIn || app.sessionManager.currentUser.uid != owner) return
         val request = OneTimeWorkRequestBuilder<MomentPushPrefetchWorker>()
-            .setInputData(workDataOf("owner" to owner, "moment" to momentId,
+            .setInputData(workDataOf("owner" to owner, "moment" to id, "rollcallAuthor" to rollcallAuthor,
                 "received" to System.currentTimeMillis()))
             .setInitialDelay(Random.nextLong(5L, 16L), TimeUnit.SECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED)
@@ -78,7 +90,8 @@ internal object MomentPushPrefetch {
             .addTag(TAG).addTag("$TAG:$owner").build()
         // Failure to enqueue optional warming must never suppress the notification.
         runCatching {
-            WorkManager.getInstance(app).enqueueUniqueWork("$TAG:$owner:$momentId", ExistingWorkPolicy.KEEP, request)
+            val key = if (rollcall) "$TAG:$owner:rollcall:$id:$rollcallAuthor" else "$TAG:$owner:$id"
+            WorkManager.getInstance(app).enqueueUniqueWork(key, ExistingWorkPolicy.KEEP, request)
         }
     }
 
@@ -96,36 +109,45 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
         val owner = inputData.getString("owner").orEmpty()
         val id = inputData.getString("moment").orEmpty()
         val received = inputData.getLong("received", 0L)
-        if (!MomentPushPrefetch.validId(id) || owner.isBlank()) return Result.success()
+        val rollcallAuthor = inputData.getString("rollcallAuthor")
+        val rollcall = rollcallAuthor != null
+        if (!MomentPushPrefetch.validId(id) || owner.isBlank() ||
+            (rollcall && (!MomentPushPrefetch.validId(rollcallAuthor) || rollcallAuthor == owner))) return Result.success()
         val generation = session.avatarGeneration
         val epoch = app.backgroundMediaEpoch() ?: return Result.success()
         fun active(): Boolean = session.isLoggedIn && !session.roomCacheClearPending &&
             session.currentUser.uid == owner && session.avatarGeneration == generation &&
-            app.backgroundMediaEpoch() == epoch && MomentPushPrefetch.allowed(app) &&
+            app.backgroundMediaEpoch() == epoch && MomentPushPrefetch.allowed(app, rollcall) &&
             System.currentTimeMillis() - received in 0L..MomentPushPrefetch.MAX_AGE_MS
         fun deleted(): Boolean = runCatching {
             val raw = session.readAux(owner, "confirmed-deleted-moments") ?: "[]"
             JsonParser.parseString(raw).asJsonArray.any { it.isJsonPrimitive && it.asString == id }
         }.getOrDefault(true)
 
+        fun client() = LocketApiClient(
+            getToken = { session.idToken.takeIf { active() } },
+            getUid = { owner.takeIf { active() } },
+            getRefreshToken = { session.refreshToken.takeIf { active() } },
+            isTokenStale = { session.isTokenStale },
+            tokenRefreshLock = session.tokenRefreshLock,
+            replaceTokens = session::replaceTokens
+        )
+
         try {
             withTimeoutOrNull(30_000L) {
                 MomentPushPrefetch.runner.withLock {
-                    if (!active() || deleted() || !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
+                    if (!active() || (!rollcall && deleted()) ||
+                        !MomentPushPrefetch.consumeBudget(app, owner)) return@withLock
+                    if (rollcall) {
+                        warmRollcall(app, client(), owner, id, checkNotNull(rollcallAuthor), ::active)
+                        return@withLock
+                    }
                     val existing = app.momentCacheWriteLock.withLock {
                         if (active()) app.cache.momentsByIds(listOf(id))[id] else null
                     }
                     if (!active() || deleted()) return@withLock
                     val moment = existing ?: run {
-                        val api = LocketApiClient(
-                            getToken = { session.idToken.takeIf { active() } },
-                            getUid = { owner.takeIf { active() } },
-                            getRefreshToken = { session.refreshToken.takeIf { active() } },
-                            isTokenStale = { session.isTokenStale },
-                            tokenRefreshLock = session.tokenRefreshLock,
-                            replaceTokens = session::replaceTokens
-                        )
-                        val page = api.fetchHistoryPage().getOrNull() ?: return@withLock
+                        val page = client().fetchHistoryPage().getOrNull() ?: return@withLock
                         page.moments.firstOrNull { it.id == id } ?: return@withLock
                     }
                     currentCoroutineContext().ensureActive()
@@ -152,5 +174,47 @@ class MomentPushPrefetchWorker(context: Context, params: WorkerParameters) : Cor
             // Optional prefetch must not cause retry storms or affect normal sync.
         }
         return Result.success()
+    }
+
+    // Use the same authorized current-week read as RollcallBrowseDialog. No
+    // extra week scans, no push-supplied URLs, no cached comments or mutations.
+    private suspend fun warmRollcall(
+        app: LocketApplication, api: LocketApiClient, owner: String, postId: String,
+        author: String, active: () -> Boolean
+    ) {
+        if (!active()) return
+        val today = java.time.LocalDate.now()
+        val anchor = today.minusDays((today.dayOfWeek.value % 7).toLong())
+        val fields = java.time.temporal.WeekFields.ISO
+        val args = com.google.gson.JsonObject().apply {
+            addProperty("week_of_year", anchor.get(fields.weekOfWeekBasedYear()))
+            addProperty("year", anchor.get(fields.weekBasedYear()))
+            addProperty("source", "feed")
+        }
+        val response = api.fetchSocialData("getRollcallPosts", args, owner).getOrNull() ?: return
+        if (!active()) return
+        fun string(row: com.google.gson.JsonObject, key: String): String? =
+            row.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        val post = response.getAsJsonArray("posts").firstOrNull { value ->
+            if (!value.isJsonObject) false else {
+                val row = value.asJsonObject
+                string(row, "uid") == postId &&
+                    (string(row, "user") ?: string(row, "user_id") ?: string(row, "user_uid")) == author
+            }
+        }?.asJsonObject ?: return
+        val urls = post.get("items")?.takeIf { it.isJsonArray }?.asJsonArray.orEmpty()
+            .asSequence().filter { it.isJsonObject }.take(2).mapNotNull { item ->
+                sequenceOf("main_url", "mainUrl", "thumbnail_url", "thumbnailUrl")
+                    .mapNotNull { string(item.asJsonObject, it) }
+                    .firstOrNull { it.startsWith("https://") }
+            }.distinct().toList()
+        for (url in urls) {
+            currentCoroutineContext().ensureActive()
+            if (!active()) return
+            val cached = withContext(Dispatchers.IO) {
+                app.imageLoader.diskCache?.openSnapshot(url)?.use { true } ?: false
+            }
+            if (!cached && active()) app.imageLoader.execute(diskPhotoRequest(app, url))
+        }
     }
 }

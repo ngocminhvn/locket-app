@@ -114,6 +114,9 @@ class LocketPushService : FirebaseMessagingService() {
                 return
             }
             postEventNotification(app, route, notification, message.messageId, type, data)
+            if (route?.type == "rollcall-post") {
+                MomentPushPrefetch.scheduleRollcall(app, session.currentUser.uid, route.target, data["user_uid"])
+            }
             return
         }
         if (type == "moment" || type == "moment-reaction") {
