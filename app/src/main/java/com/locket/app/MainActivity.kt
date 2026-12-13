@@ -761,7 +761,7 @@ class MainActivity : ComponentActivity() {
                             AnimatedVisibility(
                                 visible = topChromeVisible,
                                 enter = fadeIn(tween(150)),
-                                exit = fadeOut(tween(150)),
+                                exit = fadeOut(tween(0)),
                                 modifier = Modifier.align(Alignment.TopCenter)
                             ) {
                                 Box(Modifier.fillMaxWidth().then(
@@ -818,7 +818,7 @@ class MainActivity : ComponentActivity() {
                             AnimatedVisibility(
                                 visible = bottomChromeVisible,
                                 enter = fadeIn(tween(150)),
-                                exit = fadeOut(tween(150)),
+                                exit = fadeOut(tween(0)),
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             ) {
                                 val conversations by viewModel.conversations.collectAsStateWithLifecycle()

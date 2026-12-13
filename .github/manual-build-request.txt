@@ -1,2 +1,2 @@
-Build Dev: bottom nav side buttons fade without size clip
-Source: 6d6519c
+Build Dev: instant chrome swap on capture, nav side buttons header animation
+Source: 126a892

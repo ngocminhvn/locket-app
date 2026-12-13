@@ -263,12 +263,10 @@ private fun BottomSideActionSlot(
     content: @Composable (SideAction) -> Unit
 ) {
     Box(
-        // Pure fade tied to pager position. No scale: shrinking side
-        // buttons while swiping read as a glitch, not a transition.
-        modifier = Modifier.size(54.dp).graphicsLayer {
-            val fraction = progress().coerceIn(0f, 1f)
-            alpha = fraction * fraction * (3f - 2f * fraction)
-        },
+        // Same animation as the header on tab change: alpha follows pager
+        // position and scale eases 0.85 -> 1 (locketHeaderTransition).
+        // No clip and no size transform, so the circle never squares off.
+        modifier = Modifier.size(54.dp).locketHeaderTransition(progress),
         contentAlignment = Alignment.Center
     ) {
         AnimatedContent(

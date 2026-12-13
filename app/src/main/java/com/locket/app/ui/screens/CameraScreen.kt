@@ -1809,9 +1809,12 @@ fun CameraScreen(
     // fades in, instead of vanishing in one frame under the incoming layer.
     // Read only inside graphicsLayer lambdas so the animation stays in the
     // draw phase and never recomposes this screen per frame.
+    // Opening review swaps chrome in one frame like the original: fading
+    // the camera chrome out underneath instant review chrome stacked two
+    // full UI layers for 150 ms. Closing still fades back in.
     val reviewChromeProgress by animateFloatAsState(
         targetValue = if (review != null) 1f else 0f,
-        animationSpec = tween(150), label = "review chrome"
+        animationSpec = tween(if (review != null) 0 else 150), label = "review chrome"
     )
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
