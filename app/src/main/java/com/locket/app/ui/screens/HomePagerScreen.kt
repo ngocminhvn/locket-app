@@ -222,7 +222,9 @@ internal fun HomePagerScreen(
     }
     SideEffect {
         if (tabActive) {
-            onNavigationState(showChrome && !showFriendFilter, !cameraChrome)
+            // The filter is a modal overlay, not a route or a camera review.
+            // Keep the glass navigation mounted under its scrim.
+            onNavigationState(showChrome, !cameraChrome)
             if (!pagerState.isScrollInProgress && !cameraChrome) {
                 activeMoment?.let { onSettledMoment(it.id) }
             }
@@ -512,11 +514,12 @@ internal fun HomePagerScreen(
             }
         }
     }
-    if (showFriendFilter && sharedFriendFilterOpen == null) {
+    if (sharedFriendFilterOpen == null) {
         FeedFriendPopup(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight + 8.dp),
             friends = filterFriends,
             selectedFriend = selectedFriend,
+            visible = showFriendFilter,
             onSelectFriend = { viewModel.selectFriend(it); setFriendFilter(false) },
             onDismiss = { setFriendFilter(false) },
             ambientBase = backgroundPalette.middle

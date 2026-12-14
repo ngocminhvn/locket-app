@@ -869,9 +869,10 @@ class MainActivity : ComponentActivity() {
                                     } else Modifier
                                 )) {
                                     FeedBottomBar(
-                                        onGridClick = { if (!pager.isScrollInProgress) openPhotoGrid() },
-                                        onHistoryClick = { currentScreen = "history" },
+                                        onGridClick = { if (!homeFilterOpen && !pager.isScrollInProgress) openPhotoGrid() },
+                                        onHistoryClick = { if (!homeFilterOpen) currentScreen = "history" },
                                         onShutterClick = {
+                                            if (homeFilterOpen) return@FeedBottomBar
                                             if (isGrid) {
                                                 returnToViewedMoment()
                                             } else if (homeSettled && mainTab == 1 && !pager.isScrollInProgress) {
@@ -883,8 +884,8 @@ class MainActivity : ComponentActivity() {
                                                 currentScreen = "camera"
                                             }
                                         },
-                                        onChatClick = { currentScreen = "chat" },
-                                        onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
+                                        onChatClick = { if (!homeFilterOpen) currentScreen = "chat" },
+                                        onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                                         currentScreen = tabRoutes[mainTab],
                                         ambientBase = mainAmbient.bottom,
                                         strongAmbientTint = headerPage == 1 && feedChrome,
@@ -899,7 +900,7 @@ class MainActivity : ComponentActivity() {
                                             headerProgress() * if (isGrid) 1f else homeVerticalProgress
                                         },
                                         chatSideTransitionProgress = headerProgress,
-                                        sideActionsEnabled = !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
+                                        sideActionsEnabled = !homeFilterOpen && !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
                                         sideActionsFollowingPager = pager.isScrollInProgress
                                     )
                                 }
@@ -913,7 +914,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 })
                             }
-                            if (homeFilterOpen && headerPage == 1) {
+                            if (headerPage == 1) {
                                 val filterFriends = remember(friends, profile) {
                                     val own = profile.takeIf { it.uid.isNotBlank() }?.let {
                                         Friend(uid = it.uid, username = it.username, displayName = "Bạn", avatarUrl = it.profilePictureUrl)
@@ -924,6 +925,7 @@ class MainActivity : ComponentActivity() {
                                     FeedFriendPopup(
                                         modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 74.dp),
                                         friends = filterFriends, selectedFriend = selectedFriend,
+                                        visible = homeFilterOpen,
                                         onSelectFriend = { viewModel.selectFriend(it); homeFilterOpen = false },
                                         onDismiss = { homeFilterOpen = false }
                                     )

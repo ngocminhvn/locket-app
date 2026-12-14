@@ -31,13 +31,19 @@ private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): Gl
         )
         // Calm's measured shader adds 32/255 of neutral light after blending tint.
         // The ambient color already contains a lift, so avoid counting it twice.
-        // Keep the optical geometry and held lens; only soften the resting material.
+        // The measured shader also adds Fresnel and a fixed inward glow.
+        // Collapse the resting bevel to a hairline; keep the held lens unchanged.
         else -> navigationStyle.copy(
             bar = navigationStyle.bar.copy(
                 tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.80f, lift = 0.055f),
                 tintLift = 0f,
                 specular = 0f,
-                edgeLight = 0f
+                edgeLight = 0f,
+                fresnel = 0f,
+                bevel = 0.dp,
+                capFold = 0f,
+                contactShadow = 0f,
+                innerShadow = 0f
             ),
             pill = navigationStyle.pill.copy(tintLift = 0f)
         )

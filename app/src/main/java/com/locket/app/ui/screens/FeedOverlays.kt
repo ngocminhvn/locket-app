@@ -39,6 +39,12 @@ import androidx.compose.ui.draw.clipToBounds
 import kotlin.math.roundToInt
 import androidx.emoji2.emojipicker.R as EmojiPickerR
 import kotlin.math.abs
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -54,6 +60,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import com.locket.app.ui.components.LocketMicroMotion
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,20 +75,47 @@ import com.locket.app.model.Friend
 
 @Composable
 internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>, selectedFriend: Friend?,
-    onSelectFriend: (Friend?) -> Unit, onDismiss: () -> Unit, ambientBase: Color? = null) {
+    onSelectFriend: (Friend?) -> Unit, onDismiss: () -> Unit, ambientBase: Color? = null,
+    visible: Boolean = true) {
     val base = ambientBase ?: LocalAvatarFallbackBackground.current
     val popupBackground = ambientOverlayColor(base, Color(0xF2333331), 0.10f)
     val avatarBackground = ambientOverlayColor(base, Color(0xFF50504D), 0.20f)
-    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.50f)).clickable(onClick = onDismiss))
-    androidx.activity.compose.BackHandler { onDismiss() }
-    LazyColumn(modifier.fillMaxWidth(0.74f).heightIn(max = 302.dp)
-        .clip(RoundedCornerShape(24.dp)).background(popupBackground)) {
-        item {
-            FilterFriendRow(null, selectedFriend == null, avatarBackground) { onSelectFriend(null); onDismiss() }
-        }
-        items(friends, key = { it.uid }) { friend ->
-            HorizontalDivider(color = Color.Black.copy(alpha = 0.25f), thickness = 0.5.dp)
-            FilterFriendRow(friend, selectedFriend?.uid == friend.uid, avatarBackground) { onSelectFriend(friend); onDismiss() }
+    val scrimInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = Modifier.matchParentSize(),
+        enter = fadeIn(tween(LocketMicroMotion.POPUP_ENTER_MS)),
+        exit = fadeOut(tween(LocketMicroMotion.POPUP_EXIT_MS))
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.50f))
+            .clickable(interactionSource = scrimInteraction, indication = null) { if (visible) onDismiss() })
+    }
+    androidx.activity.compose.BackHandler(enabled = visible) { onDismiss() }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier.fillMaxWidth(0.74f),
+        enter = fadeIn(tween(LocketMicroMotion.POPUP_ENTER_MS)) + scaleIn(
+            animationSpec = tween(LocketMicroMotion.POPUP_ENTER_MS, easing = FastOutSlowInEasing),
+            initialScale = 0.86f, transformOrigin = TransformOrigin(0.5f, 0f)
+        ),
+        exit = fadeOut(tween(LocketMicroMotion.POPUP_EXIT_MS)) + scaleOut(
+            animationSpec = tween(LocketMicroMotion.POPUP_EXIT_MS, easing = FastOutSlowInEasing),
+            targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)
+        )
+    ) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 302.dp)
+            .clip(RoundedCornerShape(24.dp)).background(popupBackground)) {
+            item {
+                FilterFriendRow(null, selectedFriend == null, avatarBackground) {
+                    if (visible) { onSelectFriend(null); onDismiss() }
+                }
+            }
+            items(friends, key = { it.uid }) { friend ->
+                HorizontalDivider(color = Color.Black.copy(alpha = 0.25f), thickness = 0.5.dp)
+                FilterFriendRow(friend, selectedFriend?.uid == friend.uid, avatarBackground) {
+                    if (visible) { onSelectFriend(friend); onDismiss() }
+                }
+            }
         }
     }
 }
