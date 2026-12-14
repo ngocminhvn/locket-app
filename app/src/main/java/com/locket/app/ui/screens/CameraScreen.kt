@@ -1569,7 +1569,8 @@ fun CameraScreen(
         else if (!processingVideo) restorePhotoSession()
     })
 
-    // Import through the system picker: no broad media permission or new upload path.
+    // Import through the system picker. Full library access is only for the
+    // recent-photo stack on the gallery button, as in the original app.
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -1648,6 +1649,54 @@ fun CameraScreen(
                 }
             }
         }
+    }
+
+    // Recent-photo stack on the gallery button, mirroring the original:
+    // preload in RAM keyed by uid, refresh on resume/account/permission change.
+    val recentPhotoState by RecentPhotoStackStore.state.collectAsStateWithLifecycle()
+    val recentPhotos = recentPhotoState?.takeIf { it.first == currentUser.uid }?.second.orEmpty()
+    var recentPhotoResumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) recentPhotoResumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(currentUser.uid, recentPhotoResumeTick) {
+        RecentPhotoStackStore.refresh(context, currentUser.uid)
+    }
+    var galleryAfterMediaPermission by remember { mutableStateOf(false) }
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        context.getSharedPreferences("recent_photo_stack", Context.MODE_PRIVATE)
+            .edit().putBoolean("permission_asked", true).apply()
+        scope.launch { RecentPhotoStackStore.refresh(context, currentUser.uid) }
+        if (galleryAfterMediaPermission) {
+            galleryAfterMediaPermission = false
+            galleryLauncher.launch(arrayOf("image/*", "video/*"))
+        }
+    }
+    fun openGallery() {
+        if (RecentPhotoStackStore.hasFullAccess(context)) {
+            galleryLauncher.launch(arrayOf("image/*", "video/*"))
+            return
+        }
+        val asked = context.getSharedPreferences("recent_photo_stack", Context.MODE_PRIVATE)
+            .getBoolean("permission_asked", false)
+        val rationale = activity?.shouldShowRequestPermissionRationale(
+            RecentPhotoStackStore.primaryPermission()
+        ) == true
+        // Permanently denied and no limited access to upgrade from: requesting
+        // again shows nothing, so go straight to the system picker. Limited
+        // access can still be upgraded to full, so request again in that case.
+        if (asked && !rationale && !RecentPhotoStackStore.hasLimitedAccess(context)) {
+            galleryLauncher.launch(arrayOf("image/*", "video/*"))
+            return
+        }
+        galleryAfterMediaPermission = true
+        mediaPermissionLauncher.launch(RecentPhotoStackStore.permissionsToRequest())
     }
 
     val review = capturedBitmap?.let { bitmap ->
@@ -2238,12 +2287,12 @@ fun CameraScreen(
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
                         ) {
                             if (nextUpload != null) pendingPickerOpen = true
-                            else galleryLauncher.launch(arrayOf("image/*", "video/*"))
+                            else openGallery()
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     if (nextUpload == null) {
-                        ReferenceIcon(ReferenceGlyph.Gallery, "Thư viện", Color.White, Modifier.size(44.dp))
+                        RecentPhotoStackButton(recentPhotos)
                     } else {
                         val request = remember(nextUpload.thumbnail) {
                             coil3.request.ImageRequest.Builder(context).data(nextUpload.thumbnail)
@@ -2270,7 +2319,7 @@ fun CameraScreen(
                         confirmButton = { TextButton(onClick = { pendingPickerOpen = false }) { Text("Đóng") } },
                         dismissButton = { TextButton(onClick = {
                             pendingPickerOpen = false
-                            galleryLauncher.launch(arrayOf("image/*", "video/*"))
+                            openGallery()
                         }) { Text("Chọn ảnh khác") } }
                     )
                 }

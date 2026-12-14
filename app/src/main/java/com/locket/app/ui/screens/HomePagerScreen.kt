@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import com.locket.app.ui.components.LocketTopBar
+import com.locket.app.ui.components.RecentPhotoStackStore
 import com.locket.app.ui.components.locketHeaderTransition
 import com.locket.app.ui.components.FriendFilterSheet
 import androidx.compose.material3.*
@@ -86,6 +87,12 @@ internal fun HomePagerScreen(
     val selectedFriend by viewModel.selectedFriend.collectAsStateWithLifecycle()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    // Preload the gallery button's recent-photo stack before the camera page
+    // needs it, as the original does from its app root.
+    val homeContext = LocalContext.current
+    LaunchedEffect(currentUser.uid) {
+        RecentPhotoStackStore.refresh(homeContext, currentUser.uid)
+    }
     var rollcallOpen by remember(currentUser.uid) { mutableStateOf(false) }
     val feedLoading by viewModel.feedLoading.collectAsStateWithLifecycle()
     val historyLoading by viewModel.historyLoading.collectAsStateWithLifecycle()
