@@ -1,2 +1,2 @@
-Build Dev: fixed Rollcall card height, post pager, tap photos and comment styling
-Source: 320e40c43b61bed98766ac884890fd981ef234f1
+Build Dev: recent-photo stack on gallery button with media permission request
+Source: e032895ce5070f87ecb5f33c071911faf0b5ee53
