@@ -62,7 +62,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import com.locket.app.ui.components.LocketMicroMotion
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -87,7 +88,7 @@ internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>,
         enter = fadeIn(tween(LocketMicroMotion.POPUP_ENTER_MS)),
         exit = fadeOut(tween(LocketMicroMotion.POPUP_EXIT_MS))
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.50f))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f))
             .clickable(interactionSource = scrimInteraction, indication = null) { if (visible) onDismiss() })
     }
     androidx.activity.compose.BackHandler(enabled = visible) { onDismiss() }
@@ -95,12 +96,12 @@ internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>,
         visible = visible,
         modifier = modifier.fillMaxWidth(0.74f),
         enter = fadeIn(tween(LocketMicroMotion.POPUP_ENTER_MS)) + scaleIn(
-            animationSpec = tween(LocketMicroMotion.POPUP_ENTER_MS, easing = FastOutSlowInEasing),
-            initialScale = 0.86f, transformOrigin = TransformOrigin(0.5f, 0f)
+            animationSpec = tween(LocketMicroMotion.POPUP_ENTER_MS, easing = LinearOutSlowInEasing),
+            initialScale = 0.25f, transformOrigin = TransformOrigin(0.5f, 0f)
         ),
         exit = fadeOut(tween(LocketMicroMotion.POPUP_EXIT_MS)) + scaleOut(
-            animationSpec = tween(LocketMicroMotion.POPUP_EXIT_MS, easing = FastOutSlowInEasing),
-            targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)
+            animationSpec = tween(LocketMicroMotion.POPUP_EXIT_MS, easing = FastOutLinearInEasing),
+            targetScale = 0.25f, transformOrigin = TransformOrigin(0.5f, 0f)
         )
     ) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 302.dp)

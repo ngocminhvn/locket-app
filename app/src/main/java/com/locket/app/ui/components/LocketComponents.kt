@@ -1,9 +1,5 @@
 package com.locket.app.ui.components
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -201,20 +197,20 @@ fun LocketTopBar(
                 modifier = Modifier.weight(1f, fill = false)
             )
             if (showDropdownArrow) {
-                AnimatedContent(
-                    targetState = dropdownExpanded,
-                    modifier = Modifier.size(20.dp),
-                    transitionSpec = { fadeIn(tween(90, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
-                    contentAlignment = Alignment.Center,
+                val rotation = animateFloatAsState(
+                    targetValue = if (dropdownExpanded) 180f else 0f,
+                    animationSpec = tween(
+                        if (dropdownExpanded) LocketMicroMotion.POPUP_ENTER_MS
+                        else LocketMicroMotion.POPUP_EXIT_MS
+                    ),
                     label = "friendFilterArrow"
-                ) { expanded ->
-                    Icon(
-                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                )
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation.value }
+                )
             }
         }
 
