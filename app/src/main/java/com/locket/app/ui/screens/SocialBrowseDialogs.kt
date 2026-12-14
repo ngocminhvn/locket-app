@@ -7,6 +7,7 @@ import com.locket.app.ui.components.rememberLocketPopupEntrance
 import com.locket.app.ui.components.locketCenterPopupEntrance
 
 import com.locket.app.ui.normalizeGroupTimestampMs
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -2022,11 +2024,14 @@ private fun RollcallCommentsSheet(
     var replyTo by remember(postUid) { mutableStateOf<JsonObject?>(null) }
     var likeInFlight by remember(postUid) { mutableStateOf<Set<String>>(emptySet()) }
     var menuCommentUid by remember(postUid) { mutableStateOf<String?>(null) }
+    var expandedTimestampKey by remember(postUid) { mutableStateOf<String?>(null) }
     var confirmAction by remember(postUid) { mutableStateOf<Pair<JsonObject, String>?>(null) }
     var actionInFlight by remember(postUid) { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val composerColor = ambientOverlayColor(sheetColor, Color(0xFF333333), 0.075f)
     val commentAvatarColor = ambientOverlayColor(sheetColor, LocketAvatarBg, 0.12f)
+    val ownBubbleColor = lerp(sheetColor, LocketYellow, 0.24f)
+    val otherBubbleColor = lerp(sheetColor, Color.White, 0.13f)
 
     fun publishUpdated(newComments: List<JsonObject>) {
         comments = newComments
@@ -2120,7 +2125,7 @@ private fun RollcallCommentsSheet(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
                     contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(comments, key = { it.string("uid") ?: it.toString() }) { comment ->
                         val uid = rollcallCommentUser(comment)
@@ -2134,101 +2139,126 @@ private fun RollcallCommentsSheet(
                         val likes = comment.stringList("likes")
                         val liked = owner in likes
                         val timestamp = comment.rollcallTimestampMs("created_at", "createdAt")
+                        val timestampKey = comment.string("uid") ?: comment.toString()
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                            Box(Modifier.size(36.dp).clip(CircleShape).background(commentAvatarColor)) {
+                            Box(Modifier.padding(top = 19.dp).size(36.dp).clip(CircleShape).background(commentAvatarColor)) {
                                 CompositionLocalProvider(LocalAvatarFallbackBackground provides commentAvatarColor) {
                                     AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid)
                                 }
                             }
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f).padding(top = 1.dp)) {
-                                Text(name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Spacer(Modifier.height(3.dp))
-                                Text(body ?: "Không đọc được bình luận", fontSize = 15.sp,
-                                    lineHeight = 20.sp, color = Color.White.copy(alpha = .94f))
-                                timestamp?.let {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(formatGroupTimestamp(it), fontSize = 11.sp,
-                                        color = Color.White.copy(alpha = .48f), maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                IconButton(
-                                    enabled = commentUid.isNotBlank() && commentUid !in likeInFlight,
-                                    onClick = {
-                                        likeInFlight = likeInFlight + commentUid
-                                        sheetError = null
-                                        scope.launch {
-                                            val result = viewModel.apiClient.likeRollcallComment(
-                                                owner, postUid, postUserUid, commentUid, !liked)
-                                            likeInFlight = likeInFlight - commentUid
-                                            result.onSuccess {
-                                                val updated = comment.deepCopy()
-                                                val newLikes = if (liked) likes - owner
-                                                    else (likes + owner).distinct()
-                                                updated.add("likes", JsonArray().apply {
-                                                    newLikes.forEach { add(it) }
-                                                })
-                                                publishUpdated(comments.map {
-                                                    if (it.string("uid") == commentUid) updated else it
-                                                })
-                                            }.onFailure {
-                                                sheetError = it.message ?: "Không thích được bình luận"
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 10.dp))
+                                Spacer(Modifier.height(4.dp))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        val bubble = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp,
+                                            bottomStart = 6.dp, bottomEnd = 22.dp)
+                                        Text(
+                                            body ?: "Không đọc được bình luận",
+                                            fontSize = 15.sp, lineHeight = 20.sp,
+                                            color = Color.White.copy(alpha = .96f),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                                .clip(bubble)
+                                                .background(if (uid == owner) ownBubbleColor else otherBubbleColor)
+                                                .clickable(enabled = timestamp != null, onClickLabel = "Hiện hoặc ẩn thời gian") {
+                                                    expandedTimestampKey = if (expandedTimestampKey == timestampKey) null else timestampKey
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        )
+                                        Box {
+                                            IconButton(
+                                                enabled = commentUid.isNotBlank() && !actionInFlight,
+                                                onClick = { menuCommentUid = commentUid },
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Icon(Icons.Default.MoreHoriz, "Tùy chọn bình luận",
+                                                    tint = Color.White.copy(alpha = .44f), modifier = Modifier.size(19.dp))
+                                            }
+                                            DropdownMenu(
+                                                expanded = menuCommentUid == commentUid,
+                                                onDismissRequest = { menuCommentUid = null }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Trả lời") },
+                                                    onClick = {
+                                                        menuCommentUid = null
+                                                        replyTo = comment
+                                                    }
+                                                )
+                                                if (uid == owner) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Xóa bình luận") },
+                                                        onClick = {
+                                                            menuCommentUid = null
+                                                            confirmAction = comment to "delete"
+                                                        }
+                                                    )
+                                                } else {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Báo cáo bình luận") },
+                                                        onClick = {
+                                                            menuCommentUid = null
+                                                            confirmAction = comment to "report"
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
-                                    },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
-                                        if (liked) "Bỏ thích bình luận" else "Thích bình luận",
-                                        tint = if (liked) Color(0xFFFF4D67) else Color.White.copy(alpha = .64f),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                if (likes.isNotEmpty()) {
-                                    Text("${likes.size}", fontSize = 11.sp,
-                                        color = Color.White.copy(alpha = .6f))
-                                }
-                            }
-                            Box {
-                                IconButton(
-                                    enabled = commentUid.isNotBlank() && !actionInFlight,
-                                    onClick = { menuCommentUid = commentUid },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(Icons.Default.MoreVert, "Tùy chọn bình luận",
-                                        tint = Color.White.copy(alpha = .60f), modifier = Modifier.size(20.dp))
-                                }
-                                DropdownMenu(
-                                    expanded = menuCommentUid == commentUid,
-                                    onDismissRequest = { menuCommentUid = null }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Trả lời") },
-                                        onClick = {
-                                            menuCommentUid = null
-                                            replyTo = comment
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            enabled = commentUid.isNotBlank() && commentUid !in likeInFlight,
+                                            onClick = {
+                                                likeInFlight = likeInFlight + commentUid
+                                                sheetError = null
+                                                scope.launch {
+                                                    val result = viewModel.apiClient.likeRollcallComment(
+                                                        owner, postUid, postUserUid, commentUid, !liked)
+                                                    likeInFlight = likeInFlight - commentUid
+                                                    result.onSuccess {
+                                                        val updated = comment.deepCopy()
+                                                        val newLikes = if (liked) likes - owner
+                                                            else (likes + owner).distinct()
+                                                        updated.add("likes", JsonArray().apply {
+                                                            newLikes.forEach { add(it) }
+                                                        })
+                                                        publishUpdated(comments.map {
+                                                            if (it.string("uid") == commentUid) updated else it
+                                                        })
+                                                    }.onFailure {
+                                                        sheetError = it.message ?: "Không thích được bình luận"
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            Icon(
+                                                if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
+                                                if (liked) "Bỏ thích bình luận" else "Thích bình luận",
+                                                tint = if (liked) Color(0xFFFF4D67) else Color.White.copy(alpha = .58f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
                                         }
-                                    )
-                                    if (uid == owner) {
-                                        DropdownMenuItem(
-                                            text = { Text("Xóa bình luận") },
-                                            onClick = {
-                                                menuCommentUid = null
-                                                confirmAction = comment to "delete"
-                                            }
-                                        )
-                                    } else {
-                                        DropdownMenuItem(
-                                            text = { Text("Báo cáo bình luận") },
-                                            onClick = {
-                                                menuCommentUid = null
-                                                confirmAction = comment to "report"
-                                            }
-                                        )
+                                        if (likes.isNotEmpty()) {
+                                            Text("${likes.size}", fontSize = 12.sp,
+                                                color = Color.White.copy(alpha = .6f))
+                                        }
+                                    }
+                                }
+                                if (timestamp != null) {
+                                    AnimatedVisibility(
+                                        visible = expandedTimestampKey == timestampKey,
+                                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) +
+                                            androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(140)),
+                                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
+                                            androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(120))
+                                    ) {
+                                        Text(formatGroupTimestamp(timestamp), fontSize = 11.sp,
+                                            color = Color.White.copy(alpha = .48f),
+                                            modifier = Modifier.padding(start = 10.dp, top = 4.dp))
                                     }
                                 }
                             }
@@ -2288,7 +2318,7 @@ private fun RollcallCommentsSheet(
                             strokeWidth = 2.dp)
                     } else {
                         Box(Modifier.size(32.dp).clip(CircleShape).background(
-                            if (input.isNotBlank()) LocketYellow else Color.Transparent
+                            if (input.isNotBlank()) LocketYellow else Color.White.copy(alpha = .10f)
                         ), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
                                 tint = if (input.isNotBlank()) Color.Black else Color.White.copy(alpha = .4f),
