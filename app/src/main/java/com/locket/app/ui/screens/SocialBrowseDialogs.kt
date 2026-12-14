@@ -7,7 +7,8 @@ import com.locket.app.ui.components.rememberLocketPopupEntrance
 import com.locket.app.ui.components.locketCenterPopupEntrance
 
 import com.locket.app.ui.normalizeGroupTimestampMs
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -53,6 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1267,7 +1275,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     val year = anchor.get(WeekFields.ISO.weekBasedYear())
     val weekLabel = remember(weekStart) {
         val format = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
-        "Tuần ${weekStart.format(format)} – ${weekStart.plusDays(6).format(format)}"
+        "${weekStart.format(format)} – ${weekStart.plusDays(6).format(format)}"
     }
     var pendingPost by remember(owner, initialPostUid, anchor) { mutableStateOf(initialPostUid) }
     var targetMissing by remember(owner, initialPostUid, anchor) { mutableStateOf(false) }
@@ -1785,7 +1793,6 @@ private fun RollcallFloatingCard(
     }
     var selectedPhoto by rememberSaveable(post.string("uid")) { mutableIntStateOf(0) }
     val photoIndex = selectedPhoto.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
-    var menuOpen by remember(post.string("uid")) { mutableStateOf(false) }
     var reactionPickerOpen by remember(post.string("uid")) { mutableStateOf(false) }
     val photoInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Column(Modifier.fillMaxSize().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1896,34 +1903,48 @@ private fun RollcallFloatingCard(
             }
             if (reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
                 color = Color.White.copy(alpha = .64f))
-            TextButton(
+            IconButton(
+                enabled = !actionInFlight && uid.isNotBlank(),
+                onClick = { if (uid == owner) onDelete() else onReport() },
+                modifier = Modifier.size(40.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = .08f))
+            ) {
+                Icon(Icons.Default.MoreHoriz, if (uid == owner) "Xóa Rollcall" else "Báo cáo Rollcall",
+                    tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+            IconButton(
                 onClick = {
-                    // A Rollcall comment belongs to one photo: the one the
-                    // card is currently showing.
+                    // Keep the comment target tied to the currently displayed photo.
                     onComments(photos.getOrNull(photoIndex)?.first?.string("uid")
                         ?: items.firstOrNull()?.string("uid"))
                 },
-                contentPadding = PaddingValues(horizontal = 4.dp)
-            ) {
-                Text(comments?.let { "$it bình luận" } ?: "Bình luận", fontSize = 12.sp,
-                    color = Color.White.copy(alpha = .72f))
-            }
-            Box {
-                IconButton(enabled = !actionInFlight, onClick = { menuOpen = true },
-                    modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.MoreVert, "Tùy chọn Rollcall", tint = Color.White)
+                modifier = Modifier.size(44.dp).semantics {
+                    contentDescription = comments?.let { "$it bình luận" } ?: "Bình luận"
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (uid == owner) {
-                        DropdownMenuItem(
-                            text = { Text("Xóa Rollcall") },
-                            onClick = { menuOpen = false; onDelete() }
-                        )
-                    } else {
-                        DropdownMenuItem(
-                            text = { Text("Báo cáo Rollcall") },
-                            onClick = { menuOpen = false; onReport() }
-                        )
+            ) {
+                val tint = Color.White.copy(alpha = .60f)
+                Box(Modifier.size(31.dp), contentAlignment = Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val outline = Path().apply {
+                            moveTo(w * .15f, h * .65f)
+                            cubicTo(w * -.01f, h * .38f, w * .20f, h * .07f, w * .51f, h * .07f)
+                            cubicTo(w * .78f, h * .07f, w * .93f, h * .24f, w * .93f, h * .49f)
+                            cubicTo(w * .93f, h * .75f, w * .73f, h * .89f, w * .49f, h * .87f)
+                            lineTo(w * .34f, h * .84f)
+                            quadraticTo(w * .17f, h * .95f, w * .08f, h * .92f)
+                            close()
+                        }
+                        drawPath(outline, tint, style = Stroke(width = 2.3.dp.toPx(),
+                            cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    }
+                    comments?.let { count ->
+                        Text(if (count > 99) "99+" else count.toString(),
+                            color = tint, fontWeight = FontWeight.Bold,
+                            fontSize = if (count > 99) 9.sp else if (count > 9) 12.sp else 15.sp,
+                            maxLines = 1, modifier = Modifier.offset(y = (-1).dp).clearAndSetSemantics {})
                     }
                 }
             }
@@ -2249,17 +2270,19 @@ private fun RollcallCommentsSheet(
                                     }
                                 }
                                 if (timestamp != null) {
-                                    AnimatedVisibility(
-                                        visible = expandedTimestampKey == timestampKey,
-                                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) +
-                                            androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(140)),
-                                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) +
-                                            androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(120))
-                                    ) {
-                                        Text(formatGroupTimestamp(timestamp), fontSize = 11.sp,
-                                            color = Color.White.copy(alpha = .48f),
-                                            modifier = Modifier.padding(start = 10.dp, top = 4.dp))
-                                    }
+                                    val shown = expandedTimestampKey == timestampKey
+                                    val timestampAlpha = animateFloatAsState(
+                                        targetValue = if (shown) 1f else 0f,
+                                        animationSpec = tween(if (shown) 140 else 0),
+                                        label = "rollcall-comment-timestamp"
+                                    )
+                                    // Keep identical measured bounds in both states; animate only drawing.
+                                    Text(formatGroupTimestamp(timestamp), fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = .48f),
+                                        modifier = Modifier.padding(start = 10.dp, top = 4.dp)
+                                            .graphicsLayer { alpha = timestampAlpha.value }
+                                            .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
