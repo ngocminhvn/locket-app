@@ -433,7 +433,7 @@ internal fun MomentReactionBar(
     if (showEmoji && canReply) MomentEmojiSheet(onDismiss = { showEmoji = false }, onPick = { react(it); showEmoji = false })
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-            .height(58.dp).clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.12f)))
+            .height(58.dp).clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.12f), lift = 0.18f))
             .padding(start = 24.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -582,7 +582,7 @@ internal fun OwnMomentActivityBar(
     val viewers = viewersByMoment[moment.id]
     if (showViews) {
         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
-            Row(Modifier.clip(CircleShape).background(momentChromeTint(ambientPalette?.middle, Color.White.copy(alpha = 0.10f)))
+            Row(Modifier.clip(CircleShape).background(momentChromeTint(ambientPalette?.middle, Color.White.copy(alpha = 0.10f), lift = 0.18f))
                 .clickable { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

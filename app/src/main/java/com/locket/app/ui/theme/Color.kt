@@ -39,5 +39,5 @@ internal fun ambientOverlayColor(base: Color?, fallback: Color, lift: Float = 0f
     base?.let { lerp(it.copy(alpha = 1f), Color.White, lift) } ?: fallback
 
 /** Tinted, translucent moment chrome. Reuse the dark ambient palette; no extra sampling. */
-internal fun momentChromeTint(base: Color?, fallback: Color, alpha: Float = 0.82f): Color =
-    base?.let { ambientOverlayColor(it, Color.White, 0.10f).copy(alpha = alpha) } ?: fallback
+internal fun momentChromeTint(base: Color?, fallback: Color, alpha: Float = 0.82f, lift: Float = 0.14f): Color =
+    base?.let { ambientOverlayColor(it, Color.White, lift).copy(alpha = alpha) } ?: fallback

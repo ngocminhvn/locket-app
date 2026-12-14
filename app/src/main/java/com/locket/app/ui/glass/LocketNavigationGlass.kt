@@ -24,11 +24,24 @@ private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
 // Auxiliary actions get a restrained touch glow, without moving their bounds
 // or acting as draggable tab selectors.
 private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): GlassTabBarStyle =
-    if (base == null) navigationStyle else navigationStyle.copy(
-        bar = navigationStyle.bar.copy(tint = if (strongAmbientTint) {
-            momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.72f)
-        } else base.copy(alpha = navigationStyle.bar.tint.alpha))
-    )
+    when {
+        base == null -> navigationStyle
+        !strongAmbientTint -> navigationStyle.copy(
+            bar = navigationStyle.bar.copy(tint = base.copy(alpha = navigationStyle.bar.tint.alpha))
+        )
+        // Calm's measured shader adds 32/255 of neutral light after blending tint.
+        // The ambient color already contains a lift, so avoid counting it twice.
+        // Keep the optical geometry and held lens; only soften the resting material.
+        else -> navigationStyle.copy(
+            bar = navigationStyle.bar.copy(
+                tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.82f, lift = 0.10f),
+                tintLift = 8f / 255f,
+                specular = navigationStyle.bar.specular * 0.45f,
+                edgeLight = navigationStyle.bar.edgeLight * 0.55f
+            ),
+            pill = navigationStyle.pill.copy(tintLift = -9f / 255f)
+        )
+    }
 
 @Composable
 internal fun rememberLocketSideNavigationGlass(base: Color?, strongAmbientTint: Boolean = false): Glass = remember(base, strongAmbientTint) {
@@ -50,8 +63,7 @@ internal fun LocketNavigationGlassTheme(
     )
 }
 
-/** Same unmodified Calm optics, rim, selector and gestures as TKB SV.
- * Only the three geometry values retain Locket's existing navigation layout.
+/** Calm geometry, refraction, selector and gestures with a toned moment surface.
  * Item content and color remain owned by the caller.
  */
 @Composable
