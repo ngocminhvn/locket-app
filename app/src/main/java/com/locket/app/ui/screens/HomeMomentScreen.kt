@@ -462,6 +462,7 @@ internal fun MomentReactionBar(
     if (showReply && canReply && currentMoment != null) {
         MomentReplyDialog(
             moment = currentMoment,
+            ambientBase = ambientBase,
             message = messageText,
             sending = sending,
             onMessageChange = { messageText = it },
@@ -475,6 +476,7 @@ internal fun MomentReactionBar(
 @Composable
 private fun MomentReplyDialog(
     moment: Moment,
+    ambientBase: Color?,
     message: String,
     sending: Boolean,
     onMessageChange: (String) -> Unit,
@@ -487,7 +489,7 @@ private fun MomentReplyDialog(
     ) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
-            window?.setDimAmount(0.65f)
+            window?.setDimAmount(0.74f)
             window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         val focusRequester = remember { FocusRequester() }
@@ -512,13 +514,13 @@ private fun MomentReplyDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(bottom = 14.dp).locketSmallEntrance(entrance)) {
+                    modifier = Modifier.padding(bottom = 8.dp).locketSmallEntrance(entrance)) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketAvatarBg),
                         contentAlignment = Alignment.Center) {
                         AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName, uid = moment.userUid)
                     }
                     Column {
-                        Text("Replying to", color = Color.White.copy(alpha = 0.60f),
+                        Text("Đang trả lời", color = Color.White.copy(alpha = 0.60f),
                             fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         Text(firstName, color = Color.White, fontSize = 19.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -526,7 +528,8 @@ private fun MomentReplyDialog(
                 }
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(30.dp))
-                        .background(Color(0xFF242422)).padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                        .background(ambientOverlayColor(ambientBase, Color(0xFF242422), lift = 0.045f))
+                        .padding(start = 20.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     BasicTextField(
@@ -535,7 +538,7 @@ private fun MomentReplyDialog(
                         readOnly = sending,
                         modifier = Modifier.weight(1f).focusRequester(focusRequester),
                         textStyle = profileTextStyle(17.sp, 22.sp, FontWeight.SemiBold).copy(color = Color.White),
-                        cursorBrush = SolidColor(Color.White),
+                        cursorBrush = SolidColor(LocketYellow),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                         minLines = 1, maxLines = 4,
                         decorationBox = { inner ->
