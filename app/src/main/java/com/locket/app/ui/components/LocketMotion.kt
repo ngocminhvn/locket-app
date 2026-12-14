@@ -66,6 +66,8 @@ internal object LocketMicroMotion {
     const val PLACEMENT_MS = 180
     const val POPUP_ENTER_MS = 200
     const val POPUP_EXIT_MS = 160
+    const val REVIEW_MS = 180
+    const val REVIEW_CHROME_MS = 150
 }
 
 @Composable

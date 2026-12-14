@@ -83,6 +83,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -1802,25 +1804,14 @@ fun CameraScreen(
     }
     // Keep review chrome hidden until the keyboard has actually finished closing.
     val editingCaption = review?.editingCaption == true || (review != null && imeVisible)
-    var restoreReviewChrome by remember(review != null) { mutableStateOf(false) }
-    LaunchedEffect(editingCaption) {
-        if (editingCaption) restoreReviewChrome = true
-    }
-    val editingBackgroundAlpha by animateFloatAsState(
-        targetValue = if (editingCaption) 1f else 0f,
-        animationSpec = tween(150), label = "caption background"
-    )
-    // Camera chrome fades out on the same 150 ms clock as the review chrome
-    // fades in, instead of vanishing in one frame under the incoming layer.
-    // Read only inside graphicsLayer lambdas so the animation stays in the
-    // draw phase and never recomposes this screen per frame.
-    // Opening review swaps chrome in one frame like the original: fading
-    // the camera chrome out underneath instant review chrome stacked two
-    // full UI layers for 150 ms. Closing still fades back in.
+    // Fade through rather than stacking two opaque control sets. The frame
+    // and measured slots remain unchanged; animation reads stay in draw layers.
     val reviewChromeProgress by animateFloatAsState(
         targetValue = if (review != null) 1f else 0f,
-        animationSpec = tween(if (review != null) 0 else 150), label = "review chrome"
+        animationSpec = tween(LocketMicroMotion.REVIEW_MS), label = "review chrome"
     )
+    val navigationInsets = WindowInsets.navigationBars
+    val incomingChrome = { ((reviewChromeProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) }
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
@@ -1830,9 +1821,7 @@ fun CameraScreen(
             .onSizeChanged { cameraLayoutSize = it }
             .then(if (sharedHeaderHeight == null) Modifier.background(AppearancePrefs.cameraBrush(AppearancePrefs.cameraTheme(context))) else Modifier)
     ) {
-        if (review != null) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = editingBackgroundAlpha }.background(Color.Black))
-        }
+        // Keep the existing camera background continuous while editing.
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1842,8 +1831,10 @@ fun CameraScreen(
             if (sharedHeaderHeight != null || review != null) {
                 val height = reviewHeaderHeight
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    ReviewChromeFade(visible = review != null && !editingCaption, animateEnter = restoreReviewChrome) {
-                        review?.header?.invoke()
+                    if (review != null) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = incomingChrome() }) {
+                            review.header()
+                        }
                     }
                 }
             } else LocketTopBar(
@@ -1869,18 +1860,26 @@ fun CameraScreen(
                         // the frame never shifts when review opens.
                         val imeBottom = captionIme.getBottom(density)
                         val root = cameraLayoutSize
-                        translationY = if (imeBottom == 0 || root == IntSize.Zero) {
-                            0f
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        if (imeBottom == 0 || root == IntSize.Zero) {
+                            translationY = 0f
+                            scaleX = 1f
+                            scaleY = 1f
                         } else {
                             val header = reviewHeaderHeight.roundToPx()
                             val footer = reviewFooterHeight.roundToPx()
                             val controls = 98.dp.roundToPx() + 40.dp.roundToPx()
-                            val frameHeight = root.width.coerceAtMost((root.height - header).coerceAtLeast(0))
-                            val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0)
-                            val frameTop = header + (free * (0.55f / 3.15f)).roundToInt()
+                            val frameHeight = size.height
+                            val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0f)
+                            val frameTop = header + free * (0.55f / 3.15f)
                             val keyboardTop = root.height - imeBottom
-                            val overlap = (frameTop + frameHeight + 12.dp.roundToPx() - keyboardTop).coerceAtLeast(0)
-                            -overlap.coerceAtMost(frameTop.coerceAtLeast(0)).toFloat()
+                            val toolbarTop = keyboardTop - 44.dp.toPx()
+                            val available = (toolbarTop - header - 8.dp.toPx()).coerceAtLeast(1f)
+                            val scale = (available / frameHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            val overlap = (frameTop + frameHeight * scale + 8.dp.toPx() - toolbarTop).coerceAtLeast(0f)
+                            translationY = -overlap.coerceAtMost((frameTop - header).coerceAtLeast(0f))
+                            scaleX = scale
+                            scaleY = scale
                         }
                     } else Modifier)
                     .zIndex(if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) 1f else 0f)
@@ -2187,8 +2186,10 @@ fun CameraScreen(
 
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
             Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                ReviewChromeFade(visible = review != null && !editingCaption, animateEnter = restoreReviewChrome) {
-                    review?.indicators?.invoke()
+                if (review != null) {
+                    Box(Modifier.graphicsLayer { alpha = incomingChrome() }) {
+                        ReviewChromeFade(visible = !editingCaption) { review.indicators() }
+                    }
                 }
             }
 
@@ -2200,7 +2201,7 @@ fun CameraScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        alpha = 1f - reviewChromeProgress
+                        alpha = (1f - reviewChromeProgress / 0.35f).coerceIn(0f, 1f)
                         translationY = chromeOffsetPx() + 2.dp.toPx()
                     }
                     .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
@@ -2325,8 +2326,8 @@ fun CameraScreen(
                 }
             }
             if (review != null) {
-                ReviewChromeFade(visible = !editingCaption, animateEnter = restoreReviewChrome) {
-                    review.controls()
+                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = incomingChrome() }, contentAlignment = Alignment.Center) {
+                    ReviewChromeFade(visible = !editingCaption) { review.controls() }
                 }
             }
             }
@@ -2335,7 +2336,7 @@ fun CameraScreen(
             Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
                 Row(
                     modifier = Modifier.graphicsLayer {
-                            alpha = 1f - reviewChromeProgress
+                            alpha = (1f - reviewChromeProgress / 0.35f).coerceIn(0f, 1f)
                             translationY = chromeOffsetPx()
                         }
                         .locketHeaderTransition(chromeProgress)
@@ -2383,9 +2384,20 @@ fun CameraScreen(
                 onDismiss = { creativeMenu = false })
         }
         if (review != null) {
+            if (editingCaption) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset {
+                    IntOffset(0, -maxOf(captionIme.getBottom(density), navigationInsets.getBottom(density)))
+                }.zIndex(2f)) {
+                    ReviewChromeFade(visible = review.editingCaption) { review.editorActions() }
+                }
+            }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
-                ReviewChromeFade(visible = !editingCaption, animateEnter = restoreReviewChrome) {
-                    review.recipients()
+                Box(Modifier.fillMaxWidth().graphicsLayer {
+                    val fraction = incomingChrome()
+                    alpha = fraction
+                    translationY = 8.dp.toPx() * (1f - fraction)
+                }) {
+                    ReviewChromeFade(visible = !editingCaption) { review.recipients() }
                 }
             }
         }
@@ -2453,13 +2465,11 @@ private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier =
 // Keep the non-scope AnimatedVisibility overload outside ColumnScope/BoxScope.
 // This avoids the Compose layout DSL's implicit-receiver restriction.
 @Composable
-private fun ReviewChromeFade(visible: Boolean, animateEnter: Boolean, content: @Composable () -> Unit) {
+private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        // Capture still swaps instantly; after caption editing, restore
-        // the chrome with the same fade used for its disappearance.
-        enter = fadeIn(tween(if (animateEnter) 150 else 0)),
-        exit = fadeOut(tween(150))
+        enter = fadeIn(tween(LocketMicroMotion.REVIEW_CHROME_MS)),
+        exit = fadeOut(tween(LocketMicroMotion.REVIEW_CHROME_MS))
     ) {
         content()
     }

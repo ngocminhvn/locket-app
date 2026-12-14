@@ -98,7 +98,8 @@ internal class MomentReviewSlots(
     val frame: @Composable () -> Unit,
     val indicators: @Composable () -> Unit,
     val controls: @Composable () -> Unit,
-    val recipients: @Composable () -> Unit
+    val recipients: @Composable () -> Unit,
+    val editorActions: @Composable () -> Unit
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -424,9 +425,43 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
+    val canSend = cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
+    // Tapping Send while the photo is still processing queues
+    // the send instead of doing nothing: it fires the moment
+    // the exact upload file is ready, with the recipient and
+    // caption state as they stand then. Closing review first
+    // discards the queue with this composition.
+    var pendingSend by remember(bitmap) { mutableStateOf(false) }
+    fun performSend() {
+        val recipients = when {
+            streakRecovery -> emptyList()
+            selfOnly || selectedGroupId != null -> emptyList()
+            sendAll -> emptyList()
+            else -> selected.toList()
+        }
+        onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
+            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+    }
+    LaunchedEffect(pendingSend, canSend, editingText) {
+        if (pendingSend && canSend && !editingText) {
+            pendingSend = false
+            performSend()
+        }
+    }
+
     // Review owns content and interactions; CameraScreen owns geometry.
     val slots = MomentReviewSlots(
         editingCaption = editingText,
+        editorActions = {
+            Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${text.length}/200", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                TextButton(onClick = { finishTextEditing() }) {
+                    Text("Xong", color = LocketYellow, fontWeight = FontWeight.Bold)
+                }
+            }
+        },
         header = {
             Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 18.dp)) {
                 Text(if (streakRecovery) "Khôi phục chuỗi" else "Gửi đến...", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold,
@@ -434,7 +469,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
-                    enabled = !isPosting && !saving && cropReady,
+                    enabled = !editingText && !imeVisible && !isPosting && !saving && cropReady,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     ReviewActionIcon(ReviewIcon.DOWNLOAD, "Lưu ảnh hoặc video", Color(0xFFE6E6E6), Modifier.size(32.dp))
@@ -570,41 +605,17 @@ internal fun rememberMomentReviewSlots(
         controls = {
             Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onCancel, enabled = !isPosting && !saving, modifier = Modifier.size(56.dp)) {
+                IconButton(onClick = onCancel, enabled = !editingText && !imeVisible && !isPosting && !saving, modifier = Modifier.size(56.dp)) {
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
-                val canSend = cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
-                val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
-                // Tapping Send while the photo is still processing queues
-                // the send instead of doing nothing: it fires the moment
-                // the exact upload file is ready, with the recipient and
-                // caption state as they stand then. Closing review first
-                // discards the queue with this composition.
-                var pendingSend by remember { mutableStateOf(false) }
-                fun performSend() {
-                    val recipients = when {
-                        streakRecovery -> emptyList()
-                        selfOnly || selectedGroupId != null -> emptyList()
-                        sendAll -> emptyList()
-                        else -> selected.toList()
-                    }
-                    onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-                        com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
-                }
-                LaunchedEffect(pendingSend, canSend) {
-                    if (pendingSend && canSend) {
-                        pendingSend = false
-                        performSend()
-                    }
-                }
                 MomentSendButton(
-                    enabled = canSend || preparingPhoto,
+                    enabled = !editingText && !imeVisible && (canSend || preparingPhoto),
                     normalAppearance = canSend || preparingPhoto || isPosting,
                     posting = isPosting || pendingSend,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
                     onClick = { if (preparingPhoto) pendingSend = true else performSend() }
                 )
-                IconButton(onClick = { sheet = true }, enabled = !isPosting, modifier = Modifier.size(56.dp)) {
+                IconButton(onClick = { sheet = true }, enabled = !editingText && !imeVisible && !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                         ReviewActionIcon(ReviewIcon.CAPTION, "Chú thích", Color(0xFFE6E6E6), Modifier.fillMaxSize())
                         Text("Aa", color = Color(0xFFE6E6E6), fontSize = 16.sp, fontWeight = FontWeight.Bold,
