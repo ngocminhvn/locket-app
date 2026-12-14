@@ -35,9 +35,9 @@ private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): Gl
         else -> navigationStyle.copy(
             bar = navigationStyle.bar.copy(
                 tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.82f, lift = 0.10f),
-                tintLift = 8f / 255f,
-                specular = navigationStyle.bar.specular * 0.45f,
-                edgeLight = navigationStyle.bar.edgeLight * 0.55f
+                tintLift = 0f,
+                specular = navigationStyle.bar.specular * 0.22f,
+                edgeLight = navigationStyle.bar.edgeLight * 0.35f
             ),
             pill = navigationStyle.pill.copy(tintLift = -9f / 255f)
         )

@@ -828,7 +828,7 @@ class MainActivity : ComponentActivity() {
                                             } },
                                             dropdownExpanded = homeFilterOpen,
                                             adaptiveBackground = feedChrome,
-                                            ambientBase = mainAmbient.top,
+                                            ambientBase = if (feedChrome) mainAmbient.bottom else mainAmbient.top,
                                             showAvatar = false,
                                             transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress },
                                             leadingContainerProgress = headerProgress,

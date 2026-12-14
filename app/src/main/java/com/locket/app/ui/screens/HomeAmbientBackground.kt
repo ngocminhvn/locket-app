@@ -77,7 +77,9 @@ internal enum class AmbientMode(val strength: Float, val durationMs: Int, val ea
     CONVERSATION(0.68f, 300, ambientQuadOut),
     ACTIVITY(0.74f, 220, ambientQuadOut)
 }
-private val paletteCache = LruCache<String, AmbientPalette>(128)
+private data class PhotoAmbient(val regional: AmbientPalette, val unified: AmbientPalette)
+private val paletteCache = LruCache<String, PhotoAmbient>(128)
+private val chatAvatarTintCache = LruCache<String, Color>(128)
 
 /**
  * One shared palette source for every page: the cache and the in-flight map
@@ -91,13 +93,13 @@ private val paletteCache = LruCache<String, AmbientPalette>(128)
 private fun paletteKey(url: String): String = url.substringBefore('?').substringBefore('#')
 
 private val paletteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-private val paletteInFlight = ConcurrentHashMap<String, Deferred<AmbientPalette?>>()
+private val paletteInFlight = ConcurrentHashMap<String, Deferred<PhotoAmbient?>>()
 
 private fun chatTintKey(url: String): String = "chat-tint:" + url
 
 private suspend fun loadAmbientPalette(
     context: android.content.Context, url: String, chatTint: Boolean = false
-): AmbientPalette? {
+): PhotoAmbient? {
     val key = if (chatTint) chatTintKey(url) else paletteKey(url)
     paletteCache.get(key)?.let { return it }
     // Dedupe per photo, never serialize across photos: swiping fast must not
@@ -114,7 +116,7 @@ private suspend fun loadAmbientPalette(
 
 private suspend fun fetchAmbientPalette(
     context: android.content.Context, url: String, key: String, chatTint: Boolean
-): AmbientPalette? = try {
+): PhotoAmbient? = try {
     val sampleSide = if (chatTint) 48 else 64
     // Reuse the grid-sized bitmap when it is already resident; otherwise
     // decode at sample size directly instead of through the 160 px photo
@@ -140,7 +142,8 @@ private suspend fun fetchAmbientPalette(
         bitmap?.let {
             if (chatTint) {
                 val color = makeChatPhotoTint(it)
-                AmbientPalette(color, color, color)
+                val flat = AmbientPalette(color, color, color)
+                PhotoAmbient(flat, flat)
             } else makeAmbientPalette(it)
         }
     }
@@ -172,14 +175,15 @@ internal fun prefetchAmbientPalettes(context: android.content.Context, urls: Lis
 internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
-    var palette by remember { mutableStateOf(url?.let { paletteCache.get(paletteKey(it)) } ?: neutral) }
-    LaunchedEffect(context, url, active) {
+    fun PhotoAmbient.forMode(): AmbientPalette = if (mode == AmbientMode.HOME) unified else regional
+    var palette by remember(mode) { mutableStateOf(url?.let { paletteCache.get(paletteKey(it))?.forMode() } ?: neutral) }
+    LaunchedEffect(context, url, active, mode) {
         if (!active) return@LaunchedEffect
         if (url.isNullOrBlank()) {
             palette = neutral
         } else {
             val next = loadAmbientPalette(context, url)
-            if (next != null) palette = next
+            if (next != null) palette = next.forMode()
         }
     }
     fun tone(color: Color): Color = Color(
@@ -211,14 +215,14 @@ internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
     } else AvatarProfiles.Source(avatarUrl.orEmpty())
     val size = AvatarImages.bucketPx(64f, LocalDensity.current.density)
     val cacheKey = "chat-avatar:${account?.uid}:${account?.generation}:${uid.orEmpty()}:${source.url}"
-    var tint by remember(cacheKey) { mutableStateOf(paletteCache.get(cacheKey)?.middle ?: LocketBlack) }
+    var tint by remember(cacheKey) { mutableStateOf(chatAvatarTintCache.get(cacheKey) ?: LocketBlack) }
     LaunchedEffect(account, uid, source, size, active) {
         if (!active || account == null || !profiles.isActive(account) || !source.url.startsWith("https://")) return@LaunchedEffect
-        if (paletteCache.get(cacheKey) != null) return@LaunchedEffect
+        if (chatAvatarTintCache.get(cacheKey) != null) return@LaunchedEffect
         val next = try {
             if (uid.isNullOrBlank()) {
                 // Custom group images use the normal media image cache.
-                loadAmbientPalette(context, source.url, chatTint = true)?.middle
+                loadAmbientPalette(context, source.url, chatTint = true)?.regional?.middle
             } else {
                 val resident = AvatarImages.retainedBitmap(account, uid, size)
                     ?.takeIf { AvatarImages.retainedUrl(account, uid, size) == source.url }
@@ -236,7 +240,7 @@ internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
             throw cancelled
         } catch (_: Exception) { null }
         if (next != null && profiles.isActive(account)) {
-            paletteCache.put(cacheKey, AmbientPalette(next, next, next))
+            chatAvatarTintCache.put(cacheKey, next)
             tint = next
         }
     }
@@ -293,7 +297,7 @@ internal fun AmbientBackground(url: String?, mode: AmbientMode) {
     Box(Modifier.fillMaxSize().background(palette.brush()))
 }
 
-private fun makeAmbientPalette(bitmap: Bitmap): AmbientPalette {
+private fun makeAmbientPalette(bitmap: Bitmap): PhotoAmbient {
     val width = bitmap.width
     val height = bitmap.height
     fun rows(start: Int, end: Int): IntRange {
@@ -322,5 +326,11 @@ private fun makeAmbientPalette(bitmap: Bitmap): AmbientPalette {
                   else 0.115f + 0.12f * lightness).coerceIn(0.085f, 0.235f)
         return Color(ColorUtils.HSLToColor(hsl))
     }
-    return AmbientPalette(band(top, true), band(middle, false), band(bottom, true))
+    val regional = AmbientPalette(band(top, true), band(middle, false), band(bottom, true))
+    // Home uses the full-image winner for hue. Vary only lightness, never
+    // independently select another hue for the upper or lower chrome.
+    val edge = band(global, true)
+    val center = band(global, false)
+    val unified = AmbientPalette(edge, lerp(edge, center, 0.55f), edge)
+    return PhotoAmbient(regional, unified)
 }
