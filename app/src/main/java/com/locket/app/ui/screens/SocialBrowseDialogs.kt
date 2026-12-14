@@ -14,6 +14,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.locket.app.ui.components.LocketMicroMotion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -1903,28 +1906,27 @@ private fun RollcallFloatingCard(
             }
             if (reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
                 color = Color.White.copy(alpha = .64f))
-            IconButton(
-                enabled = !actionInFlight && uid.isNotBlank(),
-                onClick = { if (uid == owner) onDelete() else onReport() },
-                modifier = Modifier.size(40.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = .08f))
+            val actionsEnabled = !actionInFlight && uid.isNotBlank()
+            val actionTint = Color.White.copy(alpha = .88f)
+            RollcallFooterAction(
+                description = if (uid == owner) "Xóa Rollcall" else "Báo cáo Rollcall",
+                enabled = actionsEnabled,
+                onClick = { if (uid == owner) onDelete() else onReport() }
             ) {
-                Icon(Icons.Default.MoreHoriz, if (uid == owner) "Xóa Rollcall" else "Báo cáo Rollcall",
-                    tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.MoreHoriz, null,
+                    tint = if (actionsEnabled) actionTint else actionTint.copy(alpha = .38f),
+                    modifier = Modifier.size(28.dp))
             }
-            Spacer(Modifier.width(4.dp))
-            IconButton(
+            RollcallFooterAction(
+                description = comments?.let { "$it bình luận" } ?: "Bình luận",
                 onClick = {
                     // Keep the comment target tied to the currently displayed photo.
                     onComments(photos.getOrNull(photoIndex)?.first?.string("uid")
                         ?: items.firstOrNull()?.string("uid"))
-                },
-                modifier = Modifier.size(44.dp).semantics {
-                    contentDescription = comments?.let { "$it bình luận" } ?: "Bình luận"
                 }
             ) {
-                val tint = Color.White.copy(alpha = .60f)
-                Box(Modifier.size(31.dp), contentAlignment = Alignment.Center) {
+                val tint = actionTint
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
@@ -1937,17 +1939,47 @@ private fun RollcallFloatingCard(
                             quadraticTo(w * .17f, h * .95f, w * .08f, h * .92f)
                             close()
                         }
-                        drawPath(outline, tint, style = Stroke(width = 2.3.dp.toPx(),
+                        drawPath(outline, tint, style = Stroke(width = 1.9.dp.toPx(),
                             cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
                     comments?.let { count ->
                         Text(if (count > 99) "99+" else count.toString(),
                             color = tint, fontWeight = FontWeight.Bold,
-                            fontSize = if (count > 99) 9.sp else if (count > 9) 12.sp else 15.sp,
+                            fontSize = if (count > 99) 8.sp else if (count > 9) 11.sp else 13.sp,
                             maxLines = 1, modifier = Modifier.offset(y = (-1).dp).clearAndSetSemantics {})
                     }
                 }
             }
+        }
+    }
+}
+
+/** Keep both footer actions on the same 48 dp touch grid; only the glyph scales. */
+@Composable
+private fun RollcallFooterAction(
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed && enabled) .92f else 1f,
+        animationSpec = tween(LocketMicroMotion.STATE_MS),
+        label = "rollcall-footer-press"
+    )
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        interactionSource = interaction,
+        modifier = Modifier.size(48.dp).semantics { contentDescription = description }
+    ) {
+        Box(Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+        }, contentAlignment = Alignment.Center) {
+            content()
         }
     }
 }
