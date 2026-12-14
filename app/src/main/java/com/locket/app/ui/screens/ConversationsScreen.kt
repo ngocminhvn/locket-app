@@ -34,7 +34,7 @@ import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import java.time.Instant
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
+import com.locket.app.ui.normalizeGroupTimestampMs
 import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
 import com.locket.app.ui.LocketViewModel
@@ -101,8 +101,8 @@ fun ConversationsScreen(
 
     val sharedAmbient = LocalMainAmbient.current
     val ambient = sharedAmbient ?: rememberAmbientPalette(null, AmbientMode.CONVERSATION)
-    val avatarBackground = ambient.middle
-    val groupBackground = lerp(ambient.middle, Color.White, 0.04f)
+    val avatarBackground = lerp(ambient.middle, Color.White, 0.10f)
+    val groupBackground = lerp(ambient.middle, Color.White, 0.07f)
     val avatarRing = lerp(ambient.middle, Color.White, 0.18f)
     Box(
         modifier = Modifier
@@ -141,14 +141,19 @@ fun ConversationsScreen(
                         "groupImageChanged" -> "Đã thay đổi ảnh nhóm"
                         else -> if (latestContent?.get("moment_id") != null) "Khoảnh khắc" else ""
                     }
-                    val rawTs = row.get("last_updated_at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.let { runCatching { it.asLong }.getOrNull() } ?: 0L
-                    val tsMs = if (rawTs in 1L..999_999_999_999L) rawTs * 1000L else rawTs
+                    val rawMessageTs = latest?.get("created_at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                        ?.let { runCatching { it.asLong }.getOrNull() }
+                    val messageTs = normalizeGroupTimestampMs(rawMessageTs)
+                    val rawUpdatedTs = row.get("last_updated_at")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                        ?.let { runCatching { it.asLong }.getOrNull() }
+                    val tsMs = messageTs.takeIf { it > 0L } ?: normalizeGroupTimestampMs(rawUpdatedTs)
                     ConversationListEntry.Group(
                         id = gid,
                         title = groupName,
                         imageUrl = imageUrl,
                         memberUids = memberUids,
                         lastMessage = preview,
+                        messageTimestampMs = messageTs,
                         sortTimestampMs = tsMs
                     )
                 }
@@ -216,7 +221,7 @@ fun ConversationsScreen(
                                             )
                                             Spacer(Modifier.width(8.dp))
                                             Text(
-                                                text = formatRelativeTimestamp(entry.sortTimestampMs.takeIf { it > 0L }, ""),
+                                                text = formatRelativeTimestamp(entry.messageTimestampMs.takeIf { it > 0L }, ""),
                                                 color = Color.White.copy(alpha = 0.50f),
                                                 fontSize = 15.sp,
                                                 fontWeight = FontWeight.Medium
@@ -362,6 +367,7 @@ private sealed interface ConversationListEntry {
         val imageUrl: String?,
         val memberUids: List<String>,
         val lastMessage: String,
+        val messageTimestampMs: Long,
         override val sortTimestampMs: Long
     ) : ConversationListEntry {
         override val key: String = "grp_$id"
@@ -378,12 +384,12 @@ private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String 
     val today = java.time.LocalDate.now(zone)
     val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
     val minutes = elapsed / 60_000L
-    val days = ChronoUnit.DAYS.between(date, today).coerceAtLeast(0)
+    val days = elapsed / 86_400_000L
     return when {
-        minutes < 1 -> "Vừa xong"
+        minutes < 1 -> "now"
         minutes < 60 -> "${minutes}m"
         minutes < 1440 -> "${minutes / 60}h"
-        days < 7 -> "${days.coerceAtLeast(1)}d"
+        days < 7 -> "${days}d"
         days < 28 -> "${days / 7}w"
         date.year == today.year -> "${date.dayOfMonth} thg ${date.monthValue}"
         else -> "${date.dayOfMonth}/${date.monthValue}/${date.year}"

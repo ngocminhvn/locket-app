@@ -284,6 +284,7 @@ internal fun GroupsBrowseDialog(
     val groupChatColor = if (screen == "chat" || screen == "draft" || screen == "info") {
         key(owner, id) { rememberChatAvatarTint(if (groupImage != null) null else tintMember, tintUrl) }
     } else Color.Black
+    val groupChatAvatar = lerp(groupChatColor, Color.White, 0.10f)
     val groupChatBubble = lerp(groupChatColor, Color.White, 0.12f)
     val groupComposerBrush = remember(groupChatColor) { chatComposerTintBrush(groupChatColor) }
 
@@ -606,14 +607,16 @@ internal fun GroupsBrowseDialog(
                         title = if (screen == "draft") groupName.ifBlank { "Nhóm mới" } else group?.let(::title) ?: "Nhóm",
                         onBack = { back() },
                         avatar = if (screen == "draft") null else ({
-                            GroupAvatar(
-                                imageUrl = group?.string("image_url"),
-                                memberUids = members,
-                                friendsByUid = names,
-                                ownerUid = owner,
-                                modifier = Modifier.size(42.dp),
-                                containerColor = groupAvatarBackground
-                            )
+                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatAvatar) {
+                                GroupAvatar(
+                                    imageUrl = group?.string("image_url"),
+                                    memberUids = members,
+                                    friendsByUid = names,
+                                    ownerUid = owner,
+                                    modifier = Modifier.size(42.dp),
+                                    containerColor = lerp(groupChatColor, Color.White, 0.07f)
+                                )
+                            }
                         }),
                         onInfo = if (screen == "draft") null else ({
                             groupName = group?.string("name").orEmpty()
@@ -709,15 +712,17 @@ internal fun GroupsBrowseDialog(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
-                                                .background(avatarBackground),
+                                                .background(groupChatAvatar),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            AvatarAsyncImage(
-                                                model = senderFriend?.avatarUrl.orEmpty(),
-                                                contentDescription = null,
-                                                modifier = Modifier.fillMaxSize(),
-                                                name = senderName, uid = senderUid.orEmpty()
-                                            )
+                                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatAvatar) {
+                                                AvatarAsyncImage(
+                                                    model = senderFriend?.avatarUrl.orEmpty(),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    name = senderName, uid = senderUid.orEmpty()
+                                                )
+                                            }
                                         }
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.widthIn(max = 260.dp)) {
