@@ -118,7 +118,7 @@ private fun LocketLeadingAction(
     Box(
         modifier = Modifier.size(46.dp)
             .locketHeaderTransition(containerProgress)
-            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f)))
+            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
                 else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -180,7 +180,7 @@ fun LocketTopBar(
                 .height(46.dp)
                 .locketHeaderTransition(transitionProgress)
                 .then(if (plainTitle) Modifier.clip(CircleShape)
-                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f)))
+                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
                 .padding(horizontal = if (plainTitle) 4.dp else 20.dp),

@@ -471,7 +471,7 @@ internal fun HomePagerScreen(
                 onTitleClick = { if (cameraChrome) onOpenFriends() else setFriendFilter(!showFriendFilter) },
                 dropdownExpanded = showFriendFilter,
                 adaptiveBackground = !cameraChrome,
-                ambientBase = if (cameraChrome) backgroundPalette.top else backgroundPalette.bottom,
+                ambientBase = backgroundPalette.top,
                 onAvatarClick = onOpenProfile,
                 showAvatar = !sharedProfileAvatar,
                 transitionProgress = { verticalChromeProgress },

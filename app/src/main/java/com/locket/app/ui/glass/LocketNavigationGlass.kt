@@ -34,12 +34,12 @@ private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): Gl
         // Keep the optical geometry and held lens; only soften the resting material.
         else -> navigationStyle.copy(
             bar = navigationStyle.bar.copy(
-                tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.82f, lift = 0.10f),
+                tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.82f, lift = 0.075f),
                 tintLift = 0f,
-                specular = navigationStyle.bar.specular * 0.15f,
-                edgeLight = navigationStyle.bar.edgeLight * 0.25f
+                specular = navigationStyle.bar.specular * 0.05f,
+                edgeLight = navigationStyle.bar.edgeLight * 0.08f
             ),
-            pill = navigationStyle.pill.copy(tintLift = -9f / 255f)
+            pill = navigationStyle.pill.copy(tintLift = -3f / 255f)
         )
     }
 
