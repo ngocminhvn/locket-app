@@ -1,2 +1,2 @@
-Build Dev: animated friend filter, stable navigation and thin rim
-Source: 5c6edaa3a64884928da3be4e5b25493610cd034c
+Build Dev: reference friend filter motion
+Source: 2c43c445ab31ed4369e670f4d8a0793961c735e6
