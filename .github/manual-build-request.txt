@@ -1,2 +1,2 @@
-Build Dev: remove resting Home navigation rim highlights
-Source: e4adc3d47321403e3503bfe6ffc2e8d7dc48565e
+Build Dev: animated friend filter, stable navigation and thin rim
+Source: 5c6edaa3a64884928da3be4e5b25493610cd034c
