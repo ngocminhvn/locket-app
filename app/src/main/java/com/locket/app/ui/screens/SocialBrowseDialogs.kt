@@ -2,6 +2,8 @@ package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.rememberLiveHeadMotion
 import com.locket.app.ui.components.rememberLocketStateColor
+import com.locket.app.ui.components.rememberLocketPopupEntrance
+import com.locket.app.ui.components.locketCenterPopupEntrance
 
 import com.locket.app.ui.normalizeGroupTimestampMs
 import androidx.compose.foundation.Canvas
@@ -1514,15 +1516,17 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
 
     Dialog(onDismissRequest = { if (!uploading) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val entrance = rememberLocketPopupEntrance()
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
             val dialogHeight = minOf(maxHeight * 0.86f, 680.dp)
             Surface(
-                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
+                    .height(dialogHeight).locketCenterPopupEntrance(entrance),
                 shape = RoundedCornerShape(28.dp),
                 color = dialogBackground,
                 contentColor = Color.White
             ) {
-                Column(Modifier.fillMaxWidth().heightIn(max = dialogHeight).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp)) {
                     val actionTint by rememberLocketStateColor(Color.White.copy(alpha = if (uploading) 0.35f else 1f))
                     Box(Modifier.fillMaxWidth().height(54.dp)) {
                         IconButton(enabled = owner.isNotBlank() && !uploading, onClick = { pickPhotos() },
@@ -1563,21 +1567,33 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             textAlign = TextAlign.Center)
                     }
                     if (posts.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        Box(Modifier.fillMaxWidth().weight(1f),
                             contentAlignment = Alignment.Center) {
                             when {
                                 loading -> CircularProgressIndicator(Modifier.size(28.dp), color = LocketYellow)
-                                error != null -> com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error,
-                                    onRetry = { refresh++ })
+                                error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("Try again after a few minutes.",
+                                        color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp,
+                                        textAlign = TextAlign.Center)
+                                    TextButton(onClick = { refresh++ }) {
+                                        Text("Thử lại", color = LocketYellow)
+                                    }
+                                }
                                 else -> Text("Chưa có Rollcall trong tuần này",
                                     color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp,
                                     textAlign = TextAlign.Center)
                             }
                         }
                     } else {
-                         if (error != null) com.locket.app.ui.components.FailureDetails(error.orEmpty(), color = MaterialTheme.colorScheme.error,
-                            onRetry = { refresh++ })
-                        LazyColumn(Modifier.weight(1f, fill = false), state = rollcallListState,
+                        if (error != null) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Try again after a few minutes.",
+                                    modifier = Modifier.weight(1f), color = Color.White.copy(alpha = 0.75f),
+                                    fontSize = 13.sp)
+                                TextButton(onClick = { refresh++ }) { Text("Thử lại", color = LocketYellow) }
+                            }
+                        }
+                        LazyColumn(Modifier.weight(1f), state = rollcallListState,
                             verticalArrangement = Arrangement.spacedBy(20.dp),
                             contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
                             items(posts, key = { it.string("uid") ?: it.toString() }) { post ->

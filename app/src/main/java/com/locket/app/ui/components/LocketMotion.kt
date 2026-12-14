@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
@@ -74,6 +75,24 @@ internal fun rememberLocketEntrance(): State<Float> {
         progress.animateTo(1f, tween(LocketMicroMotion.ENTER_MS, easing = LinearOutSlowInEasing))
     }
     return progress.asState()
+}
+
+@Composable
+internal fun rememberLocketPopupEntrance(): State<Float> {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) {
+        progress.animateTo(1f, tween(LocketMicroMotion.POPUP_ENTER_MS, easing = LinearOutSlowInEasing))
+    }
+    return progress.asState()
+}
+
+/** Scale only the drawing layer, never the measured dialog bounds. */
+internal fun Modifier.locketCenterPopupEntrance(progress: State<Float>): Modifier = graphicsLayer {
+    val fraction = progress.value
+    transformOrigin = TransformOrigin(0.5f, 0.5f)
+    alpha = fraction
+    scaleX = 0.25f + 0.75f * fraction
+    scaleY = scaleX
 }
 
 internal fun Modifier.locketSmallEntrance(progress: State<Float>): Modifier = graphicsLayer {
