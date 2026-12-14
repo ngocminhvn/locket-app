@@ -10,6 +10,13 @@ import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import com.locket.app.ui.components.LocketMicroMotion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -526,19 +533,14 @@ internal fun rememberMomentReviewSlots(
                             }
                         }
                         if (item == CaptionKind.REVIEW) {
-                            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                                .clip(CircleShape).background(CaptionReviewBackground),
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                ReviewRatingSelector(rating, enabled = !isPosting && !zoomActive,
-                                    onRatingChange = { rating = it })
-                                if (rating > 0f) {
-                                    TextButton(onClick = { reviewCommentOpen = true },
-                                        enabled = !isPosting && !zoomActive) {
-                                        Text(reviewComment.ifBlank { "Thêm nhận xét" }, color = Color.White,
-                                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
+                            ReviewCaptionEditor(
+                                rating = rating,
+                                comment = reviewComment,
+                                enabled = reviewActionsEnabled && !isPosting && !zoomActive,
+                                onRatingChange = { rating = it },
+                                onWriteComment = { reviewCommentOpen = true },
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                            )
                         } else if (item == CaptionKind.TEXT && editingText) {
                             InlineCaptionEditor(
                                 text = text,
@@ -869,6 +871,59 @@ private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, mo
 private fun formatReviewRating(rating: Float): String =
     if (rating % 1f == 0f) rating.toInt().toString() else rating.toString()
 
+/** A compact star pill expands upward inside the photo, never moving the review frame.
+ * Keep the horizontal rating track identical in both states so a drag can cross
+ * zero without changing its coordinate mapping. */
+@Composable
+private fun ReviewCaptionEditor(
+    rating: Float,
+    comment: String,
+    enabled: Boolean,
+    onRatingChange: (Float) -> Unit,
+    onWriteComment: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier.width(158.dp).clip(RoundedCornerShape(20.dp))
+            .background(CaptionReviewBackground),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ReviewRatingSelector(rating, enabled, onRatingChange)
+        AnimatedVisibility(
+            visible = rating > 0f,
+            enter = expandVertically(
+                animationSpec = tween(LocketMicroMotion.PLACEMENT_MS),
+                expandFrom = Alignment.Bottom
+            ) + fadeIn(tween(LocketMicroMotion.ENTER_MS)),
+            exit = shrinkVertically(
+                animationSpec = tween(LocketMicroMotion.PLACEMENT_MS),
+                shrinkTowards = Alignment.Bottom
+            ) + fadeOut(tween(LocketMicroMotion.STATE_MS))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clickable(
+                    enabled = enabled && rating > 0f,
+                    onClickLabel = "Viết đánh giá",
+                    onClick = onWriteComment
+                ).padding(start = 9.dp, end = 9.dp, bottom = 7.dp)
+                    .heightIn(min = 23.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Text("“", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    comment.ifBlank { "Viết đánh giá..." },
+                    color = if (comment.isBlank()) Color.White.copy(alpha = .55f) else Color.White,
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text("”", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 /** Capture only gestures that begin on the star row; the rest of the photo still pages normally. */
 @Composable
 private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange: (Float) -> Unit) {
@@ -893,7 +948,7 @@ private fun ReviewRatingSelector(rating: Float, enabled: Boolean, onRatingChange
             }
         }
     } else Modifier
-    Row(Modifier.semantics {
+    Row(Modifier.width(CaptionReviewStarSize * 5 + CaptionReviewHorizontalPadding * 2).semantics {
         contentDescription = "Đánh giá sao"
         progressBarRangeInfo = ProgressBarRangeInfo(rating, 0f..5f, 9)
         if (enabled) setProgress { value ->
