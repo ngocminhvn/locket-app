@@ -172,6 +172,8 @@ internal fun rememberMomentReviewSlots(
         derivedStateOf { captionIme.getBottom(captionDensity) > 0 }
     }
 
+    val reviewActionsEnabled = !editingText && !imeVisible
+
     fun finishTextEditing() {
         editingText = false
         keyboardWasVisible = false
@@ -457,7 +459,7 @@ internal fun rememberMomentReviewSlots(
             Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("${text.length}/200", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
-                TextButton(onClick = { finishTextEditing() }) {
+                TextButton(onClick = { finishTextEditing() }, enabled = editingText) {
                     Text("Xong", color = LocketYellow, fontWeight = FontWeight.Bold)
                 }
             }
@@ -578,8 +580,9 @@ internal fun rememberMomentReviewSlots(
                         TextButton(onClick = onRetryPreview, enabled = !isPosting) { Text("Thử lại") }
                     }
                 }
-                if (!editingText && videoFile == null && showPhotoInfo) {
-                    IconButton(onClick = { infoOpen = true }, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)) {
+                if (videoFile == null && showPhotoInfo) {
+                    IconButton(onClick = { infoOpen = true }, enabled = reviewActionsEnabled,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)) {
                         Icon(Icons.Default.ErrorOutline, "Thông tin ảnh", tint = Color.White,
                             modifier = Modifier.size(24.dp).clip(CircleShape).background(Color(0x99000000)))
                     }
@@ -597,7 +600,7 @@ internal fun rememberMomentReviewSlots(
                     Box(Modifier.offset(x = ((index - center) * 19f).dp)
                         .size((6f + 2f * active).dp).clip(CircleShape)
                         .background(Color.White.copy(alpha = (0.30f + 0.70f * active) * visible))
-                        .clickable(enabled = !isPosting && visible > 0f) { scope.launch { pager.animateScrollToPage(index) } })
+                        .clickable(enabled = reviewActionsEnabled && !isPosting && visible > 0f) { scope.launch { pager.animateScrollToPage(index) } })
                 }
             }
 
@@ -632,10 +635,11 @@ internal fun rememberMomentReviewSlots(
                     modifier = if (streakRecovery) Modifier.fillMaxWidth()
                         else Modifier.fillMaxWidth().padding(start = maxWidth * 0.118f, end = maxWidth * 0.05f),
                     horizontalArrangement = if (streakRecovery) Arrangement.Center else Arrangement.Start,
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    userScrollEnabled = reviewActionsEnabled
                 ) {
                 item(key = "all-recipients") {
-                    RecipientAvatar("Tất cả", "", sendAll, true, (!isPosting && recipientsReady), itemWidth) {
+                    RecipientAvatar("Tất cả", "", sendAll, true, (reviewActionsEnabled && !isPosting && recipientsReady), itemWidth) {
                         sendAll = true
                         selfOnly = false
                         selectedGroupId = null
@@ -643,7 +647,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 if (selfUid.isNotBlank()) item(key = "self-recipient") {
-                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, (!isPosting && recipientsReady), itemWidth, avatarName = selfAvatarName, uid = selfUid) {
+                    RecipientAvatar("Tôi", selfAvatarUrl, selfOnly, false, (reviewActionsEnabled && !isPosting && recipientsReady), itemWidth, avatarName = selfAvatarName, uid = selfUid) {
                         sendAll = false
                         selfOnly = true
                         selectedGroupId = null
@@ -651,7 +655,7 @@ internal fun rememberMomentReviewSlots(
                     }
                 }
                 items(if (streakRecovery) emptyList() else groups, key = { "group:${it.id}" }) { group ->
-                    RecipientAvatar(group.name, "", selectedGroupId == group.id, false, (!isPosting && recipientsReady), itemWidth,
+                    RecipientAvatar(group.name, "", selectedGroupId == group.id, false, (reviewActionsEnabled && !isPosting && recipientsReady), itemWidth,
                         groupContent = {
                             GroupAvatar(group.imageUrl, group.memberUids, group.memberProfiles, selfUid, Modifier.fillMaxSize())
                         }) {
@@ -664,7 +668,7 @@ internal fun rememberMomentReviewSlots(
                 }
                 items(if (streakRecovery) emptyList() else recipientFriends, key = { it.uid }) { friend ->
                     RecipientAvatar(friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } },
-                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, (!isPosting && recipientsReady), itemWidth, uid = friend.uid) {
+                        friend.avatarUrl, !sendAll && !selfOnly && friend.uid in selected, false, (reviewActionsEnabled && !isPosting && recipientsReady), itemWidth, uid = friend.uid) {
                         if (sendAll || selfOnly || selectedGroupId != null) {
                             sendAll = false
                             selfOnly = false
@@ -833,12 +837,15 @@ internal fun rememberMomentReviewSlots(
 private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val style = profileTextStyle(18.sp, 22.sp, FontWeight.Bold).copy(color = Color.White, textAlign = TextAlign.Center)
+    // Match the inactive MomentOverlayPill so focus does not change its
+    // color, typography or size merely because the keyboard opens.
+    val style = LocalTextStyle.current.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        color = Color.White, textAlign = TextAlign.Center)
     BasicTextField(
         value = text,
         onValueChange = onTextChange,
         modifier = modifier.clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.40f))
+            .background(captionMaterialBackground(if (text.isBlank()) null else "ultra_thin"))
             .heightIn(min = CaptionPillHeight)
             .padding(horizontal = 12.dp, vertical = 5.dp)
             .focusRequester(requester),
@@ -848,7 +855,7 @@ private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, mo
         decorationBox = { inner ->
             Box(Modifier.heightIn(min = CaptionPillHeight - 10.dp), contentAlignment = Alignment.Center) {
                 if (text.isEmpty()) Text("Thêm một tin nhắn",
-                    style = style.copy(color = Color.White.copy(alpha = 0.55f)))
+                    style = style)
                 inner()
             }
         }

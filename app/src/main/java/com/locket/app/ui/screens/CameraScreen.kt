@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -1812,6 +1813,21 @@ fun CameraScreen(
     )
     val navigationInsets = WindowInsets.navigationBars
     val incomingChrome = { ((reviewChromeProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) }
+    // Follow the actual animated IME inset in draw/layout, not a separate
+    // visibility transition which finishes before/after the keyboard.
+    val configuration = LocalConfiguration.current
+    val physicalKeyboard = configuration.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
+        configuration.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+    val hardwareEditing by animateFloatAsState(
+        targetValue = if (physicalKeyboard && review?.editingCaption == true) 1f else 0f,
+        animationSpec = tween(LocketMicroMotion.REVIEW_CHROME_MS), label = "hardware caption editing"
+    )
+    val fadeDistance = with(density) { 112.dp.toPx() }.coerceAtLeast(1f)
+    val keyboardMotion = {
+        val travel = (captionIme.getBottom(density) - navigationInsets.getBottom(density)).coerceAtLeast(0)
+        maxOf((travel / fadeDistance).coerceIn(0f, 1f), hardwareEditing)
+    }
+    val reviewControlsAlpha = { incomingChrome() * (1f - keyboardMotion()) }
     var cameraLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     val reviewHeaderHeight = sharedHeaderHeight ?: (66.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     val reviewFooterHeight = sharedFooterHeight ?: (70.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
@@ -1854,7 +1870,7 @@ fun CameraScreen(
                     .aspectRatio(1.0f)
                     .then(if (review != null) Modifier.graphicsLayer {
                         // Reserve the normal review geometry even while typing. Only
-                        // move the photo by the amount actually covered by the IME.
+                        // scale the photo by the amount actually covered by the IME.
                         // Camera and review share one geometry: weights
                         // .55 / 1.25 / 1.05 / .3 and a 40 dp history slot, so
                         // the frame never shifts when review opens.
@@ -1874,10 +1890,11 @@ fun CameraScreen(
                             val frameTop = header + free * (0.55f / 3.15f)
                             val keyboardTop = root.height - imeBottom
                             val toolbarTop = keyboardTop - 44.dp.toPx()
-                            val available = (toolbarTop - header - 8.dp.toPx()).coerceAtLeast(1f)
+                            // Keep the top edge anchored; use existing free space first.
+                            // Only scale when the IME and toolbar actually overlap the image.
+                            val available = (toolbarTop - frameTop - 4.dp.toPx()).coerceAtLeast(1f)
                             val scale = (available / frameHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            val overlap = (frameTop + frameHeight * scale + 8.dp.toPx() - toolbarTop).coerceAtLeast(0f)
-                            translationY = -overlap.coerceAtMost((frameTop - header).coerceAtLeast(0f))
+                            translationY = 0f
                             scaleX = scale
                             scaleY = scale
                         }
@@ -2187,8 +2204,9 @@ fun CameraScreen(
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
             Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 if (review != null) {
-                    Box(Modifier.graphicsLayer { alpha = incomingChrome() }) {
-                        ReviewChromeFade(visible = !editingCaption) { review.indicators() }
+                    Box(Modifier.graphicsLayer { alpha = reviewControlsAlpha() }
+                        .then(if (editingCaption) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        review.indicators()
                     }
                 }
             }
@@ -2326,8 +2344,10 @@ fun CameraScreen(
                 }
             }
             if (review != null) {
-                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = incomingChrome() }, contentAlignment = Alignment.Center) {
-                    ReviewChromeFade(visible = !editingCaption) { review.controls() }
+                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = reviewControlsAlpha() }
+                    .then(if (editingCaption) Modifier.clearAndSetSemantics {} else Modifier),
+                    contentAlignment = Alignment.Center) {
+                    review.controls()
                 }
             }
             }
@@ -2387,17 +2407,20 @@ fun CameraScreen(
             if (editingCaption) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().offset {
                     IntOffset(0, -maxOf(captionIme.getBottom(density), navigationInsets.getBottom(density)))
-                }.zIndex(2f)) {
-                    ReviewChromeFade(visible = review.editingCaption) { review.editorActions() }
+                }.graphicsLayer {
+                    alpha = ((keyboardMotion() - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                }.then(if (!review.editingCaption) Modifier.clearAndSetSemantics {} else Modifier)
+                    .zIndex(2f)) {
+                    review.editorActions()
                 }
             }
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
                 Box(Modifier.fillMaxWidth().graphicsLayer {
                     val fraction = incomingChrome()
-                    alpha = fraction
+                    alpha = reviewControlsAlpha()
                     translationY = 8.dp.toPx() * (1f - fraction)
-                }) {
-                    ReviewChromeFade(visible = !editingCaption) { review.recipients() }
+                }.then(if (editingCaption) Modifier.clearAndSetSemantics {} else Modifier)) {
+                    review.recipients()
                 }
             }
         }
@@ -2459,19 +2482,6 @@ private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier =
                 drawPath(segment, color = LocketYellow, style = stroke)
             }
         }
-    }
-}
-
-// Keep the non-scope AnimatedVisibility overload outside ColumnScope/BoxScope.
-// This avoids the Compose layout DSL's implicit-receiver restriction.
-@Composable
-private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(LocketMicroMotion.REVIEW_CHROME_MS)),
-        exit = fadeOut(tween(LocketMicroMotion.REVIEW_CHROME_MS))
-    ) {
-        content()
     }
 }
 
