@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSheetExit
 import com.locket.app.ui.theme.*
 
 import android.content.Context
@@ -148,6 +149,7 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val context = LocalContext.current
     val pick by rememberUpdatedState(onPick)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val close = rememberLocketSheetExit(sheetState)
     val density = LocalDensity.current
     var visibleHeightPx by remember { mutableIntStateOf(-1) }
     val scope = rememberCoroutineScope()
@@ -238,7 +240,7 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                             val picker = EmojiPickerView(ctx).apply {
                                 emojiGridColumns = emojiColumns
                                 setRecentEmojiProvider(recent)
-                                setOnEmojiPickedListener { item -> pick(item.emoji) }
+                                setOnEmojiPickedListener { item -> close { pick(item.emoji) } }
                             }
                             SwipeEmojiPickerHost(ctx, picker)
                         },
@@ -258,7 +260,7 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
                                     items(found, key = { it }) { emoji ->
                                         Box(Modifier.aspectRatio(1f).clickable {
                                             recent.recordSelection(emoji)
-                                            pick(emoji)
+                                            close { pick(emoji) }
                                         }, contentAlignment = Alignment.Center) {
                                             Text(emoji, fontSize = 24.sp, maxLines = 1)
                                         }

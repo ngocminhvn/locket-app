@@ -1,11 +1,13 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSheetExit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,14 +21,16 @@ import androidx.compose.ui.unit.dp
 internal fun CaptionPickerSheet(
     onDismiss: () -> Unit,
     compact: Boolean = false,
-    content: @Composable ColumnScope.() -> Unit
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    content: @Composable ColumnScope.(close: (() -> Unit) -> Unit) -> Unit
 ) {
     // Only constrain the sheet content; the modal window must retain its full height.
     val contentMax = (LocalConfiguration.current.screenHeightDp.dp *
         (if (compact) 0.54f else 0.76f) - 29.dp).coerceAtLeast(0.dp)
+    val close = rememberLocketSheetExit(sheetState)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
@@ -39,7 +43,7 @@ internal fun CaptionPickerSheet(
         },
         content = {
             Column(Modifier.fillMaxWidth().heightIn(max = contentMax)) {
-                content()
+                content(close)
             }
         }
     )

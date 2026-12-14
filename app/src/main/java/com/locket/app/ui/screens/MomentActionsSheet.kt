@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSheetExit
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -94,9 +95,11 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
             finally { file.delete() }
         } else file?.delete()
     }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketSheetExit(sheetState)
     fun execute(target: ShareTarget) {
         if (busy) return
-        if (target.action in listOf("hide", "report", "block", "delete")) { onAction(target.action); return }
+        if (target.action in listOf("hide", "report", "block", "delete")) { close { onAction(target.action) }; return }
         busy = true; error = null
         scope.launch {
             try {
@@ -142,7 +145,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
         ShareTarget("Chặn", Icons.Default.Block, action = "block")
     )
     ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         containerColor = sheetBackground, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         dragHandle = if (compact) null else ({ BottomSheetDefaults.DragHandle() })) {
         if (compact) {
@@ -163,7 +166,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                             fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(56.dp).clickable(enabled = !busy, onClick = onDismiss),
+                Box(Modifier.fillMaxWidth().height(56.dp).clickable(enabled = !busy, onClick = { close(onDismiss) }),
                     contentAlignment = Alignment.Center) {
                     Text("Hủy", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 }

@@ -86,7 +86,7 @@ internal fun CustomCaptionSheet(
         prefs.edit().putString(key, json.toString()).apply()
     }
 
-    CaptionPickerSheet(onDismiss) {
+    CaptionPickerSheet(onDismiss) { close ->
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Chú thích tùy chỉnh", style = MaterialTheme.typography.titleLarge)
@@ -144,7 +144,7 @@ internal fun CustomCaptionSheet(
                     persist(if (selectedId == null) templates + template else templates.map { if (it.id == id) template else it })
                     selectedId = id
                 }) { Text(if (selectedId == null) "Lưu mẫu" else "Cập nhật mẫu") }
-                Button(enabled = draft.valid, onClick = { onSelect(draft) }) { Text("Dùng chú thích") }
+                Button(enabled = draft.valid, onClick = { val selected = draft; close { onSelect(selected) } }) { Text("Dùng chú thích") }
             }
             Spacer(Modifier.height(8.dp))
         }

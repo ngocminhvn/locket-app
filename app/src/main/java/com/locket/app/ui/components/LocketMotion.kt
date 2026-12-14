@@ -1,5 +1,9 @@
 package com.locket.app.ui.components
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -150,4 +154,30 @@ internal fun rememberLiveHeadMotion(
         }
     }
     return remember(animatedKey, progress) { LiveHeadMotion(animatedKey, progress.asState()) }
+}
+
+
+/** Keep the native Material drag/settle/scrim animation for action-driven exits too.
+ * Call the navigation/selection callback only after the sheet is hidden. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberLocketSheetExit(sheetState: SheetState): (() -> Unit) -> Unit {
+    val scope = rememberCoroutineScope()
+    return remember(sheetState, scope) {
+        var closing = false
+        val exit: (() -> Unit) -> Unit = { action ->
+            if (!closing) {
+                closing = true
+                scope.launch {
+                    try {
+                        sheetState.hide()
+                        if (!sheetState.isVisible) action()
+                    } finally {
+                        closing = false
+                    }
+                }
+            }
+        }
+        exit
+    }
 }

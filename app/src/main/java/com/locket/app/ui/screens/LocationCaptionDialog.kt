@@ -127,7 +127,7 @@ internal fun LocationCaptionDialog(
         )
     }
 
-    CaptionPickerSheet(onDismiss = onDismiss) {
+    CaptionPickerSheet(onDismiss = onDismiss) { close ->
         Column(
             Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -160,7 +160,7 @@ internal fun LocationCaptionDialog(
                         fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                 }
                 item {
-                    LocationPickerRow(currentPlace, null, selected = true) { onSelect(currentPlace) }
+                    LocationPickerRow(currentPlace, null, selected = true) { close { onSelect(currentPlace) } }
                 }
 
                 if (query.trim().length < 2) {
@@ -169,7 +169,7 @@ internal fun LocationCaptionDialog(
                             fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     }
                     items(nearby, key = { it.osmId }) { place ->
-                        LocationPickerRow(place, distanceLabel(place.distanceMeters)) { onSelect(place) }
+                        LocationPickerRow(place, distanceLabel(place.distanceMeters)) { close { onSelect(place) } }
                     }
                     if (nearbyLoading) item {
                         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp),
@@ -192,7 +192,7 @@ internal fun LocationCaptionDialog(
                             fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     }
                     items(results, key = { it.osmId }) { place ->
-                        LocationPickerRow(place, distanceLabel(place.distanceMeters)) { onSelect(place) }
+                        LocationPickerRow(place, distanceLabel(place.distanceMeters)) { close { onSelect(place) } }
                     }
                     if (searchLoading) item {
                         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp),

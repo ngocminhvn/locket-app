@@ -165,7 +165,11 @@ internal fun rememberMomentReviewSlots(
     var keyboardWasVisible by remember(bitmap) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val captionIme = WindowInsets.ime
+    val captionDensity = LocalDensity.current
+    val imeVisible by remember(captionIme, captionDensity) {
+        derivedStateOf { captionIme.getBottom(captionDensity) > 0 }
+    }
 
     fun finishTextEditing() {
         editingText = false
@@ -667,7 +671,7 @@ internal fun rememberMomentReviewSlots(
         PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails, photoEncodingStats, captureToPreviewMs, uploadColorSpace) { infoOpen = false }
     }
     if (sheet) {
-        CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) {
+        CaptionPickerSheet(onDismiss = { sheet = false }, compact = true) { close ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
                 Text("Chú thích", Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 12.dp),
                     color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -676,45 +680,42 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Aa Văn bản") { choose(CaptionKind.TEXT) }
-                        CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { choose(CaptionKind.REVIEW) }
-                        CaptionChip("Location", icon = Icons.Default.LocationOn) { choose(CaptionKind.LOCATION) }
-                        CaptionChip("Weather", icon = Icons.Default.Cloud) { choose(CaptionKind.WEATHER) }
-                        CaptionChip(time, clockIcon = true) { choose(CaptionKind.TIME) }
+                        CaptionChip("Aa Văn bản") { close { choose(CaptionKind.TEXT) } }
+                        CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { close { choose(CaptionKind.REVIEW) } }
+                        CaptionChip("Location", icon = Icons.Default.LocationOn) { close { choose(CaptionKind.LOCATION) } }
+                        CaptionChip("Weather", icon = Icons.Default.Cloud) { close { choose(CaptionKind.WEATHER) } }
+                        CaptionChip(time, clockIcon = true) { close { choose(CaptionKind.TIME) } }
                         if (streak > 0) CaptionChip(
                             streak.toString(), foreground = Color(0xFF1C1B1F),
                             icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F),
                             gradient = Brush.verticalGradient(listOf(Color(0xFFFFD25F), Color(0xFFEAA900)))
-                        ) { choose(CaptionKind.STREAK) }
+                        ) { close { choose(CaptionKind.STREAK) } }
                     }
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { choose(CaptionKind.MUSIC) }
-                        CaptionChip("Tùy chỉnh") { sheet = false; customOpen = true }
+                        CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { close { choose(CaptionKind.MUSIC) } }
+                        CaptionChip("Tùy chỉnh") { close { sheet = false; customOpen = true } }
                     }
                     Spacer(Modifier.height(14.dp))
                     Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Cung hoàng đạo") { sheet = false; zodiacOpen = true }
+                        CaptionChip("Cung hoàng đạo") { close { sheet = false; zodiacOpen = true } }
                         CaptionChip("🪩 Party Time!", foreground = Color.Black,
-                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { choose(CaptionKind.PARTY) }
+                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { close { choose(CaptionKind.PARTY) } }
                         if (CaptionKind.NIGHT in general) {
-                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { choose(CaptionKind.NIGHT) }
+                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { close { choose(CaptionKind.NIGHT) } }
                         }
                         if (CaptionKind.MORNING in general) {
-                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { choose(CaptionKind.MORNING) }
+                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { close { choose(CaptionKind.MORNING) } }
                         }
                         CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
-                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { choose(CaptionKind.OOTD) }
+                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { close { choose(CaptionKind.OOTD) } }
                         CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
-                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { choose(CaptionKind.MISS) }
+                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { close { choose(CaptionKind.MISS) } }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text("Thời tiết: Open-Meteo / MET Norway · Địa điểm: OpenStreetMap / Photon. Tọa độ được gửi khi mở Location.",
-                        color = Color.White.copy(alpha = 0.46f), fontSize = 11.sp)
                     Spacer(Modifier.height(12.dp))
                 }
             }
@@ -723,7 +724,7 @@ internal fun rememberMomentReviewSlots(
 
     if (reviewCommentOpen) {
         var draft by remember { mutableStateOf(reviewComment) }
-        CaptionPickerSheet(onDismiss = { reviewCommentOpen = false }, compact = true) {
+        CaptionPickerSheet(onDismiss = { reviewCommentOpen = false }, compact = true) { close ->
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 8.dp)) {
                 Text("Nhận xét", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -735,8 +736,8 @@ internal fun rememberMomentReviewSlots(
                     supportingText = { Text("${draft.codePointCount(0, draft.length)}/36") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { reviewCommentOpen = false }) { Text("Hủy") }
-                    TextButton(onClick = { reviewComment = draft.trim(); reviewCommentOpen = false }) { Text("Lưu") }
+                    TextButton(onClick = { close { reviewCommentOpen = false } }) { Text("Hủy") }
+                    TextButton(onClick = { val saved = draft.trim(); close { reviewComment = saved; reviewCommentOpen = false } }) { Text("Lưu") }
                 }
             }
         }
@@ -744,7 +745,7 @@ internal fun rememberMomentReviewSlots(
 
     // The native star_sign payload has not been verified. Use the existing,
     // supported static-content contract rather than inventing server fields.
-    if (zodiacOpen) CaptionPickerSheet(onDismiss = { zodiacOpen = false }, compact = true) {
+    if (zodiacOpen) CaptionPickerSheet(onDismiss = { zodiacOpen = false }, compact = true) { close ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             Text("Cung hoàng đạo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
@@ -774,13 +775,13 @@ internal fun rememberMomentReviewSlots(
                             "pisces" -> Triple("#AFEEEE", "#C8FFFF", "#036B61")
                             else -> error("Unknown zodiac preset")
                         }
-                        CaptionChip("$emoji $name") {
+                        CaptionChip("$emoji $name") { close {
                             pickedPreset = DecorativePreset("caption:zodiac_$id", name, emoji,
                                 listOf(start, end), foreground)
                             pickedCustom = null
                             zodiacOpen = false
                             showSelectedCaption()
-                        }
+                        } }
                     }
                 }
             }

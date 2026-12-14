@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSheetExit
 import com.locket.app.ui.components.rememberLiveHeadMotion
 import com.locket.app.ui.components.rememberLocketEntrance
 import com.locket.app.ui.components.locketSmallEntrance
@@ -595,18 +596,21 @@ fun ChatDetailScreen(
                 dismissButton = { TextButton(enabled = !menuBusy, onClick = { dismissMessageMenu() }) { Text("Hủy") } }
             )
         } else if (target.isMe) {
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val close = rememberLocketSheetExit(sheetState)
             ModalBottomSheet(
+                sheetState = sheetState,
                 onDismissRequest = { dismissMessageMenu() },
                 containerColor = Color(0xFF242424),
                 shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp),
                 dragHandle = null
             ) {
                 Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    if (target.text.isNotBlank()) MessageSheetAction("Sao chép") { copyMessage(target) }
+                    if (target.text.isNotBlank()) MessageSheetAction("Sao chép") { close { copyMessage(target) } }
                     if (!activeConversationId.isNullOrBlank() && target.id.isNotBlank()) {
-                        MessageSheetAction("Thu hồi", LocketRed) { menuConfirm = "delete" }
+                        MessageSheetAction("Thu hồi", LocketRed) { close { menuConfirm = "delete" } }
                     }
-                    MessageSheetAction("Hủy") { dismissMessageMenu() }
+                    MessageSheetAction("Hủy") { close { dismissMessageMenu() } }
                 }
             }
         }

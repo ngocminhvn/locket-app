@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSheetExit
 import com.locket.app.ui.components.rememberLiveHeadMotion
 import com.locket.app.ui.components.rememberLocketStateColor
 import com.locket.app.ui.components.rememberLocketPopupEntrance
@@ -487,6 +488,7 @@ internal fun GroupsBrowseDialog(
             },
             confirmEnabled = !busy && (selected.size >= 2 || (composeChat && singleFriend != null)),
             composeChatStyle = composeChat,
+            closeOnConfirm = true,
             onConfirm = {
                 if (composeChat && singleFriend != null) {
                     onOpenDirectChat?.invoke(singleFriend)
@@ -841,6 +843,7 @@ internal fun GroupsBrowseDialog(
     // Group Info Bottom Sheet
     if (screen == "info" && group != null) {
         val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val closeInfo = rememberLocketSheetExit(infoSheetState)
         val serverMuted = group.bool("muted") ?: false
         val isMuted = serverMuted
         val sheetBackground = avatarAmbient ?: Color(0xFF0E0E10)
@@ -934,9 +937,11 @@ internal fun GroupsBrowseDialog(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable {
-                                selected = emptySet()
-                                query = ""
-                                screen = "add"
+                                closeInfo {
+                                    selected = emptySet()
+                                    query = ""
+                                    screen = "add"
+                                }
                             }
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically

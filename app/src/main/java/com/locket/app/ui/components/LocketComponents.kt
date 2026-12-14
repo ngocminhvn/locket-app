@@ -394,8 +394,11 @@ fun FriendFilterSheet(
     onSelectFriend: (com.locket.app.model.Friend?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketSheetExit(sheetState)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = LocketSheetBg,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
@@ -419,8 +422,7 @@ fun FriendFilterSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
-                        onSelectFriend(null)
-                        onDismiss()
+                        close { onSelectFriend(null); onDismiss() }
                     }
                     .padding(vertical = 12.dp, horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -480,8 +482,7 @@ fun FriendFilterSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .clickable {
-                                onSelectFriend(friend)
-                                onDismiss()
+                                close { onSelectFriend(friend); onDismiss() }
                             }
                             .padding(vertical = 10.dp, horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically

@@ -284,6 +284,7 @@ internal fun GroupMemberPickerSheet(
     confirmLabel: String? = null,
     confirmEnabled: Boolean = false,
     composeChatStyle: Boolean = false,
+    closeOnConfirm: Boolean = false,
     onConfirm: (() -> Unit)? = null
 ) {
     val ambientBase = LocalAvatarFallbackBackground.current
@@ -292,6 +293,7 @@ internal fun GroupMemberPickerSheet(
     val avatarBackground = ambientOverlayColor(ambientBase, LocketAvatarBg, 0.12f)
     val handleColor = ambientOverlayColor(ambientBase, Color(0xFF48484A), 0.24f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketSheetExit(sheetState)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -387,7 +389,7 @@ internal fun GroupMemberPickerSheet(
                 }
                 if (confirmLabel != null && onConfirm != null) {
                     Button(
-                        onClick = onConfirm,
+                        onClick = { if (closeOnConfirm) close(onConfirm) else onConfirm() },
                         enabled = confirmEnabled,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

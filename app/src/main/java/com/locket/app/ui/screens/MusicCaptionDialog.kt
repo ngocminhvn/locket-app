@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.components.MediaAsyncImage
+import com.locket.app.ui.components.rememberLocketSheetExit
 import com.google.gson.JsonObject
 import com.locket.app.model.CaptionOverlays
 import kotlinx.coroutines.CancellationException
@@ -289,10 +290,12 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
     val normalized = query.trim()
     val isBusy = selectedUrl != null
     val green = Color(0xFF1ED760)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketSheetExit(sheetState)
 
     fun finish(music: CaptionMusic?) {
         if (music != null) RecentCaptionMusic.remember(context, music)
-        onSelect(music)
+        close { onSelect(music) }
     }
 
     fun openSpotifySearch(term: String) {
@@ -342,13 +345,12 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
 
     if (linkFallback) {
         SpotifyLinkDialog(initial, onDismiss = { linkFallback = false }, onSelect = { music ->
-            linkFallback = false
-            if (music == null) finish(null) else pick(music)
+            if (music == null) onSelect(null) else { linkFallback = false; pick(music) }
         })
         return
     }
 
-    CaptionPickerSheet(onDismiss = onDismiss) {
+    CaptionPickerSheet(onDismiss = onDismiss, sheetState = sheetState) { _ ->
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Chọn bài hát", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -421,8 +423,8 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
             }
             HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(enabled = !isBusy, onClick = { linkFallback = true }) { Text("Dán liên kết Spotify", color = green) }
-                TextButton(enabled = !isBusy, onClick = onDismiss) { Text("Hủy", color = Color.White) }
+                TextButton(enabled = !isBusy, onClick = { close { linkFallback = true } }) { Text("Dán liên kết Spotify", color = green) }
+                TextButton(enabled = !isBusy, onClick = { close(onDismiss) }) { Text("Hủy", color = Color.White) }
             }
             Spacer(Modifier.height(6.dp))
         }

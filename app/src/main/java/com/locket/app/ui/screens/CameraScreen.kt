@@ -1802,6 +1802,10 @@ fun CameraScreen(
     }
     // Keep review chrome hidden until the keyboard has actually finished closing.
     val editingCaption = review?.editingCaption == true || (review != null && imeVisible)
+    var restoreReviewChrome by remember(review != null) { mutableStateOf(false) }
+    LaunchedEffect(editingCaption) {
+        if (editingCaption) restoreReviewChrome = true
+    }
     val editingBackgroundAlpha by animateFloatAsState(
         targetValue = if (editingCaption) 1f else 0f,
         animationSpec = tween(150), label = "caption background"
@@ -1838,7 +1842,7 @@ fun CameraScreen(
             if (sharedHeaderHeight != null || review != null) {
                 val height = reviewHeaderHeight
                 Box(Modifier.fillMaxWidth().height(height)) {
-                    ReviewChromeFade(visible = review != null && !editingCaption) {
+                    ReviewChromeFade(visible = review != null && !editingCaption, animateEnter = restoreReviewChrome) {
                         review?.header?.invoke()
                     }
                 }
@@ -2183,7 +2187,7 @@ fun CameraScreen(
 
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
             Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                ReviewChromeFade(visible = review != null && !editingCaption) {
+                ReviewChromeFade(visible = review != null && !editingCaption, animateEnter = restoreReviewChrome) {
                     review?.indicators?.invoke()
                 }
             }
@@ -2321,7 +2325,7 @@ fun CameraScreen(
                 }
             }
             if (review != null) {
-                ReviewChromeFade(visible = !editingCaption) {
+                ReviewChromeFade(visible = !editingCaption, animateEnter = restoreReviewChrome) {
                     review.controls()
                 }
             }
@@ -2380,7 +2384,7 @@ fun CameraScreen(
         }
         if (review != null) {
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 54.dp)) {
-                ReviewChromeFade(visible = !editingCaption) {
+                ReviewChromeFade(visible = !editingCaption, animateEnter = restoreReviewChrome) {
                     review.recipients()
                 }
             }
@@ -2449,13 +2453,12 @@ private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier =
 // Keep the non-scope AnimatedVisibility overload outside ColumnScope/BoxScope.
 // This avoids the Compose layout DSL's implicit-receiver restriction.
 @Composable
-private fun ReviewChromeFade(visible: Boolean, content: @Composable () -> Unit) {
+private fun ReviewChromeFade(visible: Boolean, animateEnter: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        // Review chrome appears at full opacity in the same frame the
-        // capture lands, like the original; only the outgoing camera
-        // chrome fades underneath it. Exit still fades for caption editing.
-        enter = fadeIn(tween(0)),
+        // Capture still swaps instantly; after caption editing, restore
+        // the chrome with the same fade used for its disappearance.
+        enter = fadeIn(tween(if (animateEnter) 150 else 0)),
         exit = fadeOut(tween(150))
     ) {
         content()
