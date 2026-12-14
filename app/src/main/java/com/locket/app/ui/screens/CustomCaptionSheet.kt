@@ -62,6 +62,7 @@ private fun readTemplates(raw: String?): List<CustomTemplate> {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomCaptionSheet(
     account: String, initial: CustomCaption?, onDismiss: () -> Unit, onSelect: (CustomCaption) -> Unit
