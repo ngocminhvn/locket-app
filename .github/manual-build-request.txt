@@ -1,2 +1,2 @@
-Build Dev: hold bottom of video to temporarily play at 2x, tap pause/resume and photo zoom
-Source: 5cc8b0b7b76f9cb85b4cb72e6c832903c6c9907b
+Build Dev: adaptive moment chrome tint
+Source: 7088bc225ad22363adc63d5430b732b1b48270a5
