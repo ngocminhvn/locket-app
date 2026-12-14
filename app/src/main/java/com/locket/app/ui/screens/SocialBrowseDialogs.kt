@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.locket.app.ui.components.locketPagerFling
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -1264,9 +1266,9 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     var targetMissing by remember(owner, initialPostUid, anchor) { mutableStateOf(false) }
     var commentsOpenedForTarget by remember(owner, initialPostUid, anchor) { mutableStateOf(false) }
     var pickerOpenedForPrompt by remember(owner, initialOpenPicker, anchor) { mutableStateOf(false) }
-    val rollcallListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var refresh by remember(owner, anchor) { mutableIntStateOf(0) }
     var posts by remember(owner, anchor) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    val rollcallPager = key(owner, anchor) { rememberPagerState { posts.size } }
     var error by remember(owner, anchor) { mutableStateOf<String?>(null) }
     var loading by remember(owner, anchor) { mutableStateOf(true) }
     var ownPosted by remember(owner, anchor) { mutableStateOf(false) }
@@ -1386,17 +1388,15 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     LaunchedEffect(owner, rollcallMedia, currentRollcallMedia, uploading, commentPost != null) {
         if (uploading || commentPost != null || rollcallMedia.isEmpty()) return@LaunchedEffect
         snapshotFlow {
-            val visible = rollcallListState.layoutInfo.visibleItemsInfo
-            rollcallDiskPrefetchUrls(rollcallMedia,
-                visible.firstOrNull()?.index ?: -1, visible.lastOrNull()?.index ?: -1,
-                currentRollcallMedia)
+            val index = rollcallPager.currentPage
+            rollcallDiskPrefetchUrls(rollcallMedia, index, index, currentRollcallMedia)
         }.collectLatest { urls -> viewModel.prefetchDiskWindow(urls) }
     }
     LaunchedEffect(posts, pendingPost) {
         val target = pendingPost ?: return@LaunchedEffect
         val index = posts.indexOfFirst { it.string("uid") == target }
         if (index >= 0) {
-            rollcallListState.scrollToItem(index)
+            rollcallPager.scrollToPage(index)
             pendingPost = null
             targetMissing = false
         }
@@ -1518,7 +1518,9 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val entrance = rememberLocketPopupEntrance()
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
-            val dialogHeight = minOf(maxHeight * 0.86f, 680.dp)
+            // Match the ordinary one-post card: square photo plus fixed header/footer.
+            val cardWidth = minOf(maxWidth, 480.dp)
+            val dialogHeight = minOf(cardWidth + 140.dp, maxHeight * 0.86f, 680.dp)
             Surface(
                 modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
                     .height(dialogHeight).locketCenterPopupEntrance(entrance),
@@ -1593,10 +1595,16 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                 TextButton(onClick = { refresh++ }) { Text("Thử lại", color = LocketYellow) }
                             }
                         }
-                        LazyColumn(Modifier.weight(1f), state = rollcallListState,
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)) {
-                            items(posts, key = { it.string("uid") ?: it.toString() }) { post ->
+                        HorizontalPager(
+                            state = rollcallPager,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            key = { index -> posts[index].string("uid") ?: "rollcall-$index" },
+                            flingBehavior = locketPagerFling(rollcallPager),
+                            beyondViewportPageCount = 0,
+                            overscrollEffect = null
+                        ) { index ->
+                            val post = posts.getOrNull(index)
+                            if (post != null) {
                                 val uid = rollcallPostUser(post)
                                 val friend = names[uid]
                                 val resolved = resolvedNames[uid]
@@ -1606,12 +1614,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                 val avatar = if (uid == owner) currentUser.profilePictureUrl
                                     else friend?.avatarUrl?.takeIf { it.isNotBlank() }
                                         ?: resolved?.second.orEmpty()
-                                Box(Modifier.animateItem(
-                                    fadeInSpec = androidx.compose.animation.core.tween(150),
-                                    placementSpec = null,
-                                    fadeOutSpec = androidx.compose.animation.core.tween(120)
-                                )) {
-                                    RollcallFloatingCard(
+                                RollcallFloatingCard(
                                         post = post,
                                         name = name,
                                         avatarUrl = avatar,
@@ -1639,8 +1642,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                         },
                                         onDelete = { confirmDeletePost = post },
                                         onReport = { confirmReportPost = post }
-                                    )
-                                }
+                                )
                             }
                         }
                     }
@@ -1673,6 +1675,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             ownName = currentUser.displayName,
             ownAvatar = currentUser.profilePictureUrl,
             initialItemUid = commentItemUid,
+            sheetColor = dialogBackground,
             onPostUpdated = { updated -> updatePost(updated) },
             onDismiss = { commentPost = null }
         )
@@ -1773,34 +1776,46 @@ private fun RollcallFloatingCard(
             }.getOrNull()
         }
     }
-    val pager = rememberPagerState(pageCount = { maxOf(1, photos.size) })
-    val pagerScope = rememberCoroutineScope()
+    var selectedPhoto by rememberSaveable(post.string("uid")) { mutableIntStateOf(0) }
+    val photoIndex = selectedPhoto.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
     var menuOpen by remember(post.string("uid")) { mutableStateOf(false) }
     var reactionPickerOpen by remember(post.string("uid")) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val photoInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Column(Modifier.fillMaxSize().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (photos.isNotEmpty()) {
             val shape = RoundedCornerShape(28.dp)
-            val currentItem = photos[pager.currentPage].first
-            val currentReactions = remember(post, pager.currentPage) {
+            val currentItem = photos[photoIndex].first
+            val currentReactions = remember(post, photoIndex) {
                 currentItem.rows("reactions")
                     .mapNotNull { it.string("reaction") }
                     .groupingBy { it }.eachCount().entries.toList()
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 20.dp, bottom = 4.dp).aspectRatio(1f)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp)
+                .padding(top = 20.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                val photoSide = minOf(maxWidth, maxHeight)
+                Box(Modifier.size(photoSide)) {
                 if (photos.size > 1) {
-                    val behind = (pager.currentPage + 1) % photos.size
+                    val behind = (photoIndex + 1) % photos.size
                     MediaAsyncImage(photos[behind].second, null,
                         Modifier.fillMaxSize().padding(horizontal = 8.dp)
                             .offset(y = (-15).dp).rotate(-4f)
                             .clip(shape).background(LocketAvatarBg),
                         contentScale = ContentScale.Crop)
                 }
-                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
-                    .background(LocketAvatarBg), beyondViewportPageCount = 1) { page ->
-                    MediaAsyncImage(photos[page].second, "Ảnh ${page + 1} của $name",
+                Box(Modifier.fillMaxSize().shadow(8.dp, shape).clip(shape)
+                    .background(LocketAvatarBg).clickable(
+                        enabled = photos.size > 1,
+                        interactionSource = photoInteraction,
+                        indication = null,
+                        onClickLabel = "Xem ảnh tiếp theo"
+                    ) {
+                        reactionPickerOpen = false
+                        selectedPhoto = (photoIndex + 1) % photos.size
+                    }) {
+                    MediaAsyncImage(photos[photoIndex].second, "Ảnh ${photoIndex + 1} của $name",
                         Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
-                Text("${pager.currentPage + 1} / ${photos.size}", color = Color.White,
+                Text("${photoIndex + 1} / ${photos.size}", color = Color.White,
                     fontWeight = FontWeight.Bold, fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = .42f)).padding(horizontal = 10.dp, vertical = 5.dp))
@@ -1850,33 +1865,35 @@ private fun RollcallFloatingCard(
                     Row(Modifier.align(Alignment.BottomCenter).padding(12.dp)
                         .clip(CircleShape).background(Color.Black.copy(alpha = .38f)).padding(horizontal = 8.dp, vertical = 7.dp),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val first = (pager.currentPage - 2).coerceIn(0, (photos.size - 5).coerceAtLeast(0))
+                        val first = (photoIndex - 2).coerceIn(0, (photos.size - 5).coerceAtLeast(0))
                         for (index in first until minOf(first + 5, photos.size)) {
-                            Box(Modifier.size(if (index == pager.currentPage) 8.dp else 6.dp)
-                                .clip(CircleShape).background(Color.White.copy(alpha = if (index == pager.currentPage) 1f else .48f))
-                                .clickable { pagerScope.launch { pager.animateScrollToPage(index) } })
+                            Box(Modifier.size(if (index == photoIndex) 8.dp else 6.dp)
+                                .clip(CircleShape).background(Color.White.copy(alpha = if (index == photoIndex) 1f else .48f)))
                         }
                     }
                 }
+                }
             }
-        } else Text("Không có ảnh hiển thị", color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(12.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            Text("Không có ảnh hiển thị", color = Color.White.copy(alpha = .62f))
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg)) {
                 AvatarAsyncImage(avatarUrl, null, Modifier.fillMaxSize(), name = name, uid = uid)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                date?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
+                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                date?.let { Text(it, color = Color.White.copy(alpha = .55f), fontSize = 12.sp, maxLines = 1) }
             }
             if (reactions > 0) Text("$reactions cảm xúc · ", fontSize = 12.sp,
                 color = Color.White.copy(alpha = .64f))
             TextButton(
                 onClick = {
                     // A Rollcall comment belongs to one photo: the one the
-                    // pager is currently showing.
-                    onComments(photos.getOrNull(pager.currentPage)?.first?.string("uid")
+                    // card is currently showing.
+                    onComments(photos.getOrNull(photoIndex)?.first?.string("uid")
                         ?: items.firstOrNull()?.string("uid"))
                 },
                 contentPadding = PaddingValues(horizontal = 4.dp)
@@ -1977,6 +1994,7 @@ private fun RollcallCommentsSheet(
     ownName: String,
     ownAvatar: String,
     initialItemUid: String?,
+    sheetColor: Color,
     onPostUpdated: (JsonObject) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2002,7 +2020,8 @@ private fun RollcallCommentsSheet(
     var confirmAction by remember(postUid) { mutableStateOf<Pair<JsonObject, String>?>(null) }
     var actionInFlight by remember(postUid) { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val sheetColor = Color(0xFF242424)
+    val composerColor = ambientOverlayColor(sheetColor, Color(0xFF333333), 0.075f)
+    val commentAvatarColor = ambientOverlayColor(sheetColor, LocketAvatarBg, 0.12f)
 
     fun publishUpdated(newComments: List<JsonObject>) {
         comments = newComments
@@ -2073,16 +2092,21 @@ private fun RollcallCommentsSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = sheetColor,
         contentColor = Color.White,
-        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        dragHandle = {
+            Box(Modifier.padding(vertical = 10.dp).size(width = 32.dp, height = 4.dp)
+                .clip(CircleShape).background(Color.White.copy(alpha = .32f)))
+        }
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.72f)
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.60f)
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${comments.size} bình luận",
-                fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
+                fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(vertical = 4.dp))
+            Spacer(Modifier.height(8.dp))
             if (comments.isEmpty()) {
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     Text(if (rawComments?.size() == 0 || rawComments == null) "Chưa có bình luận"
@@ -2091,7 +2115,7 @@ private fun RollcallCommentsSheet(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                     contentPadding = PaddingValues(vertical = 8.dp)) {
                     items(comments, key = { it.string("uid") ?: it.toString() }) { comment ->
                         val uid = rollcallCommentUser(comment)
@@ -2106,23 +2130,24 @@ private fun RollcallCommentsSheet(
                         val liked = owner in likes
                         val timestamp = comment.rollcallTimestampMs("created_at", "createdAt")
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                            Box(Modifier.size(40.dp).clip(CircleShape).background(LocketAvatarBg)) {
-                                AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(name, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(start = 8.dp))
-                                    timestamp?.let {
-                                        Text(" · ${formatGroupTimestamp(it)}", fontSize = 11.sp,
-                                            color = Color.White.copy(alpha = .45f))
-                                    }
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(commentAvatarColor)) {
+                                CompositionLocalProvider(LocalAvatarFallbackBackground provides commentAvatarColor) {
+                                    AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid)
                                 }
-                                Spacer(Modifier.height(4.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f).padding(top = 1.dp)) {
+                                Text(name, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.height(3.dp))
                                 Text(body ?: "Không đọc được bình luận", fontSize = 15.sp,
-                                    color = Color.White, modifier = Modifier.clip(RoundedCornerShape(20.dp))
-                                        .background(Color(0xFF3D3D3D)).padding(horizontal = 12.dp, vertical = 8.dp))
+                                    lineHeight = 20.sp, color = Color.White.copy(alpha = .94f))
+                                timestamp?.let {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(formatGroupTimestamp(it), fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = .48f), maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 IconButton(
@@ -2154,7 +2179,8 @@ private fun RollcallCommentsSheet(
                                     Icon(
                                         if (liked) Icons.Default.Favorite else Icons.Outlined.FavoriteBorder,
                                         if (liked) "Bỏ thích bình luận" else "Thích bình luận",
-                                        tint = if (liked) Color(0xFFFF4D67) else Color.White
+                                        tint = if (liked) Color(0xFFFF4D67) else Color.White.copy(alpha = .64f),
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                                 if (likes.isNotEmpty()) {
@@ -2168,7 +2194,8 @@ private fun RollcallCommentsSheet(
                                     onClick = { menuCommentUid = commentUid },
                                     modifier = Modifier.size(40.dp)
                                 ) {
-                                    Icon(Icons.Default.MoreVert, "Tùy chọn bình luận", tint = Color.White)
+                                    Icon(Icons.Default.MoreVert, "Tùy chọn bình luận",
+                                        tint = Color.White.copy(alpha = .60f), modifier = Modifier.size(20.dp))
                                 }
                                 DropdownMenu(
                                     expanded = menuCommentUid == commentUid,
@@ -2225,16 +2252,16 @@ private fun RollcallCommentsSheet(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF333333))
-                .padding(start = 16.dp, end = 4.dp),
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(composerColor)
+                .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(
                     value = input,
                     onValueChange = { input = it.take(2000) },
                     enabled = !sending,
-                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 11.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp),
-                    cursorBrush = SolidColor(Color.White),
+                    cursorBrush = SolidColor(LocketYellow),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { sendComment() }),
                     maxLines = 4,
@@ -2249,13 +2276,19 @@ private fun RollcallCommentsSheet(
                     }
                 )
                 IconButton(onClick = { sendComment() },
-                    enabled = input.isNotBlank() && !sending) {
+                    enabled = input.isNotBlank() && !sending,
+                    modifier = Modifier.size(44.dp)) {
                     if (sending) {
                         CircularProgressIndicator(Modifier.size(20.dp), color = LocketYellow,
                             strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
-                            tint = if (input.isNotBlank()) LocketYellow else Color.White.copy(alpha = .4f))
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(
+                            if (input.isNotBlank()) LocketYellow else Color.Transparent
+                        ), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
+                                tint = if (input.isNotBlank()) Color.Black else Color.White.copy(alpha = .4f),
+                                modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
