@@ -10,6 +10,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.theme.LocketBlack
+import com.locket.app.ui.theme.momentChromeTint
 import com.wexpa.liquidglass.GlassTabBarStyle
 import com.wexpa.liquidglass.Glass
 import com.wexpa.liquidglass.GlassInteraction
@@ -22,14 +23,16 @@ private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
 // Use exactly the central bar's optical material and directional lighting.
 // Auxiliary actions get a restrained touch glow, without moving their bounds
 // or acting as draggable tab selectors.
-private fun ambientNavigationStyle(base: Color?): GlassTabBarStyle =
+private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): GlassTabBarStyle =
     if (base == null) navigationStyle else navigationStyle.copy(
-        bar = navigationStyle.bar.copy(tint = base.copy(alpha = navigationStyle.bar.tint.alpha))
+        bar = navigationStyle.bar.copy(tint = if (strongAmbientTint) {
+            momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.72f)
+        } else base.copy(alpha = navigationStyle.bar.tint.alpha))
     )
 
 @Composable
-internal fun rememberLocketSideNavigationGlass(base: Color?): Glass = remember(base) {
-    val style = ambientNavigationStyle(base)
+internal fun rememberLocketSideNavigationGlass(base: Color?, strongAmbientTint: Boolean = false): Glass = remember(base, strongAmbientTint) {
+    val style = ambientNavigationStyle(base, strongAmbientTint)
     Glass(style = style.bar, light = style.light).interactive(response = GlassInteraction.Calm.copy(
         pressScale = 1f, pressGrowth = 0.dp, gel = false, pull = false
     ))
@@ -58,9 +61,10 @@ internal fun LocketGlassTabBar(
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
     ambientBase: Color? = null,
+    strongAmbientTint: Boolean = false,
     item: @Composable (index: Int, isSelected: Boolean) -> Unit
 ) {
-    val style = remember(ambientBase) { ambientNavigationStyle(ambientBase) }
+    val style = remember(ambientBase, strongAmbientTint) { ambientNavigationStyle(ambientBase, strongAmbientTint) }
     CompositionLocalProvider(LocalHapticFeedback provides SilentHapticFeedback) {
         com.wexpa.liquidglass.GlassTabBar(
             itemCount = itemCount,

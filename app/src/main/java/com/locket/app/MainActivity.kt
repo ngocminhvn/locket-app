@@ -887,6 +887,7 @@ class MainActivity : ComponentActivity() {
                                         onShareClick = { if (homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                                         currentScreen = tabRoutes[mainTab],
                                         ambientBase = mainAmbient.bottom,
+                                        strongAmbientTint = headerPage == 1 && feedChrome,
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
                                         newMoments = newMoments,

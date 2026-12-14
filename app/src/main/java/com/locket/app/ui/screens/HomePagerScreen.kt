@@ -492,7 +492,7 @@ internal fun HomePagerScreen(
                     when {
                         currentUser.uid.isBlank() || activeMoment.userUid.isBlank() -> Spacer(Modifier.height(58.dp))
                         activeMoment.userUid == currentUser.uid -> OwnMomentActivityBar(viewModel, activeMoment, backgroundPalette)
-                        else -> MomentReactionBar(viewModel, activeMoment) { emoji ->
+                        else -> MomentReactionBar(viewModel, activeMoment, backgroundPalette.bottom) { emoji ->
                             reactionEvent = activeMoment.id to emoji
                             reactionSerial++
                         }

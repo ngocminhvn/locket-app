@@ -118,7 +118,7 @@ private fun LocketLeadingAction(
     Box(
         modifier = Modifier.size(46.dp)
             .locketHeaderTransition(containerProgress)
-            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(ambientOverlayColor(ambientBase, Color.White, 0.70f).copy(alpha = 0.10f))
+            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f)))
                 else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -180,7 +180,7 @@ fun LocketTopBar(
                 .height(46.dp)
                 .locketHeaderTransition(transitionProgress)
                 .then(if (plainTitle) Modifier.clip(CircleShape)
-                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(ambientOverlayColor(ambientBase, Color.White, 0.70f).copy(alpha = 0.10f))
+                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f)))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
                 .padding(horizontal = if (plainTitle) 4.dp else 20.dp),
@@ -299,9 +299,10 @@ fun FeedBottomBar(
     chatSideTransitionProgress: () -> Float = sideTransitionProgress,
     sideActionsEnabled: Boolean = true,
     ambientBase: Color? = null,
-    sideActionsFollowingPager: Boolean = false
+    sideActionsFollowingPager: Boolean = false,
+    strongAmbientTint: Boolean = false
 ) {
-    val sideGlass = rememberLocketSideNavigationGlass(ambientBase)
+    val sideGlass = rememberLocketSideNavigationGlass(ambientBase, strongAmbientTint)
     val inactive = Color.White.copy(alpha = 0.52f)
     Row(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 11.dp),
@@ -323,7 +324,8 @@ fun FeedBottomBar(
                     }
                 },
                 modifier = Modifier.weight(1f),
-                ambientBase = ambientBase
+                ambientBase = ambientBase,
+                strongAmbientTint = strongAmbientTint
             ) { index, isSelected ->
                 val tint = if (isSelected) Color.White else inactive
                 when (index) {
