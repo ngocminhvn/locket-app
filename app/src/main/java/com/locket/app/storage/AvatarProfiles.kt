@@ -52,7 +52,9 @@ internal class AvatarProfiles(private val session: SessionManager) {
         if (old != null && old.checkedAt > startedAt) return@synchronized
         save(account, uid, Entry(url, startedAt))
         if (old?.url != url) {
-            if (old != null) AvatarImages.invalidate(account, uid)
+            if (old != null && !AvatarImages.sameAvatarAsset(old.url, url)) {
+                AvatarImages.invalidate(account, uid)
+            }
             revision.value++
         }
     }
