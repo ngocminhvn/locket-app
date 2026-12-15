@@ -167,7 +167,8 @@ mod tests {
         ]}}}}"#;
         let out = parse(body, 3).unwrap();
         assert!(String::from_utf8(out).unwrap().contains("\"posts\""));
-        let bad = br#"{"result":{"status":200,"data":{"posts":[{"uid":"","user":"u1","items":[]}]}}}"#;
+        let bad =
+            br#"{"result":{"status":200,"data":{"posts":[{"uid":"","user":"u1","items":[]}]}}}"#;
         assert!(parse(bad, 3).is_err());
         let rejected = br#"{"result":{"status":403,"data":{}}}"#;
         assert!(parse(rejected, 3).is_err());

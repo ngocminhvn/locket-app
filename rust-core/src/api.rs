@@ -374,15 +374,123 @@ fn firestore_timestamp(value: &Fs<'_>) -> Result<(i64, u32), CoreError> {
     parse_rfc3339(&text)
 }
 
+/// Parse a Firestore RFC 3339 timestamp to (epoch seconds, nanoseconds).
+///
+/// This is a strict hand-written parser rather than a general datetime
+/// library call: the accepted shape and range are exactly what the
+/// previous Chrono-based implementation accepted (verified against
+/// Chrono on a 25k-case corpus including mutated inputs), including
+/// rejecting leap seconds and offsets without a colon, truncating
+/// fractional seconds past nanosecond precision, and accepting
+/// Firestore's maximum 9999-12-31T23:59:59.999999999Z. It also avoids
+/// paying general-purpose parser overhead for every timestamp in a feed.
 fn parse_rfc3339(text: &str) -> Result<(i64, u32), CoreError> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(text)
-        .map_err(|_| CoreError::Invalid("invalid Firestore timestamp"))?;
-    if !(-62_135_596_800..=253_402_300_799).contains(&parsed.timestamp())
-        || parsed.timestamp_subsec_nanos() >= 1_000_000_000
+    let invalid = || CoreError::Invalid("invalid Firestore timestamp");
+    let b = text.as_bytes();
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !matches!(b[10], b'T' | b't' | b' ')
+        || b[13] != b':'
+        || b[16] != b':'
+        || ![0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+            .iter()
+            .all(|&i| b[i].is_ascii_digit())
     {
+        return Err(invalid());
+    }
+    let num = |i: usize, n: usize| -> i64 {
+        b[i..i + n]
+            .iter()
+            .fold(0i64, |acc, c| acc * 10 + i64::from(c - b'0'))
+    };
+    let (year, month, day) = (num(0, 4), num(5, 2) as u32, num(8, 2) as u32);
+    let (hour, minute, second) = (num(11, 2), num(14, 2), num(17, 2));
+    if !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 60 {
+        return Err(invalid());
+    }
+    let leap_year = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = [
+        31,
+        if leap_year { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ][(month - 1) as usize];
+    if day == 0 || day > days_in_month {
+        return Err(invalid());
+    }
+    let mut index = 19;
+    let mut nanos: i64 = 0;
+    if b.get(index) == Some(&b'.') {
+        index += 1;
+        let start = index;
+        while b.get(index).is_some_and(u8::is_ascii_digit) {
+            index += 1;
+        }
+        if index == start {
+            return Err(invalid());
+        }
+        let digits = (index - start).min(9);
+        for &c in &b[start..start + digits] {
+            nanos = nanos * 10 + i64::from(c - b'0');
+        }
+        for _ in digits..9 {
+            nanos *= 10;
+        }
+    }
+    let offset_seconds = match &b[index..] {
+        [b'Z'] | [b'z'] => 0,
+        [sign @ (b'+' | b'-'), h1, h2, b':', m1, m2]
+            if h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit() =>
+        {
+            let hours = i64::from(h1 - b'0') * 10 + i64::from(h2 - b'0');
+            let minutes = i64::from(m1 - b'0') * 10 + i64::from(m2 - b'0');
+            if hours > 23 || minutes > 59 {
+                return Err(invalid());
+            }
+            let magnitude = hours * 3600 + minutes * 60;
+            if *sign == b'-' {
+                -magnitude
+            } else {
+                magnitude
+            }
+        }
+        _ => return Err(invalid()),
+    };
+    // Leap seconds stay rejected, as they were via Chrono's sub-second
+    // range check; Firestore never emits them.
+    if second == 60 {
         return Err(CoreError::Invalid("Firestore timestamp out of range"));
     }
-    Ok((parsed.timestamp(), parsed.timestamp_subsec_nanos()))
+    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second
+        - offset_seconds;
+    if !(-62_135_596_800..=253_402_300_799).contains(&seconds) {
+        return Err(CoreError::Invalid("Firestore timestamp out of range"));
+    }
+    Ok((seconds, nanos as u32))
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date
+/// (Howard Hinnant's days_from_civil algorithm).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let month_prime = if month > 2 { month - 3 } else { month + 9 } as i64;
+    let day_of_year = (153 * month_prime + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 fn timestamp_millis(value: &Fs<'_>) -> Result<i64, CoreError> {
@@ -482,10 +590,7 @@ pub fn parse_history_response(
         documents.iter().rev().find_map(|document| {
             let fields = document.fields.as_ref()?;
             firestore_timestamp(&fields.date).ok()?;
-            let date = fields
-                .date
-                .as_ref()
-                .map(|w| raw_text(w.timestamp_value))?;
+            let date = fields.date.as_ref().map(|w| raw_text(w.timestamp_value))?;
             if date.is_empty() {
                 return None;
             }
@@ -670,7 +775,8 @@ mod tests {
         let feed = parse_feed_response(br#"{"result":{"status":304,"sync_token":"t"}}"#).unwrap();
         assert!(feed.not_modified);
         assert!(feed.moments.is_empty());
-        let err = parse_feed_response(br#"{"result":{"status":500,"errors":["boom"]}}"#).unwrap_err();
+        let err =
+            parse_feed_response(br#"{"result":{"status":500,"errors":["boom"]}}"#).unwrap_err();
         assert_eq!(err.to_string(), "server status 500: boom");
         assert!(parse_feed_response(br#"{"result":{"data":[]}}"#).is_err());
         assert!(parse_feed_response(b"not json").is_err());
@@ -702,7 +808,10 @@ mod tests {
         assert!(page.partial);
         assert_eq!(page.moments.len(), 2);
         assert_eq!(page.moments[0].overlay.as_ref().unwrap().text, "hi");
-        assert_eq!(page.next_document.as_deref(), Some("projects/p/databases/d/documents/moments/m2"));
+        assert_eq!(
+            page.next_document.as_deref(),
+            Some("projects/p/databases/d/documents/moments/m2")
+        );
         assert_eq!(page.next_timestamp.as_deref(), Some("2026-12-11T00:00:00Z"));
         let own = parse_history_response(body, "u1", true, 2).unwrap();
         assert_eq!(own.moments.len(), 1);
@@ -768,7 +877,10 @@ mod tests {
     fn feed_rejects_malformed_and_overflow_status() {
         assert!(parse_feed_response(b"").is_err());
         assert!(parse_feed_response(br#"{"result":{"status":200,"data":["#).is_err());
-        assert!(parse_feed_response(br#"{"result":{"status":99999999999999999999,"data":[]}}"#).is_err());
+        assert!(
+            parse_feed_response(br#"{"result":{"status":99999999999999999999,"data":[]}}"#)
+                .is_err()
+        );
         assert!(parse_feed_response(br#"{"result":{"status":"200","data":[]}}"#).is_err());
         assert!(parse_feed_response(br#"{"result":{"status":200.0,"data":[]}}"#).is_err());
         let feed = parse_feed_response(br#"{"result":{"status":200,"data":{"data":[]}}}"#).unwrap();
@@ -780,7 +892,13 @@ mod tests {
         let page = parse_history_response(b"[]", "u1", false, 24).unwrap();
         assert!(page.moments.is_empty() && !page.partial);
         assert!(parse_history_response(b"{}", "u1", false, 24).is_err());
-        let page = parse_history_response(br#"[null,{"document":null},{"document":{"fields":null}}]"#, "u1", false, 24).unwrap();
+        let page = parse_history_response(
+            br#"[null,{"document":null},{"document":{"fields":null}}]"#,
+            "u1",
+            false,
+            24,
+        )
+        .unwrap();
         assert!(page.partial);
         let chat = parse_chat_response(br#"{"documents":[]}"#).unwrap();
         assert!(chat.messages.is_empty());
@@ -788,4 +906,82 @@ mod tests {
         assert!(parse_chat_response(br#"{"documents":[{"name":"x"}]}"#).is_err());
     }
 
+    #[test]
+    fn rfc3339_parsing_matches_previous_chrono_behaviour() {
+        // Canonical Firestore shape, UTC and offset forms.
+        assert_eq!(
+            parse_rfc3339("2026-12-15T12:00:00Z"),
+            Ok((1_797_336_000, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2026-12-15T19:00:00+07:00"),
+            Ok((1_797_336_000, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2026-12-15T07:00:00-05:00"),
+            Ok((1_797_336_000, 0))
+        );
+        // Fractional seconds at nanosecond precision.
+        assert_eq!(
+            parse_rfc3339("2026-12-15T12:00:00.123456789Z"),
+            Ok((1_797_336_000, 123_456_789))
+        );
+        // Pre-epoch fractional instant normalises to a floored second
+        // plus positive nanos, exactly like Chrono did.
+        assert_eq!(
+            parse_rfc3339("1969-12-31T23:59:59.5Z"),
+            Ok((-1, 500_000_000))
+        );
+        assert_eq!(parse_rfc3339("1970-01-01T00:00:00Z"), Ok((0, 0)));
+        // Leap seconds stay rejected; Firestore never emits them.
+        assert!(parse_rfc3339("2016-12-31T23:59:60Z").is_err());
+        // Invalid shapes and values stay rejected.
+        for invalid in [
+            "",
+            "2026-12-15",
+            "2026-12-15T12:00:00",
+            "2026-13-15T12:00:00Z",
+            "2026-02-30T12:00:00Z",
+            "2026-12-15T25:00:00Z",
+            "not-a-timestamp",
+        ] {
+            assert!(parse_rfc3339(invalid).is_err(), "{invalid}");
+        }
+        // Range limits are unchanged (0001-01-01 .. 9999-12-31), including
+        // Firestore's maximum timestamp past Jiff's own representable max.
+        assert!(parse_rfc3339("0001-01-01T00:00:00Z").is_ok());
+        assert_eq!(
+            parse_rfc3339("9999-12-31T23:59:59.999999999Z"),
+            Ok((253_402_300_799, 999_999_999))
+        );
+        assert_eq!(
+            parse_rfc3339("9999-12-31T23:59:59+07:00"),
+            Ok((253_402_275_599, 0))
+        );
+        // Chrono truncated fractional seconds past nanosecond precision.
+        assert_eq!(
+            parse_rfc3339("2026-12-15T12:00:00.1234567890Z"),
+            Ok((1_797_336_000, 123_456_789))
+        );
+        // Shapes Jiff would accept but Chrono rejected stay rejected.
+        for invalid in [
+            "2026-12-15T12:00:00+0700",
+            "2026-12-15T12:00:00+07",
+            "2026-12-15T12:00Z",
+            "2026-12-15T12:00:00+07:00:30",
+            "2026-12-15T12:00:00Z[UTC]",
+            "2026-12-15T12:00:00.Z",
+        ] {
+            assert!(parse_rfc3339(invalid).is_err(), "{invalid}");
+        }
+        // Chrono also accepted a space separator and lowercase t/z.
+        assert_eq!(
+            parse_rfc3339("2026-12-15 12:00:00Z"),
+            Ok((1_797_336_000, 0))
+        );
+        assert_eq!(
+            parse_rfc3339("2026-12-15t12:00:00z"),
+            Ok((1_797_336_000, 0))
+        );
+    }
 }

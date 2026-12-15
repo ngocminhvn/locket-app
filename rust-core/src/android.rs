@@ -1,119 +1,157 @@
-use jni::objects::{JByteArray, JLongArray, JObject, JString};
+// JNI boundary (jni 0.22). Native methods receive an `EnvUnowned` from the
+// JVM and upgrade it to an `Env` for the duration of the call. The Kotlin
+// contract is unchanged from the jni 0.21 version: same exported symbols,
+// same IllegalArgumentException on parse errors, same sentinel values
+// (-1 / 0 / null) on the best-effort paths so Kotlin fallbacks still apply.
+// `with_env` catches panics at the FFI boundary; in release builds
+// panic = "abort" still applies, so input validation before touching
+// native buffers remains the real guard (see with_locked_bitmap).
+use jni::errors::LogErrorAndDefault;
+use jni::objects::{JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JString};
+use jni::strings::JNIString;
 use jni::sys::jbyteArray;
-use jni::JNIEnv;
+use jni::{jni_str, Env, EnvUnowned};
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseFeedNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
 ) -> jbyteArray {
-    let result = input_bytes(&env, &input)
-        .and_then(|bytes| crate::parse_feed_response(&bytes))
-        .and_then(|feed| crate::wire::encode_feed(&feed));
-    return_bytes(&mut env, result)
+    env.with_env(|env| -> jni::errors::Result<jbyteArray> {
+        let result = input_bytes(env, &input)
+            .and_then(|bytes| crate::parse_feed_response(&bytes))
+            .and_then(|feed| crate::wire::encode_feed(&feed));
+        Ok(return_bytes(env, result))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
-fn input_bytes(env: &JNIEnv<'_>, input: &JByteArray<'_>) -> Result<Vec<u8>, crate::CoreError> {
-    let size = env
-        .get_array_length(input)
+fn input_bytes(env: &Env<'_>, input: &JByteArray<'_>) -> Result<Vec<u8>, crate::CoreError> {
+    let size = input
+        .len(env)
         .map_err(|_| crate::CoreError::Invalid("invalid JNI byte array"))?;
-    if size as usize > crate::api::MAX_RESPONSE_BYTES {
+    if size > crate::api::MAX_RESPONSE_BYTES {
         return Err(crate::CoreError::Limit("response exceeds parser limit"));
     }
-    env.convert_byte_array(input)
-        .map_err(|_| crate::CoreError::Invalid("cannot read JNI byte array"))
+    let mut bytes = vec![0u8; size];
+    // SAFETY: u8 and jbyte (i8) have identical size, alignment and layout;
+    // the slice is only reinterpreted for the region copy.
+    let region: &mut [i8] = unsafe { &mut *(bytes.as_mut_slice() as *mut [u8] as *mut [i8]) };
+    input
+        .get_region(env, 0, region)
+        .map_err(|_| crate::CoreError::Invalid("cannot read JNI byte array"))?;
+    Ok(bytes)
 }
 
-fn java_string(env: &mut JNIEnv<'_>, value: &JString<'_>) -> Result<String, crate::CoreError> {
-    let value = env
-        .get_string(value)
+fn java_string(env: &Env<'_>, value: &JString<'_>) -> Result<String, crate::CoreError> {
+    let chars = value
+        .mutf8_chars(env)
         .map_err(|_| crate::CoreError::Invalid("cannot read JNI string"))?;
-    if value.to_bytes().len() > 1024 * 1024 {
+    if chars.to_bytes().len() > 1024 * 1024 {
         return Err(crate::CoreError::Limit("JNI string exceeds limit"));
     }
-    Ok(value.into())
+    Ok(chars.to_string())
 }
 
-fn return_bytes(env: &mut JNIEnv<'_>, result: Result<Vec<u8>, crate::CoreError>) -> jbyteArray {
+fn throw_illegal_argument(env: &mut Env<'_>, error: crate::CoreError) {
+    // throw_new returns Err(JavaException) after queueing the exception;
+    // returning null with the exception pending is the intended outcome.
+    let _ = env.throw_new(
+        jni_str!("java/lang/IllegalArgumentException"),
+        JNIString::new(error.to_string()),
+    );
+}
+
+fn return_bytes(env: &mut Env<'_>, result: Result<Vec<u8>, crate::CoreError>) -> jbyteArray {
     match result {
         Ok(bytes) => env
             .byte_array_from_slice(&bytes)
             .map(JByteArray::into_raw)
             .unwrap_or(std::ptr::null_mut()),
         Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
+            throw_illegal_argument(env, error);
             std::ptr::null_mut()
         }
     }
 }
 
-fn long_array(env: &JNIEnv<'_>, values: &JLongArray<'_>) -> Result<Vec<i64>, crate::CoreError> {
-    let size = env
-        .get_array_length(values)
+fn long_array(env: &Env<'_>, values: &JLongArray<'_>) -> Result<Vec<i64>, crate::CoreError> {
+    let size = values
+        .len(env)
         .map_err(|_| crate::CoreError::Invalid("invalid JNI long array"))?;
     if size > 100_000 {
         return Err(crate::CoreError::Limit("JNI long array exceeds limit"));
     }
-    let mut result = vec![0; size as usize];
-    env.get_long_array_region(values, 0, &mut result)
+    let mut result = vec![0; size];
+    values
+        .get_region(env, 0, &mut result)
         .map_err(|_| crate::CoreError::Invalid("cannot read JNI long array"))?;
     Ok(result)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseHistoryNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
     own_uid: JString<'_>,
     own_only: jni::sys::jboolean,
     limit: jni::sys::jint,
 ) -> jbyteArray {
-    let result = input_bytes(&env, &input)
-        .and_then(|bytes| {
-            java_string(&mut env, &own_uid).and_then(|uid| {
-                crate::parse_history_response(&bytes, &uid, own_only != 0, limit.max(1) as usize)
+    env.with_env(|env| -> jni::errors::Result<jbyteArray> {
+        let result = input_bytes(env, &input)
+            .and_then(|bytes| {
+                java_string(env, &own_uid).and_then(|uid| {
+                    crate::parse_history_response(&bytes, &uid, own_only, limit.max(1) as usize)
+                })
             })
-        })
-        .and_then(|page| crate::wire::encode_history(&page));
-    return_bytes(&mut env, result)
+            .and_then(|page| crate::wire::encode_history(&page));
+        Ok(return_bytes(env, result))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseChatNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
 ) -> jbyteArray {
-    let result = input_bytes(&env, &input)
-        .and_then(|bytes| crate::parse_chat_response(&bytes))
-        .and_then(|page| crate::wire::encode_chat(&page));
-    return_bytes(&mut env, result)
+    env.with_env(|env| -> jni::errors::Result<jbyteArray> {
+        let result = input_bytes(env, &input)
+            .and_then(|bytes| crate::parse_chat_response(&bytes))
+            .and_then(|page| crate::wire::encode_chat(&page));
+        Ok(return_bytes(env, result))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_buildSendChatMessagePayloadNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     receiver_uid: JString<'_>,
     message: JString<'_>,
     moment_uid: JString<'_>,
     client_token: JString<'_>,
 ) -> jbyteArray {
-    let result = (|| {
-        let receiver = java_string(&mut env, &receiver_uid)?;
-        let text = java_string(&mut env, &message)?;
-        let moment = java_string(&mut env, &moment_uid)?;
-        let token = java_string(&mut env, &client_token)?;
-        crate::chat::build_send_chat_message_payload(&receiver, &text, Some(&moment), &token)
-    })();
-    return_bytes(&mut env, result)
+    env.with_env(|env| -> jni::errors::Result<jbyteArray> {
+        let result = (|| {
+            let receiver = java_string(env, &receiver_uid)?;
+            let text = java_string(env, &message)?;
+            let moment = java_string(env, &moment_uid)?;
+            let token = java_string(env, &client_token)?;
+            crate::chat::build_send_chat_message_payload(&receiver, &text, Some(&moment), &token)
+        })();
+        Ok(return_bytes(env, result))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManifestNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
     build: jni::sys::jlong,
@@ -122,77 +160,88 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManif
     size: jni::sys::jlong,
     asset_digest: JString<'_>,
 ) -> jni::sys::jstring {
-    let result = input_bytes(&env, &input).and_then(|bytes| {
-        let version = java_string(&mut env, &version)?;
-        let url = java_string(&mut env, &url)?;
-        let digest = java_string(&mut env, &asset_digest)?;
-        crate::update::verify_manifest(
-            &bytes,
-            build,
-            &version,
-            &url,
-            size,
-            (!digest.is_empty()).then_some(digest.as_str()),
-        )
-    });
-    match result {
-        Ok(value) => env
-            .new_string(value)
-            .map(JString::into_raw)
-            .unwrap_or(std::ptr::null_mut()),
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalArgumentException", error.to_string());
-            std::ptr::null_mut()
-        }
-    }
+    env.with_env(|env| -> jni::errors::Result<jni::sys::jstring> {
+        let result = input_bytes(env, &input).and_then(|bytes| {
+            let version = java_string(env, &version)?;
+            let url = java_string(env, &url)?;
+            let digest = java_string(env, &asset_digest)?;
+            crate::update::verify_manifest(
+                &bytes,
+                build,
+                &version,
+                &url,
+                size,
+                (!digest.is_empty()).then_some(digest.as_str()),
+            )
+        });
+        Ok(match result {
+            Ok(value) => env
+                .new_string(value)
+                .map(JString::into_raw)
+                .unwrap_or(std::ptr::null_mut()),
+            Err(error) => {
+                throw_illegal_argument(env, error);
+                std::ptr::null_mut()
+            }
+        })
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffsetNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     path: JString<'_>,
     length: i64,
 ) -> i64 {
-    let Ok(path) = java_string(&mut env, &path) else {
-        return -1;
-    };
-    if length <= 0 {
-        return -1;
-    }
-    crate::motion_photo::video_offset(&path, length as u64)
-        .map(|offset| offset as i64)
-        .unwrap_or(-1)
+    env.with_env(|env| -> jni::errors::Result<i64> {
+        let Ok(path) = java_string(env, &path) else {
+            return Ok(-1);
+        };
+        if length <= 0 {
+            return Ok(-1);
+        }
+        Ok(crate::motion_photo::video_offset(&path, length as u64)
+            .map(|offset| offset as i64)
+            .unwrap_or(-1))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseSocialNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
     kind: jni::sys::jint,
 ) -> jbyteArray {
-    let result = input_bytes(&env, &input).and_then(|bytes| crate::social::parse(&bytes, kind));
-    return_bytes(&mut env, result)
+    env.with_env(|env| -> jni::errors::Result<jbyteArray> {
+        let result = input_bytes(env, &input).and_then(|bytes| crate::social::parse(&bytes, kind));
+        Ok(return_bytes(env, result))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNative(
-    mut env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     timestamps: JLongArray<'_>,
     now: i64,
     timezone: JString<'_>,
 ) -> jni::sys::jint {
-    let Ok(values) = long_array(&env, &timestamps) else {
-        return 0;
-    };
-    let Ok(zone) = java_string(&mut env, &timezone) else {
-        return 0;
-    };
-    crate::streak::recovery_date(&values, now, &zone).unwrap_or(0)
+    env.with_env(|env| -> jni::errors::Result<jni::sys::jint> {
+        let Ok(values) = long_array(env, &timestamps) else {
+            return Ok(0);
+        };
+        let Ok(zone) = java_string(env, &timezone) else {
+            return Ok(0);
+        };
+        Ok(crate::streak::recovery_date(&values, now, &zone).unwrap_or(0))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
-
 
 // --- Pixel kernels on locked software bitmaps (zero-copy) ---
 
@@ -227,7 +276,7 @@ extern "C" {
 /// None and Kotlin keeps its existing loop.
 #[cfg(target_os = "android")]
 fn with_locked_bitmap<T>(
-    env: &JNIEnv<'_>,
+    env: &Env<'_>,
     bitmap: &JObject<'_>,
     work: impl FnOnce(&mut [i32], usize, usize, usize) -> T,
 ) -> Option<T> {
@@ -287,12 +336,7 @@ fn with_locked_bitmap<T>(
     // before returning; no other thread may touch the bitmap while locked,
     // which the Kotlin callers guarantee by owning the bitmap.
     let pixels = unsafe { std::slice::from_raw_parts_mut(addr as *mut i32, len) };
-    let result = work(
-        pixels,
-        stride_px,
-        info.width as usize,
-        info.height as usize,
-    );
+    let result = work(pixels, stride_px, info.width as usize, info.height as usize);
     // SAFETY: pairs the successful lock above.
     unsafe { AndroidBitmap_unlockPixels(raw_env, raw_bitmap) };
     Some(result)
@@ -300,127 +344,142 @@ fn with_locked_bitmap<T>(
 
 #[cfg(not(target_os = "android"))]
 fn with_locked_bitmap<T>(
-    _env: &JNIEnv<'_>,
+    _env: &Env<'_>,
     _bitmap: &JObject<'_>,
     _work: impl FnOnce(&mut [i32], usize, usize, usize) -> T,
 ) -> Option<T> {
     None
 }
 
-fn float_array(env: &JNIEnv<'_>, values: &jni::objects::JFloatArray<'_>) -> Option<Vec<f32>> {
-    let size = env.get_array_length(values).ok()?;
-    if !(0..=1024).contains(&size) {
+fn float_array(env: &Env<'_>, values: &JFloatArray<'_>) -> Option<Vec<f32>> {
+    let size = values.len(env).ok()?;
+    if size > 1024 {
         return None;
     }
-    let mut result = vec![0f32; size as usize];
-    env.get_float_array_region(values, 0, &mut result).ok()?;
+    let mut result = vec![0f32; size];
+    values.get_region(env, 0, &mut result).ok()?;
     Some(result)
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_renderPhotoNative(
-    env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,
-    ops: jni::objects::JFloatArray<'_>,
+    ops: JFloatArray<'_>,
     tint: jni::sys::jint,
     amount: f32,
     screen: jni::sys::jboolean,
-    adjust: jni::objects::JFloatArray<'_>,
+    adjust: JFloatArray<'_>,
 ) -> jni::sys::jboolean {
-    let (Some(ops), Some(adjust)) = (float_array(&env, &ops), float_array(&env, &adjust)) else {
-        return 0;
-    };
-    if adjust.len() != 11 || ops.len() % 2 != 0 || ops.len() > 16 {
-        return 0;
-    }
-    // Non-finite params would diverge from the Kotlin loop (NaN clamps
-    // differently); reject before touching the bitmap so fallback is clean.
-    let finite = amount.is_finite()
-        && adjust.iter().all(|v| v.is_finite())
-        && ops
-            .as_chunks::<2>().0.iter()
-            .all(|pair| (0.0..=3.0).contains(&pair[0]) && pair[1].is_finite());
-    if !finite {
-        return 0;
-    }
-    let mut adjust11 = [0f32; 11];
-    adjust11.copy_from_slice(&adjust);
-    let params = crate::pixels::PhotoParams {
-        ops: ops
-            .as_chunks::<2>().0.iter()
-            .map(|pair| (pair[0] as u8, pair[1]))
-            .collect(),
-        tint: tint as u32,
-        amount,
-        screen: screen != 0,
-        adjust: adjust11,
-    };
-    let done = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
-        if width != height {
-            return false;
+    env.with_env(|env| -> jni::errors::Result<jni::sys::jboolean> {
+        let (Some(ops), Some(adjust)) = (float_array(env, &ops), float_array(env, &adjust)) else {
+            return Ok(false);
+        };
+        if adjust.len() != 11 || ops.len() % 2 != 0 || ops.len() > 16 {
+            return Ok(false);
         }
-        crate::pixels::render_photo_native(pixels, stride, width, &params);
-        true
-    });
-    u8::from(done == Some(true))
+        // Non-finite params would diverge from the Kotlin loop (NaN clamps
+        // differently); reject before touching the bitmap so fallback is clean.
+        let finite = amount.is_finite()
+            && adjust.iter().all(|v| v.is_finite())
+            && ops
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|pair| (0.0..=3.0).contains(&pair[0]) && pair[1].is_finite());
+        if !finite {
+            return Ok(false);
+        }
+        let mut adjust11 = [0f32; 11];
+        adjust11.copy_from_slice(&adjust);
+        let params = crate::pixels::PhotoParams {
+            ops: ops
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|pair| (pair[0] as u8, pair[1]))
+                .collect(),
+            tint: tint as u32,
+            amount,
+            screen,
+            adjust: adjust11,
+        };
+        let done = with_locked_bitmap(env, &bitmap, |pixels, stride, width, height| {
+            if width != height {
+                return false;
+            }
+            crate::pixels::render_photo_native(pixels, stride, width, &params);
+            true
+        });
+        Ok(done == Some(true))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_applyEffectNative(
-    env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,
     effect: jni::sys::jint,
 ) -> jni::sys::jboolean {
-    if !(1..=12).contains(&effect) {
-        return 0;
-    }
-    let done = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
-        if width != height {
-            return false;
+    env.with_env(|env| -> jni::errors::Result<jni::sys::jboolean> {
+        if !(1..=12).contains(&effect) {
+            return Ok(false);
         }
-        crate::pixels::apply_effect_native(pixels, stride, width, effect);
-        true
-    });
-    u8::from(done == Some(true))
+        let done = with_locked_bitmap(env, &bitmap, |pixels, stride, width, height| {
+            if width != height {
+                return false;
+            }
+            crate::pixels::apply_effect_native(pixels, stride, width, effect);
+            true
+        });
+        Ok(done == Some(true))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_sampleColorsNative(
-    env: JNIEnv<'_>,
+    mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,
-    regions: jni::objects::JIntArray<'_>,
+    regions: JIntArray<'_>,
 ) -> jni::sys::jintArray {
-    let size = env.get_array_length(&regions).unwrap_or(-1);
-    if size <= 0 || size > 64 || size % 2 != 0 {
-        return std::ptr::null_mut();
-    }
-    let mut flat = vec![0i32; size as usize];
-    if env.get_int_array_region(&regions, 0, &mut flat).is_err() {
-        return std::ptr::null_mut();
-    }
-    let regions: Vec<(usize, usize)> = flat
-        .as_chunks::<2>().0.iter()
-        .map(|pair| (pair[0].max(0) as usize, pair[1].max(0) as usize))
-        .collect();
-    let colors = with_locked_bitmap(&env, &bitmap, |pixels, stride, width, height| {
-        crate::pixels::sample_colors_native(pixels, stride, width, height, &regions)
-    });
-    let Some(colors) = colors else {
-        return std::ptr::null_mut();
-    };
-    // -1 marks the Kotlin fallback tint (count==0 / no chromatic weight).
-    let values: Vec<i32> = colors
-        .iter()
-        .map(|color| color.map(|rgb| rgb as i32).unwrap_or(-1))
-        .collect();
-    let Ok(array) = env.new_int_array(values.len() as i32) else {
-        return std::ptr::null_mut();
-    };
-    if env.set_int_array_region(&array, 0, &values).is_err() {
-        return std::ptr::null_mut();
-    }
-    array.into_raw()
+    env.with_env(|env| -> jni::errors::Result<jni::sys::jintArray> {
+        let size = regions.len(env).unwrap_or(0);
+        if size == 0 || size > 64 || !size.is_multiple_of(2) {
+            return Ok(std::ptr::null_mut());
+        }
+        let mut flat = vec![0i32; size];
+        if regions.get_region(env, 0, &mut flat).is_err() {
+            return Ok(std::ptr::null_mut());
+        }
+        let regions: Vec<(usize, usize)> = flat
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| (pair[0].max(0) as usize, pair[1].max(0) as usize))
+            .collect();
+        let colors = with_locked_bitmap(env, &bitmap, |pixels, stride, width, height| {
+            crate::pixels::sample_colors_native(pixels, stride, width, height, &regions)
+        });
+        let Some(colors) = colors else {
+            return Ok(std::ptr::null_mut());
+        };
+        // -1 marks the Kotlin fallback tint (count==0 / no chromatic weight).
+        let values: Vec<i32> = colors
+            .iter()
+            .map(|color| color.map(|rgb| rgb as i32).unwrap_or(-1))
+            .collect();
+        let Ok(array) = JIntArray::new(env, values.len()) else {
+            return Ok(std::ptr::null_mut());
+        };
+        if array.set_region(env, 0, &values).is_err() {
+            return Ok(std::ptr::null_mut());
+        }
+        Ok(array.into_raw())
+    })
+    .resolve::<LogErrorAndDefault>()
 }

@@ -12,8 +12,6 @@ pub mod wire;
 
 pub use api::{parse_chat_response, parse_feed_response, parse_history_response, CoreError};
 
-
 mod motion_photo;
 
 mod social;
-

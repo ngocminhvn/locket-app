@@ -143,10 +143,7 @@ fn text_raw(value: Raw<'_>) -> String {
         }
         Some(raw) => {
             let trimmed = raw.get().trim();
-            if trimmed == "true"
-                || trimmed == "false"
-                || trimmed.parse::<f64>().is_ok()
-            {
+            if trimmed == "true" || trimmed == "false" || trimmed.parse::<f64>().is_ok() {
                 trimmed.to_owned()
             } else {
                 String::new()
@@ -218,9 +215,7 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
         .and_then(|bg| bg.colors.as_ref())
         .filter(|values| {
             values.len() <= MAX_COLORS
-                && values
-                    .iter()
-                    .all(|v| v.get().trim_start().starts_with('"'))
+                && values.iter().all(|v| v.get().trim_start().starts_with('"'))
         })
         .map(|values| {
             values
@@ -436,7 +431,9 @@ fn valid_url(raw: &str) -> String {
     if raw.is_empty()
         || raw.len() > 4096
         || raw.chars().any(|c| c.is_whitespace() || c.is_control())
-        || raw.chars().any(|c| matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`'))
+        || raw
+            .chars()
+            .any(|c| matches!(c, '<' | '>' | '"' | '{' | '}' | '|' | '\\' | '^' | '`'))
     {
         return String::new();
     }
@@ -550,10 +547,7 @@ mod tests {
         assert!(caption.snow);
         assert_eq!(caption.blur, "regular");
         assert_eq!(caption.background_image, "https://cdn.example/bg.jpg");
-        assert_eq!(
-            caption.cloud_cover_bits.map(f32::from_bits),
-            Some(0.4f32)
-        );
+        assert_eq!(caption.cloud_cover_bits.map(f32::from_bits), Some(0.4f32));
     }
 
     #[test]

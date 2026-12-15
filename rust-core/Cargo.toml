@@ -2,6 +2,8 @@
 name = "locket-core"
 version = "0.1.0"
 edition = "2021"
+# jni 0.22 / jiff 1.x need 1.85; slice::as_chunks in android.rs needs 1.88.
+rust-version = "1.88"
 license = "GPL-3.0-only"
 
 [lib]
@@ -9,11 +11,14 @@ name = "locket_core"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-jni = "0.21.1"
+jni = "0.22.5"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
-chrono = { version = "0.4", default-features = false, features = ["std"] }
-chrono-tz = "0.10"
+# Replaces chrono + chrono-tz (both unmaintained, RUSTSEC-2026-0543).
+# Default features read the platform time zone database — on Android the
+# system concatenated zoneinfo — so no tz database is embedded in the
+# native library and zone rules stay as current as the OS.
+jiff = "1.1.1"
 
 [profile.release]
 opt-level = 3

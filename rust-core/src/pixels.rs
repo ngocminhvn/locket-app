@@ -90,10 +90,18 @@ fn straighten(data: &mut [i32]) {
 /// that is ABGR, swapping red/blue versus a Java ARGB int. Kernels are
 /// const-generic over the layout so neither path pays a branch per pixel.
 const fn r_shift<const SWAP_RB: bool>() -> u32 {
-    if SWAP_RB { 0 } else { 16 }
+    if SWAP_RB {
+        0
+    } else {
+        16
+    }
 }
 const fn b_shift<const SWAP_RB: bool>() -> u32 {
-    if SWAP_RB { 16 } else { 0 }
+    if SWAP_RB {
+        16
+    } else {
+        0
+    }
 }
 
 fn byte(v: f32) -> i32 {
@@ -214,7 +222,11 @@ fn render_photo_impl<const SWAP_RB: bool, const OPS: usize>(
         for (row, pixels) in chunk.chunks_mut(stride).enumerate() {
             let y = y0 + row;
             for (x, out) in pixels[..side].iter_mut().enumerate() {
-                let p = if raw.is_empty() { *out } else { raw[y * stride + x] };
+                let p = if raw.is_empty() {
+                    *out
+                } else {
+                    raw[y * stride + x]
+                };
                 let (mut r, mut g, mut b) = unpack::<SWAP_RB>(p);
                 if sharpen > 0.0 {
                     let l = raw[y * stride + x.saturating_sub(1)];
@@ -222,7 +234,9 @@ fn render_photo_impl<const SWAP_RB: bool, const OPS: usize>(
                     let u = raw[y.saturating_sub(1) * stride + x];
                     let d = raw[(y + 1).min(side - 1) * stride + x];
                     let sharp = |v: f32, s: u32| {
-                        (v + (v - (channel(l, s) + channel(rr, s) + channel(u, s) + channel(d, s)) * 0.25)
+                        (v + (v
+                            - (channel(l, s) + channel(rr, s) + channel(u, s) + channel(d, s))
+                                * 0.25)
                             * sharpen
                             * 2.0)
                             .clamp(0.0, 1.0)
@@ -304,7 +318,8 @@ fn render_photo_impl<const SWAP_RB: bool, const OPS: usize>(
                     b = vig(b);
                 }
                 if grain > 0.0 {
-                    let hash = (x as i32).wrapping_mul(73856093) ^ (y as i32).wrapping_mul(19349663);
+                    let hash =
+                        (x as i32).wrapping_mul(73856093) ^ (y as i32).wrapping_mul(19349663);
                     let hash = hash ^ ((hash as u32 >> 13) as i32);
                     let noise = (((hash & 1023) as f32 / 1023.0) - 0.5) * grain * 0.16;
                     r += noise;
@@ -397,11 +412,28 @@ fn apply_effect_impl<const SWAP_RB: bool>(
                 let p = raw[y * stride + x];
                 *out = match effect {
                     1 => mix::<SWAP_RB>(p, argb::<SWAP_RB>(0xffedd7ff), 0.16),
-                    2 => mix::<SWAP_RB>(p, argb::<SWAP_RB>(0xffffc36c), 0.35 * radial(u, v, 0.1, 0.05, 0.85, 0.9)),
-                    3 => mix::<SWAP_RB>(gray::<SWAP_RB>(p), argb::<SWAP_RB>(0xffc9a47a), 0.24 + (hash(xi, yi) & 15) as f32 / 150.0),
-                    4 => mix::<SWAP_RB>(p, argb::<SWAP_RB>(0xff000000), if yi % 5 == 0 { 0.25 } else { 0.0 }),
+                    2 => mix::<SWAP_RB>(
+                        p,
+                        argb::<SWAP_RB>(0xffffc36c),
+                        0.35 * radial(u, v, 0.1, 0.05, 0.85, 0.9),
+                    ),
+                    3 => mix::<SWAP_RB>(
+                        gray::<SWAP_RB>(p),
+                        argb::<SWAP_RB>(0xffc9a47a),
+                        0.24 + (hash(xi, yi) & 15) as f32 / 150.0,
+                    ),
+                    4 => mix::<SWAP_RB>(
+                        p,
+                        argb::<SWAP_RB>(0xff000000),
+                        if yi % 5 == 0 { 0.25 } else { 0.0 },
+                    ),
                     5 => sample(
-                        x as f32 + if hash(yi / (n / 28).max(1), 3) & 7 == 0 { side as f32 * 0.045 } else { 0.0 },
+                        x as f32
+                            + if hash(yi / (n / 28).max(1), 3) & 7 == 0 {
+                                side as f32 * 0.045
+                            } else {
+                                0.0
+                            },
                         y as f32,
                     ),
                     6 => rgb::<SWAP_RB>(
@@ -561,8 +593,10 @@ fn sample_colors_impl<const SWAP_RB: bool>(
     {
         return regions.iter().map(|_| None).collect();
     }
-    let mut accumulators: Vec<ColorAccumulator> =
-        regions.iter().map(|_| ColorAccumulator::default()).collect();
+    let mut accumulators: Vec<ColorAccumulator> = regions
+        .iter()
+        .map(|_| ColorAccumulator::default())
+        .collect();
     for y in 0..height {
         let active: Vec<usize> = regions
             .iter()
@@ -637,7 +671,9 @@ mod tests {
     fn render_is_deterministic_and_opaque() {
         let adjust = [0.3, 0.2, 0.25, 0.4, -0.2, 0.5, -0.3, 0.15, 0.5, 0.6, 0.4];
         let raw: Vec<i32> = (0..480 * 480)
-            .map(|i: usize| (0xff << 24) | ((i.wrapping_mul(2654435761usize) >> 8) & 0xffffff) as i32)
+            .map(|i: usize| {
+                (0xff << 24) | ((i.wrapping_mul(2654435761usize) >> 8) & 0xffffff) as i32
+            })
             .collect();
         let mut a = raw.clone();
         let mut b = raw;
@@ -654,7 +690,10 @@ mod tests {
                 .map(|i| (0xff << 24) | ((i * 37) & 0xffffff))
                 .collect();
             apply_effect(&mut data, 64, 64, effect);
-            assert!(data.iter().all(|px| (px >> 24) & 255 == 255), "effect {effect}");
+            assert!(
+                data.iter().all(|px| (px >> 24) & 255 == 255),
+                "effect {effect}"
+            );
         }
     }
 
@@ -662,12 +701,13 @@ mod tests {
     fn native_layout_matches_java_layout() {
         // Same image in ABGR (locked bitmap) and ARGB (Java int) layouts
         // must produce the same colors after swapping back.
-        let swap = |px: i32| {
-            (px & 0xff00ff00u32 as i32) | ((px >> 16) & 0xff) | ((px & 0xff) << 16)
-        };
+        let swap =
+            |px: i32| (px & 0xff00ff00u32 as i32) | ((px >> 16) & 0xff) | ((px & 0xff) << 16);
         let adjust = [0.3, 0.2, 0.25, 0.4, -0.2, 0.5, -0.3, 0.15, 0.5, 0.6, 0.4];
         let raw: Vec<i32> = (0..128 * 128)
-            .map(|i: usize| (0xff << 24) | ((i.wrapping_mul(2654435761usize) >> 8) & 0xffffff) as i32)
+            .map(|i: usize| {
+                (0xff << 24) | ((i.wrapping_mul(2654435761usize) >> 8) & 0xffffff) as i32
+            })
             .collect();
         let mut java = raw.clone();
         let mut native: Vec<i32> = raw.iter().map(|&px| swap(px)).collect();
@@ -727,7 +767,10 @@ mod tests {
             for effect in 1..=12 {
                 let mut b = raw.clone();
                 apply_effect(&mut b, side, side, effect);
-                assert!(b.iter().all(|px| (px >> 24) & 255 == 255), "side {side} effect {effect}");
+                assert!(
+                    b.iter().all(|px| (px >> 24) & 255 == 255),
+                    "side {side} effect {effect}"
+                );
             }
         }
     }
@@ -748,8 +791,13 @@ mod tests {
         render_photo(&mut reference, side, side, &params([0.4; 11]));
         render_photo(&mut data, stride, side, &params([0.4; 11]));
         for y in 0..side {
-            assert_eq!(&data[y * stride..y * stride + side], &reference[y * side..(y + 1) * side]);
-            assert!(data[y * stride + side..(y + 1) * stride].iter().all(|&px| px == sentinel));
+            assert_eq!(
+                &data[y * stride..y * stride + side],
+                &reference[y * side..(y + 1) * side]
+            );
+            assert!(data[y * stride + side..(y + 1) * stride]
+                .iter()
+                .all(|&px| px == sentinel));
         }
     }
 
@@ -760,16 +808,26 @@ mod tests {
         for alpha in [0i32, 128, 255] {
             let mut data = vec![(alpha << 24) | 0x804020; 64];
             render_photo(&mut data, 8, 8, &params([0.0; 11]));
-            assert!(data.iter().all(|px| (px >> 24) & 255 == 255), "alpha {alpha}");
+            assert!(
+                data.iter().all(|px| (px >> 24) & 255 == 255),
+                "alpha {alpha}"
+            );
         }
         // Color sampling skips alpha < 128 exactly like Kotlin.
         let transparent = vec![(100 << 24) | 0xff0000; 64 * 64];
-        assert_eq!(sample_colors(&transparent, 64, 64, 64, &[(0, 64)]), vec![None]);
+        assert_eq!(
+            sample_colors(&transparent, 64, 64, 64, &[(0, 64)]),
+            vec![None]
+        );
     }
 
     #[test]
     fn adjust_extremes_stay_in_range() {
-        for adjust in [[1.0f32; 11], [-1.0; 11], [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, -1.0, 1.0]] {
+        for adjust in [
+            [1.0f32; 11],
+            [-1.0; 11],
+            [1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, -1.0, 1.0],
+        ] {
             let mut data = seeded(96, 99);
             render_photo(&mut data, 96, 96, &params(adjust));
             assert!(data.iter().all(|px| (px >> 24) & 255 == 255));
@@ -812,7 +870,10 @@ mod tests {
     fn premultiply(straight: i32) -> i32 {
         let a = (straight >> 24) & 255;
         let m = |c: i32| (c * a + 127) / 255;
-        (a << 24) | (m((straight >> 16) & 255) << 16) | (m((straight >> 8) & 255) << 8) | m(straight & 255)
+        (a << 24)
+            | (m((straight >> 16) & 255) << 16)
+            | (m((straight >> 8) & 255) << 8)
+            | m(straight & 255)
     }
 
     #[test]
@@ -830,8 +891,7 @@ mod tests {
             // same stored premultiplied bytes, made opaque. (At alpha 1
             // premultiplying already destroyed most color information;
             // both paths lose it identically.)
-            let mut reference_in: Vec<i32> =
-                straight.iter().map(|&px| premultiply(px)).collect();
+            let mut reference_in: Vec<i32> = straight.iter().map(|&px| premultiply(px)).collect();
             straighten(&mut reference_in);
             let mut reference = reference_in;
             render_photo(&mut reference, 64, 64, &params([0.3; 11]));
@@ -855,5 +915,4 @@ mod tests {
         let color = sample_colors(&data, 64, 64, 64, &[(0, 64)])[0].unwrap();
         assert!((color >> 16) & 255 >= 250, "sampled {color:06x}");
     }
-
 }
