@@ -223,12 +223,13 @@ fun ChatDetailScreen(
     // Stable conversation tint follows the peer's current avatar, not the scroll position.
     val peerAvatar = friendsByUid[friend.uid]?.avatarUrl ?: friend.avatarUrl
     val chatColor = key(myUid, friend.uid) { rememberChatAvatarTint(friend.uid, peerAvatar) }
-    val ambient = AmbientPalette(chatColor, chatColor, chatColor)
+    val sharedRouteBackground = LocalChatRouteColors.current != null
+    val ambient = chatRoutePalette(chatColor)
     val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
     val sentColor = Color(0xFFF2F0EF)
-    val composerBrush = remember(chatColor) { chatComposerTintBrush(chatColor) }
-    val topChrome = remember(chatColor) { chatTintChrome(chatColor, top = true) }
-    val bottomChrome = remember(chatColor) { chatTintChrome(chatColor, top = false) }
+    val composerBrush = remember(ambient.bottom) { chatComposerTintBrush(ambient.bottom) }
+    val topChrome = remember(ambient.top) { chatTintChrome(ambient.top, top = true) }
+    val bottomChrome = remember(ambient.bottom) { chatTintChrome(ambient.bottom, top = false) }
 
     fun sendText(text: String, clearInput: Boolean = false) {
         if (text.isBlank() || sending) return
@@ -304,7 +305,7 @@ fun ChatDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(chatColor)
+            .then(if (sharedRouteBackground) Modifier else Modifier.background(chatColor))
             // Apply the larger bottom inset exactly once. The window resizes rather than pans.
             .chatBottomInsets()
     ) {
