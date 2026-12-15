@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.LocketAnimatedScreenDialog
+
 import com.locket.app.ui.components.rememberLocketStateColor
 
 import com.locket.app.ui.theme.*
@@ -350,13 +352,13 @@ private fun FreeFeaturesScreen(onDismiss: () -> Unit) {
         Triple("🎨", "Khung widget", "Trang trí widget của bạn"),
         Triple("🖌️", "Chủ đề máy ảnh", "Tùy chỉnh màu sắc giao diện camera")
     )
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    LocketAnimatedScreenDialog(onDismiss = onDismiss) { close, _ ->
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF050403), Color(0xFF181306), Color(0xFF4A3504))))) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                        IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd)) {
+                        IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd)) {
                             Icon(Icons.Default.Close, "Đóng", tint = Color.White.copy(alpha = 0.65f))
                         }
                         Box(Modifier.align(Alignment.Center).padding(top = 18.dp).size(76.dp)

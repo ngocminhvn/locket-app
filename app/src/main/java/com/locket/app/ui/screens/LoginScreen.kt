@@ -1,5 +1,8 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketContentEntrance
+import androidx.compose.ui.graphics.graphicsLayer
+
 import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -176,7 +179,10 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(26.dp))
 
-            // Input Field (Matches media_1795768737699_40ac5e46.png)
+            // Only the newly selected form fades in; never duplicate credential inputs.
+            val formEntrance = rememberLocketContentEntrance(Triple(showTokenInput, step, isPhoneMode))
+            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = formEntrance.value },
+                horizontalAlignment = Alignment.CenterHorizontally) {
             if (showTokenInput) {
                 OutlinedTextField(
                     value = tokenInput,
@@ -298,6 +304,7 @@ fun LoginScreen(
                 }
             }
 
+            }
             Spacer(modifier = Modifier.weight(1f))
 
             // Legal Disclaimer Text (Matches media_1795768737699_40ac5e46.png)

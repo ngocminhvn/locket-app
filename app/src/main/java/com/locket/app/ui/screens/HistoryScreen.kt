@@ -1,6 +1,9 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.rememberLocketEntrance
+import com.locket.app.ui.components.LocketAnimatedScreenDialog
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.locket.app.ui.components.locketSmallEntrance
 
 import com.locket.app.ui.components.photoRequest
@@ -143,6 +146,7 @@ fun HistoryScreen(
     val historyError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsStateWithLifecycle()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
+    var viewingOrigin by remember(currentUser.uid) { mutableStateOf<Rect?>(null) }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
     var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
@@ -291,7 +295,7 @@ fun HistoryScreen(
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     isLoading = monthLoading,
-                    onMomentClick = { viewingMoment = it },
+                    onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
                     rewindEnabled = currentUser.uid.isNotBlank()
@@ -362,7 +366,8 @@ fun HistoryScreen(
             MemoryDetailDialog(
                 viewModel = viewModel,
                 moment = moment,
-                onDismiss = { viewingMoment = null },
+                sourceBounds = viewingOrigin,
+                onDismiss = { viewingMoment = null; viewingOrigin = null },
                 onReact = { emoji ->
                     viewModel.reactToMoment(moment.id, moment.userUid, emoji)
                 },
@@ -622,7 +627,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
         val weekday = if (date.dayOfWeek.value == 7) "CHỦ NHẬT" else "THỨ ${date.dayOfWeek.value + 1}"
         "$weekday, THÁNG ${date.monthValue} ${date.dayOfMonth}"
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    LocketAnimatedScreenDialog(onDismiss = onDismiss, vertical = false) { close, _ ->
         if (countdown > 0) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(countdown.toString(), color = Color.White, fontSize = 80.sp, fontWeight = FontWeight.Bold)
@@ -690,7 +695,7 @@ private fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, o
                         IconButton(onClick = { playing = false; exportOpen = true }, enabled = playlist.size >= 2) {
                             Icon(Icons.Default.Share, "Xuất video", tint = Color.White)
                         }
-                        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
+                        IconButton(onClick = close) { Icon(Icons.Default.Close, "Đóng", tint = Color.White) }
                     }
                     Slider(value = page.toFloat(), onValueChange = {
                         val target = it.toInt().coerceIn(0, playlist.lastIndex)
@@ -753,7 +758,7 @@ private fun MonthCardDynamic(
     birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
     isLoading: Boolean = false,
-    onMomentClick: (Moment) -> Unit,
+    onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
     rewindEnabled: Boolean = true
@@ -825,10 +830,19 @@ private fun MonthCardDynamic(
                             val shape = RoundedCornerShape(11.dp)
                             when {
                                 !valid -> Unit
-                                ownMoment != null -> MediaAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl),
-                                    eventDescription.takeIf { it.isNotBlank() },
-                                    Modifier.fillMaxSize().clip(shape).background(dayColor)
-                                        .clickable { onMomentClick(ownMoment) }, contentScale = ContentScale.Crop)
+                                ownMoment != null -> {
+                                    val bounds = remember(ownMoment.id) { arrayOfNulls<Rect>(1) }
+                                    MediaAsyncImage(rememberCalendarPhotoRequest(ownMoment.thumbnailUrl),
+                                        eventDescription.takeIf { it.isNotBlank() },
+                                        Modifier.fillMaxSize().clip(shape).background(dayColor)
+                                            .onGloballyPositioned { coordinates ->
+                                                val origin = coordinates.localToScreen(Offset.Zero)
+                                                bounds[0] = if (origin.x.isFinite() && origin.y.isFinite())
+                                                    Rect(origin.x, origin.y, origin.x + coordinates.size.width,
+                                                        origin.y + coordinates.size.height) else null
+                                            }
+                                            .clickable { onMomentClick(ownMoment, bounds[0]) }, contentScale = ContentScale.Crop)
+                                }
                                 isToday -> Box(Modifier.fillMaxSize().clip(shape)
                                     .background(todayColor.copy(alpha = 0.12f)).border(3.dp, todayColor, shape)
                                     .clickable(
@@ -1164,7 +1178,8 @@ fun MemoryDetailDialog(
     loadingOlder: Boolean = false,
     historyError: String? = null,
     onLoadOlder: () -> Unit = {},
-    onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null
+    onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null,
+    sourceBounds: Rect? = null
 ) {
     val photos = remember(moment, historyMoments) { historyPhotos(historyMoments, moment) }
     val initialPage = remember(photos, moment.id) { photos.indexOfFirst { it.id == moment.id }.coerceAtLeast(0) }
@@ -1199,10 +1214,12 @@ fun MemoryDetailDialog(
         if (mediaActive && hasMore && !loadingOlder && historyError == null && pager.currentPage >= (photos.size - 5).coerceAtLeast(0)) onLoadOlder()
     }
 
-    Dialog(
-        onDismissRequest = { if (zoomActive) photoZoom.release() else onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
+    LocketAnimatedScreenDialog(
+        onDismiss = onDismiss,
+        vertical = false,
+        interceptDismiss = { if (zoomActive) { photoZoom.release(); true } else false }
+    ) { close, transition ->
+        val motionSettled by remember(transition) { derivedStateOf { transition.value >= 1f } }
         PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
             val momentPalette = rememberAmbientPalette(active.thumbnailUrl, AmbientMode.MEMORY)
             if (active.thumbnailUrl.isNotBlank()) {
@@ -1230,7 +1247,7 @@ fun MemoryDetailDialog(
                     if (mediaActive) viewModel.prefetchMomentWindow(window, imagePx)
                 }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp).height(58.dp)) {
-                    IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+                    IconButton(onClick = close, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
@@ -1248,18 +1265,39 @@ fun MemoryDetailDialog(
 
                 Column(Modifier.align(Alignment.Center).offset(y = (if (canShowActivity) -3 else -31).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(photoSize),
+                    var destinationBounds by remember { mutableStateOf<Rect?>(null) }
+                    Box(Modifier.fillMaxWidth().height(photoSize).onGloballyPositioned { coordinates ->
+                        val origin = coordinates.localToScreen(Offset.Zero)
+                        if (origin.x.isFinite() && origin.y.isFinite()) {
+                            destinationBounds = Rect(origin.x, origin.y,
+                                origin.x + coordinates.size.width, origin.y + coordinates.size.height)
+                        }
+                    }) {
+                    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val fraction = transition.value
+                        val source = sourceBounds
+                        val destination = destinationBounds
+                        if (fraction < 1f && active.id == moment.id && source != null &&
+                            destination != null && destination.height > 0f && source.width > 0f) {
+                            val initialScale = (source.width / destination.height).coerceIn(0.05f, 1f)
+                            scaleX = initialScale + (1f - initialScale) * fraction
+                            scaleY = scaleX
+                            translationX = (source.center.x - destination.center.x) * (1f - fraction)
+                            translationY = (source.center.y - destination.center.y) * (1f - fraction)
+                        }
+                    },
                         pageSize = PageSize.Fixed(photoSize),
                         contentPadding = PaddingValues(horizontal = (viewportWidth - photoSize) / 2),
                         pageSpacing = 16.dp,
                         beyondViewportPageCount = 1,
                         key = { photos[it].id },
-                        userScrollEnabled = !zoomActive && !share && !delete && !thumbDragging) { page ->
+                        userScrollEnabled = motionSettled && !zoomActive && !share && !delete && !thumbDragging) { page ->
                         val photo = photos[page]
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(photoSize).graphicsLayer {
                                 val distance = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                                 scaleY = 1f - 0.28f * distance
+                                if (active.id == moment.id && sourceBounds != null && page != pager.settledPage) alpha = transition.value
                             }.clip(RoundedCornerShape(46.dp))
                                 .background(Color(0xFF1E1E20))) {
                                 val selected = page == pager.settledPage
@@ -1272,7 +1310,7 @@ fun MemoryDetailDialog(
                                     onLoading = { posterLoading = true },
                                     onSuccess = { posterLoading = false },
                                     onError = { posterLoading = false })
-                                if (selected && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
+                                if (selected && motionSettled && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
                                     MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur,
                                         zoom = if (mediaActive) photoZoom else null)
                                 }
@@ -1284,6 +1322,7 @@ fun MemoryDetailDialog(
                                 }
                             }
                         }
+                    }
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)

@@ -285,7 +285,8 @@ internal fun GroupMemberPickerSheet(
     confirmEnabled: Boolean = false,
     composeChatStyle: Boolean = false,
     closeOnConfirm: Boolean = false,
-    onConfirm: (() -> Unit)? = null
+    onConfirm: (() -> Unit)? = null,
+    onConfirmWithExit: ((exit: (() -> Unit) -> Unit) -> Unit)? = null
 ) {
     val ambientBase = LocalAvatarFallbackBackground.current
     val sheetBackground = ambientOverlayColor(ambientBase, if (composeChatStyle) Color(0xFF242424) else Color(0xFF121214))
@@ -387,9 +388,14 @@ internal fun GroupMemberPickerSheet(
                         }
                     }
                 }
-                if (confirmLabel != null && onConfirm != null) {
+                if (confirmLabel != null && (onConfirm != null || onConfirmWithExit != null)) {
                     Button(
-                        onClick = { if (closeOnConfirm) close(onConfirm) else onConfirm() },
+                        onClick = {
+                            if (onConfirmWithExit != null) onConfirmWithExit(close)
+                            else if (onConfirm != null) {
+                                if (closeOnConfirm) close(onConfirm) else onConfirm()
+                            }
+                        },
                         enabled = confirmEnabled,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
+import com.locket.app.ui.components.locketHorizontalRoute
+import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -653,9 +655,10 @@ class MainActivity : ComponentActivity() {
                     // Retain the outgoing screen only during this route transition.
                     // Reset immediately on account changes and widget navigation.
                     val targetSurface = when {
-                        !isLoggedIn || widgetRequest != null -> "base"
+                        !isLoggedIn -> if (currentScreen == "login") "login" else "welcome"
+                        widgetRequest != null -> "base"
                         showProfileScreen -> "profile"
-                        showFriendsScreen -> "base"
+                        showFriendsScreen -> "friends"
                         currentScreen == "chat_detail" && activeChatFriend != null -> "direct"
                         currentScreen == "group_detail" && activeGroupId != null -> "group"
                         else -> "base"
@@ -665,7 +668,7 @@ class MainActivity : ComponentActivity() {
                     surfaceTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
-                            val duration = 300
+                            val duration = LocketMicroMotion.ROUTE_VERTICAL_MS
                             when {
                                 targetState == "profile" ->
                                     (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
@@ -675,16 +678,7 @@ class MainActivity : ComponentActivity() {
                                         slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
                                         targetContentZIndex = -1f
                                     }
-                                targetState == "direct" || targetState == "group" ->
-                                    (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
-                                        fadeIn(tween(200)) togetherWith
-                                        (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 5 } +
-                                            fadeOut(tween(240)))).apply { targetContentZIndex = 1f }
-                                else ->
-                                    (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 5 } +
-                                        fadeIn(tween(240)) togetherWith
-                                        (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
-                                            fadeOut(tween(200)))).apply { targetContentZIndex = -1f }
+                                else -> locketHorizontalRoute(targetState in listOf("direct", "group", "friends", "login"))
                             }
                         }
                     ) { surfaceRoute ->
@@ -697,7 +691,7 @@ class MainActivity : ComponentActivity() {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {
-                            if (currentScreen == "login") {
+                            if (surfaceRoute == "login") {
                                 LoginScreen(
                                     viewModel = viewModel,
                                     onBack = { currentScreen = "welcome" },
@@ -720,7 +714,7 @@ class MainActivity : ComponentActivity() {
                                 onSwitchAccounts = { showAccountPicker = true }
                             )
                         }
-                        showFriendsScreen -> {
+                        surfaceRoute == "friends" -> {
                             FriendsScreen(
                                 viewModel = viewModel,
                                 onBack = { showFriendsScreen = false },

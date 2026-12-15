@@ -5,6 +5,23 @@ import androidx.compose.material3.SheetState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +85,9 @@ internal object LocketMicroMotion {
     const val POPUP_EXIT_MS = 160
     const val REVIEW_MS = 180
     const val REVIEW_CHROME_MS = 150
+    const val ROUTE_HORIZONTAL_MS = 260
+    const val ROUTE_VERTICAL_MS = 300
+    const val CONTENT_FADE_MS = 150
 }
 
 @Composable
@@ -90,6 +110,83 @@ internal fun rememberLocketPopupEntrance(): State<Float> {
         progress.animateTo(1f, tween(LocketMicroMotion.POPUP_ENTER_MS, easing = LinearOutSlowInEasing))
     }
     return progress.asState()
+}
+
+/** Keep the existing directional route motion shared by chat, friends and authentication. */
+internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
+    val duration = LocketMicroMotion.ROUTE_HORIZONTAL_MS
+    return if (forward) {
+        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it } +
+            fadeIn(tween(200)) togetherWith
+            (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 } +
+                fadeOut(tween(240)))).apply { targetContentZIndex = 1f }
+    } else {
+        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 } +
+            fadeIn(tween(240)) togetherWith
+            (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it } +
+                fadeOut(tween(200)))).apply { targetContentZIndex = -1f }
+    }
+}
+
+/** One content entrance; never keep a second interactive form alive. */
+@Composable
+internal fun rememberLocketContentEntrance(key: Any?): State<Float> {
+    val progress = remember(key) { Animatable(0f) }
+    LaunchedEffect(progress) {
+        progress.animateTo(1f, tween(LocketMicroMotion.CONTENT_FADE_MS, easing = LinearOutSlowInEasing))
+    }
+    return progress.asState()
+}
+
+/** Edge-to-edge modal with a bounded entrance and exit. Content owns its normal Back behavior. */
+@Composable
+internal fun LocketAnimatedScreenDialog(
+    onDismiss: () -> Unit,
+    vertical: Boolean = true,
+    interceptDismiss: () -> Boolean = { false },
+    content: @Composable (close: () -> Unit, progress: State<Float>) -> Unit
+) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    val latestIntercept by rememberUpdatedState(interceptDismiss)
+    var closing by remember { mutableStateOf(false) }
+    val duration = if (vertical) LocketMicroMotion.ROUTE_VERTICAL_MS else LocketMicroMotion.ROUTE_HORIZONTAL_MS
+    LaunchedEffect(progress) {
+        progress.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
+    }
+    val close: () -> Unit = {
+        if (!closing && !latestIntercept()) {
+            closing = true
+            scope.launch {
+                progress.animateTo(0f, tween(duration, easing = FastOutSlowInEasing))
+                latestDismiss()
+            }
+        }
+    }
+    Dialog(onDismissRequest = close,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.setDimAmount(0f)
+            window?.setWindowAnimations(0)
+        }
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val fraction = progress.value
+            if (vertical) translationY = size.height * (1f - fraction)
+            else alpha = fraction
+        }) {
+            content(close, progress.asState())
+            val blocked by remember(progress) { derivedStateOf { progress.value < 1f } }
+            if (closing || blocked) {
+                Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                })
+            }
+        }
+    }
 }
 
 /** Scale only the drawing layer, never the measured dialog bounds. */

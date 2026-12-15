@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import androidx.compose.ui.graphics.graphicsLayer
+
+import com.locket.app.ui.components.rememberLocketContentEntrance
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -266,6 +270,8 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                     FilterChip(tab==index,{tab=index},{Text(tool.label)},enabled=!working)
                 }
             }
+            val toolEntrance = rememberLocketContentEntrance(tab)
+            Column(Modifier.fillMaxWidth().graphicsLayer { alpha = toolEntrance.value }) {
             when(tab) {
                 0 -> {
                     presets.chunked(2).forEachIndexed { row,items ->
@@ -299,6 +305,7 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                 }
                 PhotoEditorTool.EFFECT.ordinal -> StudioChoiceList(StudioEffect.entries, edit.effect,
                     { it.label }, !working) { edit=edit.copy(effect=it) }
+            }
             }
             error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
             if(working && !applying) CircularProgressIndicator(Modifier.size(24.dp))

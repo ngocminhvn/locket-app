@@ -279,7 +279,7 @@ internal fun GroupsBrowseDialog(
     }
 
     DisposableEffect(owner, id, screen) {
-        val entry = id?.takeIf { screen == "chat" || screen == "info" }?.let {
+        val entry = id?.takeIf { screen == "chat" || screen == "info" || screen == "add" }?.let {
             com.locket.app.push.ActivePushGroup.Entry(owner, it)
         }
         if (entry != null) com.locket.app.push.ActivePushGroup.current = entry
@@ -301,7 +301,7 @@ internal fun GroupsBrowseDialog(
     val avatarMembers = if (screen == "draft") selected.toList() else members
     val tintMember = avatarMembers.firstOrNull { it != owner && !names[it]?.avatarUrl.isNullOrBlank() }
     val tintUrl = groupImage ?: tintMember?.let { names[it]?.avatarUrl }
-    val groupChatColor = if (screen == "chat" || screen == "draft" || screen == "info") {
+    val groupChatColor = if (screen == "chat" || screen == "draft" || screen == "info" || screen == "add") {
         key(owner, id) { rememberChatAvatarTint(if (groupImage != null) null else tintMember, tintUrl) }
     } else Color.Black
     val groupChatAvatar = lerp(groupChatColor, Color.White, 0.10f)
@@ -803,7 +803,7 @@ internal fun GroupsBrowseDialog(
                             showEmojiSheet = true
                         },
                         sending = busy,
-                        showQuickEmojis = screen == "chat",
+                        showQuickEmojis = screen != "draft",
                         sendOnIme = true,
                         background = groupComposerBrush
                     )
@@ -819,9 +819,11 @@ internal fun GroupsBrowseDialog(
     } else {
         Dialog(
             onDismissRequest = { back() },
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            content = groupContent
-        )
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            val entry = com.locket.app.ui.components.rememberLocketContentEntrance(Unit)
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = entry.value }) { groupContent() }
+        }
     }
 
     if (showEmojiSheet) {
@@ -1122,7 +1124,7 @@ internal fun GroupsBrowseDialog(
             title = "Thêm vào nhóm",
             confirmLabel = "Thêm vào nhóm",
             confirmEnabled = !busy && selected.isNotEmpty(),
-            onConfirm = {
+            onConfirmWithExit = { exit ->
                 val active = id ?: return@GroupMemberPickerSheet
                 val targets = selected.toList()
                 if (targets.isEmpty() || busy) return@GroupMemberPickerSheet
@@ -1142,7 +1144,7 @@ internal fun GroupsBrowseDialog(
                         }
                         revision++
                         selected = emptySet()
-                        screen = "info"
+                        exit { screen = "info" }
                     } finally {
                         busy = false
                     }
