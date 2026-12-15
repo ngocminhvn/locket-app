@@ -98,15 +98,16 @@ internal object AvatarImages {
     fun bitmap(result: ImageResult?) = (result?.image as? BitmapImage)?.bitmap
 
     /**
-     * Decoded friend avatars kept resident outside Coil's shared memory cache,
-     * where full-size moment photos evict them. 64 entries at the usual
-     * 192 px bucket is roughly 9 MB worst case, about 4 MB for 25 friends.
-     * Keyed by account generation so an account switch never serves the
-     * previous account's avatars; cleared on logout as well.
+     * Keep small decoded avatars outside the shared Moment cache. Budget by
+     * actual bitmap bytes instead of entry count, including larger own avatars.
+     * Account generation isolates sessions; cleared on logout.
      */
     private class Retained(val url: String, val bitmap: Bitmap)
 
-    private val retained = LruCache<String, Retained>(64)
+    private val retained = object : LruCache<String, Retained>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Retained): Int =
+            value.bitmap.allocationByteCount.coerceAtLeast(1)
+    }
 
     private fun retainedKey(account: AvatarProfiles.Account, uid: String, size: Int) =
         "avatar:${account.uid}:${account.generation}:$uid:$size"
@@ -129,17 +130,45 @@ internal object AvatarImages {
 
     fun clearRetained() = retained.evictAll()
 
-    /** Drop every cached copy of one friend avatar after its URL changes. */
+    /** Only explicitly versioned objects can safely ignore rotated signing credentials.
+     * Unknown URLs and unversioned paths keep exact-string invalidation. */
+    fun sameAvatarAsset(first: String?, second: String?): Boolean {
+        if (first == second) return true
+        if (first.isNullOrBlank() || second.isNullOrBlank()) return false
+        return runCatching {
+            val a = Uri.parse(first)
+            val b = Uri.parse(second)
+            if (a.scheme != "https" || b.scheme != "https" ||
+                a.encodedAuthority != b.encodedAuthority || a.encodedPath != b.encodedPath ||
+                a.encodedFragment != b.encodedFragment) return@runCatching false
+            val versioned = listOf("generation", "versionId").any { key ->
+                val version = a.getQueryParameter(key)
+                !version.isNullOrBlank() && version == b.getQueryParameter(key)
+            }
+            if (!versioned) return@runCatching false
+            val auth = setOf(
+                "X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires",
+                "X-Amz-SignedHeaders", "X-Amz-Signature", "X-Amz-Security-Token",
+                "X-Goog-Algorithm", "X-Goog-Credential", "X-Goog-Date", "X-Goog-Expires",
+                "X-Goog-SignedHeaders", "X-Goog-Signature"
+            )
+            fun parameters(uri: Uri) = uri.queryParameterNames.filterNot { it in auth }
+                .associateWith { uri.getQueryParameters(it) }
+            parameters(a) == parameters(b)
+        }.getOrDefault(false)
+    }
+
+    /** Drop every cached copy of one friend avatar after its asset changes. */
     fun invalidate(account: AvatarProfiles.Account, uid: String) {
         val prefix = "avatar:${account.uid}:${account.generation}:$uid:"
         retained.snapshot().keys.filter { it.startsWith(prefix) }
             .forEach { retained.remove(it) }
         val loader = LocketApplication.instance.imageLoader
         loader.diskCache?.remove(diskKey(account, uid))
-        // Bucket sizes are 64dp and 128dp at the device density; clear a
-        // generous range of exact keys rather than tracking which were used.
-        for (size in 48..512 step 16) {
-            loader.memoryCache?.remove(coil3.memory.MemoryCache.Key(memoryKey(account, uid, size)))
+        // Actual density buckets are not necessarily multiples of 16.
+        val memoryPrefix = "avatar:${account.uid}:$uid:"
+        loader.memoryCache?.let { cache ->
+            cache.keys.filter { it.key.startsWith(memoryPrefix) }.forEach { cache.remove(it) }
         }
     }
 
