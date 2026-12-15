@@ -3,10 +3,8 @@ package com.locket.app.ui.screens
 import android.graphics.Bitmap
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
@@ -51,6 +49,18 @@ import kotlinx.coroutines.withContext
 internal data class AmbientPalette(val top: Color, val middle: Color, val bottom: Color) {
     fun brush(): Brush = Brush.verticalGradient(0f to top, 0.48f to middle, 1f to bottom)
 }
+// Only drawing and graphics layers read the moving values. Other UI receives a
+// settled palette through LocalMainAmbient.
+internal class HomeChromeMotion {
+    var palette by mutableStateOf<(() -> AmbientPalette)?>(null)
+    var progress by mutableStateOf<(() -> Float)?>(null)
+}
+
+internal fun Modifier.ambientBackground(palette: () -> AmbientPalette): Modifier = drawWithCache {
+    val brush = palette().brush()
+    onDrawBehind { drawRect(brush) }
+}
+
 // The main pager owns the gradient. Side tabs only consume its already-computed colors.
 internal val LocalMainAmbient = androidx.compose.runtime.compositionLocalOf<AmbientPalette?> { null }
 
@@ -63,8 +73,7 @@ internal class ChatRouteColors(
 ) {
     var target by mutableStateOf<Color?>(null)
 
-    fun palette(): AmbientPalette {
-        val start = source()
+    fun palette(start: AmbientPalette = source()): AmbientPalette {
         val fraction = progress().coerceIn(0f, 1f)
         if (fraction <= 0f) return start
         val end = target ?: start.middle
@@ -80,10 +89,7 @@ internal class ChatRouteColors(
 internal val LocalChatRouteColors = compositionLocalOf<ChatRouteColors?> { null }
 
 internal fun Modifier.chatRouteBackground(colors: ChatRouteColors): Modifier =
-    drawWithCache {
-        val brush = colors.palette().brush()
-        onDrawBehind { drawRect(brush) }
-    }
+    ambientBackground { colors.palette() }
 
 @Composable
 internal fun chatRoutePalette(target: Color): AmbientPalette {
@@ -113,8 +119,7 @@ private val ambientQuadOut = Easing { t ->
 
 /** Reference-derived timing; keep Locket's custom three-tone tint architecture. */
 internal enum class AmbientMode(val strength: Float, val durationMs: Int, val easing: Easing) {
-    // Home has no equivalent tint transition in the original; retain our custom timing.
-    HOME(1f, 160, FastOutSlowInEasing),
+    HOME(1f, 300, ambientCubicOut),
     HISTORY(0.74f, 150, ambientCubicOut),
     MEMORY(1f, 150, ambientCubicOut),
     CONVERSATION(0.68f, 300, ambientQuadOut),
@@ -215,7 +220,7 @@ internal fun prefetchAmbientPalettes(context: android.content.Context, urls: Lis
  * Only three colors are rendered: no enlarged photo, no full-screen blur.
  */
 @Composable
-internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPalette {
+internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
     fun PhotoAmbient.forMode(): AmbientPalette = if (mode == AmbientMode.HOME) unified else regional
@@ -234,10 +239,24 @@ internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPal
         green = LocketBlack.green + (color.green - LocketBlack.green) * mode.strength,
         blue = LocketBlack.blue + (color.blue - LocketBlack.blue) * mode.strength
     )
-    val top by animateColorAsState(tone(palette.top), tween(mode.durationMs, easing = mode.easing), label = "ambient-top")
-    val middle by animateColorAsState(tone(palette.middle), tween(mode.durationMs, easing = mode.easing), label = "ambient-middle")
-    val bottom by animateColorAsState(tone(palette.bottom), tween(mode.durationMs, easing = mode.easing), label = "ambient-bottom")
-    return AmbientPalette(top, middle, bottom)
+    return remember(palette, mode) { AmbientPalette(tone(palette.top), tone(palette.middle), tone(palette.bottom)) }
+}
+
+@Composable
+internal fun rememberAnimatedAmbientPalette(target: AmbientPalette, mode: AmbientMode): State<AmbientPalette> {
+    val spec = remember(mode) { tween<Color>(mode.durationMs, easing = mode.easing) }
+    val top = animateColorAsState(target.top, spec, label = "ambient-top")
+    val middle = animateColorAsState(target.middle, spec, label = "ambient-middle")
+    val bottom = animateColorAsState(target.bottom, spec, label = "ambient-bottom")
+    return remember(top, middle, bottom) {
+        derivedStateOf { AmbientPalette(top.value, middle.value, bottom.value) }
+    }
+}
+
+@Composable
+internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPalette {
+    val target = rememberAmbientPaletteTarget(url, mode)
+    return rememberAnimatedAmbientPalette(target, mode).value
 }
 
 /** Chat uses the same avatar source and bucket as its header. Color results
@@ -337,8 +356,9 @@ private fun makeChatPhotoTint(bitmap: Bitmap): Color {
 
 @Composable
 internal fun AmbientBackground(url: String?, mode: AmbientMode) {
-    val palette = rememberAmbientPalette(url, mode)
-    Box(Modifier.fillMaxSize().background(palette.brush()))
+    val target = rememberAmbientPaletteTarget(url, mode)
+    val palette = rememberAnimatedAmbientPalette(target, mode)
+    Box(Modifier.fillMaxSize().ambientBackground { palette.value })
 }
 
 private fun makeAmbientPalette(bitmap: Bitmap): PhotoAmbient {

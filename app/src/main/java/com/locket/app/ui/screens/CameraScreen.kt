@@ -54,6 +54,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -2260,6 +2261,19 @@ fun CameraScreen(
                 }
             }
 
+            val recordingSideAlpha = animateFloatAsState(
+                if (isRecording) 0.72f else 1f,
+                spring(dampingRatio = 0.85f, stiffness = 440f),
+                label = "recording side actions"
+            )
+            var shutterPressed by remember { mutableStateOf(false) }
+            val shutterScale = animateFloatAsState(
+                if (shutterPressed && !isRecording) 0.88f else 1f,
+                if (shutterPressed && !isRecording) tween(60) else spring(dampingRatio = 1f, stiffness = 680f),
+                label = "shutter press"
+            )
+            val shutterShape = animateFloatAsState(if (isRecording) 1f else 0f, tween(120), label = "shutter shape")
+
             // Shutter and review controls occupy the same 98 dp row and
             // crossfade in place: the camera row stays composed under the
             // review controls while it fades out, inert once review opens.
@@ -2282,6 +2296,7 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
+                        .graphicsLayer { alpha = recordingSideAlpha.value }
                         .clickable(
                             enabled = review == null && chromeReady && !creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto,
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
@@ -2345,7 +2360,13 @@ fun CameraScreen(
                             detectTapGestures(
                                 onPress = {
                                     held = false
-                                    try { tryAwaitRelease() } finally { if (held) endHold() }
+                                    shutterPressed = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        shutterPressed = false
+                                        if (held) endHold()
+                                    }
                                 },
                                 onLongPress = { held = true; beginHold() },
                                 onTap = { tapShutter() }
@@ -2359,9 +2380,21 @@ fun CameraScreen(
                                 else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(Modifier.size(if (isRecording) 40.dp else 78.dp)
-                            .background(if (isRecording || holdingShutter) Color.Red else Color.White,
-                                if (isRecording) RoundedCornerShape(10.dp) else CircleShape))
+                        Canvas(Modifier.size(78.dp).graphicsLayer {
+                            scaleX = shutterScale.value
+                            scaleY = shutterScale.value
+                        }) {
+                            val progress = shutterShape.value
+                            val edge = size.minDimension - 38.dp.toPx() * progress
+                            val inset = (size.minDimension - edge) / 2f
+                            val corner = size.minDimension / 2f * (1f - progress) + 10.dp.toPx() * progress
+                            drawRoundRect(
+                                color = if (isRecording || holdingShutter) Color.Red else Color.White,
+                                topLeft = Offset(inset, inset),
+                                size = Size(edge, edge),
+                                cornerRadius = CornerRadius(corner)
+                            )
+                        }
                     }
                 }
 
@@ -2370,6 +2403,7 @@ fun CameraScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
+                        .graphicsLayer { alpha = recordingSideAlpha.value }
                         .clickable(enabled = review == null && chromeReady &&
                             (!creativeBusy || creativeMode == CreativeCaptureMode.BOOTH) &&
                             !holdingShutter && !isRecording && !processingVideo && !capturingPhoto) {

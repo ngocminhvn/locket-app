@@ -453,6 +453,7 @@ class MainActivity : ComponentActivity() {
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
                 // Retain the last Home/Moment palette across chat-detail navigation.
+                val homeChromeMotion = remember(isLoggedIn, gridOwner.uid) { HomeChromeMotion() }
                 var mainAmbient by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(cameraAmbient(this@MainActivity)) }
                 val momentBadges = (application as LocketApplication).momentBadgeStore
                 LaunchedEffect(isLoggedIn, gridOwner.uid) {
@@ -691,7 +692,7 @@ class MainActivity : ComponentActivity() {
                             isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
                         }
                     ) {
-                    Box(Modifier.fillMaxSize().background(LocketBlack)) {
+                    Box(Modifier.fillMaxSize()) {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {
@@ -857,8 +858,10 @@ class MainActivity : ComponentActivity() {
                             val baseRouteActive by rememberUpdatedState(baseInteractive)
                             var homeNavVisible by remember { mutableStateOf(true) }
                             var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
-                            var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
-                            val homeChromeReady by remember { derivedStateOf { homeVerticalProgress >= 0.999f } }
+                            val homeVerticalProgress = remember(homeChromeMotion) {
+                                { homeChromeMotion.progress?.invoke() ?: 1f }
+                            }
+                            val homeChromeReady by remember { derivedStateOf { homeVerticalProgress() >= 0.999f } }
                             var homeCameraRequest by remember { mutableIntStateOf(0) }
                             var homeShareRequest by remember { mutableIntStateOf(0) }
                             var homeFilterOpen by remember { mutableStateOf(false) }
@@ -946,7 +949,6 @@ class MainActivity : ComponentActivity() {
                                     .takeIf { it >= 0 } ?: 0
                                 homeNavFeed = true
                                 homeNavVisible = true
-                                homeVerticalProgress = 1f
                                 homeFilterOpen = false
                                 currentScreen = "feed"
                             }
@@ -1005,7 +1007,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
-                                                if (isGrid || homeVerticalProgress >= 0.999f) {
+                                                if (isGrid || homeVerticalProgress() >= 0.999f) {
                                                     if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsScreen = true
                                                 }
                                             } },
@@ -1013,7 +1015,7 @@ class MainActivity : ComponentActivity() {
                                             adaptiveBackground = feedChrome,
                                             ambientBase = mainAmbient.top,
                                             showAvatar = false,
-                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress },
+                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress() },
                                             leadingContainerProgress = headerProgress,
                                             leadingIconProgress = { 1f }
                                         )
@@ -1080,7 +1082,7 @@ class MainActivity : ComponentActivity() {
                                         // Each action follows its own page. An outgoing
                                         // Home action must never inherit Chat's fade-in.
                                         sideTransitionProgress = {
-                                            headerProgress() * if (isGrid) 1f else homeVerticalProgress
+                                            headerProgress() * if (isGrid) 1f else homeVerticalProgress()
                                         },
                                         chatSideTransitionProgress = headerProgress,
                                         sideActionsEnabled = !homeFilterOpen && !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
@@ -1118,7 +1120,10 @@ class MainActivity : ComponentActivity() {
                             ) {
                             HorizontalPager(
                                 state = pager,
-                                modifier = Modifier.fillMaxSize().chatRouteBackground(chatRouteColors),
+                                modifier = Modifier.fillMaxSize().ambientBackground {
+                                    val home = homeChromeMotion.palette?.invoke() ?: mainAmbient
+                                    chatRouteColors.palette(home)
+                                },
                                 beyondViewportPageCount = 1,
                                 userScrollEnabled = baseInteractive && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
@@ -1182,7 +1187,7 @@ class MainActivity : ComponentActivity() {
                                                             sharedFriendFilterOpen = homeFilterOpen,
                                                             onSharedFriendFilterChange = { homeFilterOpen = it },
                                                             tabTransitionProgress = homeChromeProgress,
-                                                            onVerticalChromeProgress = { homeVerticalProgress = it },
+                                                            sharedChromeMotion = homeChromeMotion,
                                                             onAmbientChange = { mainAmbient = it },
                                                             onSettledMoment = {
                                                                 lastViewedMomentId = it
@@ -1219,7 +1224,6 @@ class MainActivity : ComponentActivity() {
                                                                 selectedGridIndex = index
                                                                 homeNavFeed = true
                                                                 homeNavVisible = true
-                                                                homeVerticalProgress = 1f
                                                                 homeFilterOpen = false
                                                                 currentScreen = "feed"
                                                             }

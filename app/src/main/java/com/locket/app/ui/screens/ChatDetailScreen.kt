@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.NewChatMessagePill
+import com.locket.app.ui.components.rememberUnseenChatMessage
 import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
 import com.locket.app.ui.components.MediaAsyncImage
@@ -167,7 +169,7 @@ fun ChatDetailScreen(
             onError = { menuBusy = false; com.locket.app.ui.components.reportFailure("Lỗi: $it") }
         )
     }
-    val listState = rememberLazyListState()
+    val listState = key(myUid, friend.uid) { rememberLazyListState() }
     val chatRows = remember(messages, pendingHere) {
         (messages.asReversed().map { ChatDisplayRow(message = it) } +
             pendingHere.asReversed().map { ChatDisplayRow(pending = it) })
@@ -175,6 +177,11 @@ fun ChatDetailScreen(
     }
     // Animate only genuinely new live rows, never fade the entire cached chat on opening.
     val head = chatRows.firstOrNull()
+    val hasUnseenMessage = rememberUnseenChatMessage(
+        myUid to friend.uid, listState, head?.anchorKey, head?.timestamp ?: 0L,
+        ownMessage = head?.pending != null || head?.message?.isMe == true,
+        previousHeadStillPresent = { previous -> chatRows.any { it.anchorKey == previous } }
+    )
     val headMotion = rememberLiveHeadMotion(
         scopeKey = myUid to friend.uid,
         headKey = head?.key,
@@ -256,13 +263,8 @@ fun ChatDetailScreen(
         onDispose { viewModel.closeChatIfActive(friend.uid) }
     }
 
-    // Reverse layout anchors the newest message at the composer even when IME
-    // changes the viewport or the last item is a large square photo.
-    LaunchedEffect(messages.lastOrNull()?.id, pendingHere.lastOrNull()?.token) {
-        if (messages.isNotEmpty() || pendingHere.isNotEmpty()) {
-            listState.scrollToItem(0)
-            chatSettled = true
-        }
+    LaunchedEffect(hasChatRows) {
+        if (hasChatRows) chatSettled = true
     }
 
     // Live deltas are primary. The ViewModel reconnects and fetches missed messages on failure.
@@ -496,6 +498,9 @@ fun ChatDetailScreen(
                             ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
                         }
                     )
+                if (hasUnseenMessage) {
+                    NewChatMessagePill(listState, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding))
+                }
                 ChatComposer(
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .onSizeChanged { composerHeight = with(density) { it.height.toDp() } },
@@ -706,6 +711,8 @@ private data class ChatDisplayRow(
 ) {
     val timestamp: Long get() = pending?.createdAt ?: message?.createdAtMs ?: 0L
     val key: String get() = pending?.let { "pending:" + it.token } ?: "message:" + requireNotNull(message).id
+    val anchorKey: String get() = (pending?.token ?: message?.clientToken)
+        ?.takeIf { it.isNotBlank() }?.let { "token:" + it } ?: key
 }
 
 @Composable

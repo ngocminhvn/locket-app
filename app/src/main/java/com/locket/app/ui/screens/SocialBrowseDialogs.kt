@@ -7,18 +7,25 @@ import com.locket.app.ui.components.rememberLocketPopupEntrance
 import com.locket.app.ui.components.locketCenterPopupEntrance
 
 import com.locket.app.ui.normalizeGroupTimestampMs
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.locket.app.ui.components.LocketMicroMotion
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
@@ -57,6 +64,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
+import kotlin.math.sqrt
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -92,6 +104,8 @@ import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import androidx.compose.ui.graphics.lerp
 import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
+import com.locket.app.ui.components.NewChatMessagePill
+import com.locket.app.ui.components.rememberUnseenChatMessage
 import com.locket.app.ui.components.ChatMessageContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
@@ -110,6 +124,7 @@ import com.locket.app.ui.theme.LocketModalBg
 import com.locket.app.ui.theme.ambientOverlayColor
 import com.locket.app.ui.theme.LocketYellow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -270,6 +285,12 @@ internal fun GroupsBrowseDialog(
     val messageLoadLock = remember(owner, id) { kotlinx.coroutines.sync.Mutex() }
 
     val groupHead = records.firstOrNull()
+    val messageListState = key(owner, id) { rememberLazyListState() }
+    val hasUnseenMessage = rememberUnseenChatMessage(
+        owner to id, messageListState, groupHead?.string("id"), normalizeGroupTimestampMs(groupHead?.long("created_at")),
+        ownMessage = groupHead?.string("user_id") == owner,
+        previousHeadStillPresent = { previous -> records.any { it.string("id") == previous } }
+    )
     val groupHeadMotion = rememberLiveHeadMotion(
         scopeKey = owner to id,
         headKey = groupHead?.string("id"),
@@ -676,6 +697,7 @@ internal fun GroupsBrowseDialog(
 
                     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                     LazyColumn(
+                        state = messageListState,
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                         reverseLayout = true,
                         contentPadding = PaddingValues(
@@ -795,6 +817,9 @@ internal fun GroupsBrowseDialog(
                                 }
                             }
                         }
+                    }
+                    if (hasUnseenMessage) {
+                        NewChatMessagePill(messageListState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
                     }
                     if (screen != "draft") {
                         header(Modifier.align(Alignment.TopCenter)
@@ -1571,16 +1596,79 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
 
-    Dialog(onDismissRequest = { if (!uploading) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = { if (!uploading) onDismiss() },
+        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+    ) {
         val entrance = rememberLocketPopupEntrance()
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        DisposableEffect(window) {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            onDispose { }
+        }
+        val allowed by rememberUpdatedState(!uploading)
+        val dismiss by rememberUpdatedState(onDismiss)
+        val dragScope = rememberCoroutineScope()
+        var dragOffset by remember { mutableFloatStateOf(0f) }
+        var settleJob by remember { mutableStateOf<Job?>(null) }
+        var settling by remember { mutableStateOf(false) }
+        LaunchedEffect(uploading) {
+            if (uploading) {
+                settleJob?.cancelAndJoin()
+                dragOffset = 0f
+            }
+        }
+
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             // Match the ordinary one-post card: square photo plus fixed header/footer.
-            val cardWidth = minOf(maxWidth, 480.dp)
+            val cardWidth = (maxWidth - 40.dp).coerceIn(0.dp, 480.dp)
             val dialogHeight = minOf(cardWidth + 140.dp, maxHeight * 0.86f, 680.dp)
+            val density = LocalDensity.current
+            val cardHeight = with(density) { dialogHeight.toPx() }.coerceAtLeast(1f)
+            val closeDistance = (with(density) { maxHeight.toPx() } + cardHeight) / 2f
+            val resistance = with(density) { 1.dp.toPx() }
+            val drag = rememberDraggableState { delta ->
+                dragOffset = (dragOffset + delta).coerceIn(-cardHeight, closeDistance)
+            }
+            Canvas(Modifier.matchParentSize().pointerInput(Unit) {
+                detectTapGestures { if (allowed) dismiss() }
+            }) {
+                val progress = (dragOffset / closeDistance).coerceIn(0f, 1f)
+                drawRect(Color.Black, alpha = 0.50f * (1f - progress))
+            }
             Surface(
-                modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth()
-                    .height(dialogHeight).locketCenterPopupEntrance(entrance),
+                modifier = Modifier.width(cardWidth).height(dialogHeight)
+                    .draggable(
+                        state = drag,
+                        orientation = Orientation.Vertical,
+                        enabled = !uploading,
+                        startDragImmediately = settling,
+                        onDragStarted = { settleJob?.cancelAndJoin() },
+                        onDragStopped = { velocity ->
+                            if (allowed) {
+                                val close = dragOffset + 0.2f * velocity >= cardHeight / 2f
+                                settleJob?.cancelAndJoin()
+                                settling = true
+                                settleJob = dragScope.launch {
+                                    try {
+                                        animate(
+                                            initialValue = dragOffset,
+                                            targetValue = if (close) closeDistance else 0f,
+                                            initialVelocity = velocity,
+                                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 700f)
+                                        ) { value, _ -> dragOffset = value }
+                                        if (close && allowed) dismiss()
+                                    } finally {
+                                        settling = false
+                                    }
+                                }
+                            } else dragOffset = 0f
+                        }
+                    )
+                    .graphicsLayer {
+                        translationY = if (dragOffset >= 0f) dragOffset else -2.5f * sqrt(-dragOffset * resistance)
+                    }
+                    .locketCenterPopupEntrance(entrance),
                 shape = RoundedCornerShape(28.dp),
                 color = dialogBackground,
                 contentColor = Color.White

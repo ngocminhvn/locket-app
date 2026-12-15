@@ -28,7 +28,6 @@ import androidx.compose.material3.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.ui.draw.drawWithCache
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.TouchAxis
@@ -76,7 +75,7 @@ internal fun HomePagerScreen(
     sharedFriendFilterOpen: Boolean? = null,
     onSharedFriendFilterChange: (Boolean) -> Unit = {},
     tabTransitionProgress: () -> Float = { 1f },
-    onVerticalChromeProgress: (Float) -> Unit = {},
+    sharedChromeMotion: HomeChromeMotion? = null,
     onSettledMoment: (String) -> Unit = {},
     initialMomentId: String? = null,
     pauseCamera: Boolean = false,
@@ -144,13 +143,11 @@ internal fun HomePagerScreen(
     // Shared root nav: 54 dp bar + 11 dp padding on each edge + system inset.
     val cameraFooterHeight = navPadding + 76.dp
     val feedFooterHeight = cameraFooterHeight + (measuredFeedControls.takeIf { it > 0.dp } ?: 84.dp)
-    // Keep shared controls stationary until a page settles. During a drag
-    // only the photo, caption and author scroll with the finger.
+    // Switch controls at the same midpoint as their fade reaches zero.
+    // Keep the settled page as the source for playback and Moment actions.
     val cameraSelected = pagerState.settledPage == 0
     val cameraChrome = pagerState.currentPage == 0
     val feedProgress by remember(pagerState) { derivedStateOf { (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f) } }
-    val crossingCamera = pagerState.isScrollInProgress &&
-        (pagerState.currentPage == 0 || pagerState.settledPage == 0 || pagerState.targetPage == 0)
     val verticalChromeProgress by remember { derivedStateOf { kotlin.math.abs(2f * feedProgress - 1f).coerceIn(0f, 1f) } }
     val cameraControlProgress by remember { derivedStateOf { (1f - 2f * feedProgress).coerceIn(0f, 1f) } }
     val feedControlProgress by remember { derivedStateOf { (2f * feedProgress - 1f).coerceIn(0f, 1f) } }
@@ -180,9 +177,23 @@ internal fun HomePagerScreen(
             reactionEvent = null
         }
     }
-    val palette = rememberAmbientPalette(activeMoment?.thumbnailUrl ?: moments.firstOrNull()?.thumbnailUrl, AmbientMode.HOME)
+    val ambientKey by remember(pagerState) {
+        derivedStateOf {
+            val page = pagerState.currentPage.coerceAtLeast(1)
+            pagerState.layoutInfo.visiblePagesInfo.firstOrNull { it.index == page }?.key as? String
+        }
+    }
+    val ambientMoment = remember(moments, ambientKey) { moments.firstOrNull { it.id == ambientKey } }
+    val ambientTarget = rememberAmbientPaletteTarget(
+        (ambientMoment ?: activeMoment ?: moments.firstOrNull())?.thumbnailUrl, AmbientMode.HOME
+    )
+    val palette = rememberAnimatedAmbientPalette(ambientTarget, AmbientMode.HOME)
     val context = LocalContext.current
-    val cameraColors = AppearancePrefs.cameraColors(AppearancePrefs.cameraTheme(context))
+    val cameraTheme = AppearancePrefs.cameraTheme(context)
+    val cameraPalette = remember(cameraTheme) {
+        val colors = AppearancePrefs.cameraColors(cameraTheme)
+        AmbientPalette(colors.first(), androidx.compose.ui.graphics.lerp(colors.first(), colors.last(), 0.48f), colors.last())
+    }
     // Blend one stationary gradient, shared by the background and both scrims.
     // At either endpoint this is exactly the existing camera/feed theme.
     fun mix(a: Color, b: Color, t: Float): Color = Color(
@@ -190,14 +201,43 @@ internal fun HomePagerScreen(
         green = a.green + (b.green - a.green) * t,
         blue = a.blue + (b.blue - a.blue) * t
     )
-    val backgroundPalette by remember(cameraColors, palette) { derivedStateOf { AmbientPalette(
-        mix(cameraColors.first(), palette.top, feedProgress),
-        mix(mix(cameraColors.first(), cameraColors.last(), 0.48f), palette.middle, feedProgress),
-        mix(cameraColors.last(), palette.bottom, feedProgress)
-    ) } }
-    SideEffect { if (tabActive) onAmbientChange?.invoke(backgroundPalette) }
+    val backgroundPalette by remember(cameraPalette, palette, pagerState) {
+        derivedStateOf {
+            val fraction = feedProgress
+            if (fraction <= 0f) cameraPalette else {
+                val target = palette.value
+                AmbientPalette(
+                    mix(cameraPalette.top, target.top, fraction),
+                    mix(cameraPalette.middle, target.middle, fraction),
+                    mix(cameraPalette.bottom, target.bottom, fraction)
+                )
+            }
+        }
+    }
+    val chromePalette = if (cameraChrome) cameraPalette else ambientTarget
+    val settledPalette = if (cameraSelected) cameraPalette else ambientTarget
+    SideEffect {
+        if (tabActive && !pagerState.isScrollInProgress) onAmbientChange?.invoke(settledPalette)
+    }
+    // Draw and graphics layers share the same pager state without relaying
+    // per-frame progress or color values through the activity composition.
+    DisposableEffect(sharedChromeMotion, tabActive, cameraPalette, palette, pagerState) {
+        val motion = sharedChromeMotion.takeIf { tabActive }
+        val ambientReader = { backgroundPalette }
+        val chromeReader = { verticalChromeProgress }
+        if (motion != null) {
+            motion.palette = ambientReader
+            motion.progress = chromeReader
+        }
+        onDispose {
+            if (motion != null && motion.palette === ambientReader) {
+                motion.palette = null
+                motion.progress = null
+            }
+        }
+    }
     if (tabActive && rollcallOpen) RollcallBrowseDialog(viewModel, currentUser.uid, friends,
-        ambientBase = backgroundPalette.middle) { rollcallOpen = false }
+        ambientBase = chromePalette.middle) { rollcallOpen = false }
     fun backgroundAt(position: Float): Color {
         val y = position.coerceIn(0f, 1f)
         return if (y <= 0.48f) mix(backgroundPalette.top, backgroundPalette.middle, y / 0.48f)
@@ -223,10 +263,6 @@ internal fun HomePagerScreen(
     }
     LaunchedEffect(pagerState.settledPage) { zoomLocked = false; showShare = false }
     BackHandler(enabled = tabActive && showFriendFilter) { setFriendFilter(false) }
-    val chromeProgressCallback by rememberUpdatedState(onVerticalChromeProgress)
-    LaunchedEffect(tabActive, pagerState) {
-        if (tabActive) snapshotFlow { verticalChromeProgress }.collect { chromeProgressCallback(it) }
-    }
     SideEffect {
         if (tabActive) {
             // The filter is a modal overlay, not a route or a camera review.
@@ -307,10 +343,9 @@ internal fun HomePagerScreen(
 
     // One stationary background for both pages. Blend only at the camera boundary;
     // the camera's own theme and the feed palette stay unchanged at rest.
-    PhotoZoomHost(Modifier.fillMaxSize().then(if (onAmbientChange == null) Modifier.drawWithCache {
-        val brush = backgroundPalette.brush()
-        onDrawBehind { drawRect(brush) }
-    } else Modifier).clipToBounds()) {
+    PhotoZoomHost(Modifier.fillMaxSize().then(
+        if (sharedChromeMotion == null) Modifier.ambientBackground { backgroundPalette } else Modifier
+    ).clipToBounds()) {
     VerticalPager(
         state = pagerState,
         beyondViewportPageCount = 1,
@@ -412,7 +447,7 @@ internal fun HomePagerScreen(
                 onZoomChange = { if (pageMoment?.id == activeMoment?.id && pagerState.settledPage == page) zoomLocked = it },
                 openActionsRequested = showShare && selected,
                 onActionsRequestConsumed = { showShare = false },
-                ambientBase = backgroundPalette.middle
+                ambientBase = chromePalette.middle
             )
         }
     }
@@ -480,7 +515,7 @@ internal fun HomePagerScreen(
                 onTitleClick = { if (cameraChrome) onOpenFriends() else setFriendFilter(!showFriendFilter) },
                 dropdownExpanded = showFriendFilter,
                 adaptiveBackground = !cameraChrome,
-                ambientBase = backgroundPalette.top,
+                ambientBase = chromePalette.top,
                 onAvatarClick = onOpenProfile,
                 showAvatar = !sharedProfileAvatar,
                 transitionProgress = { verticalChromeProgress },
@@ -500,8 +535,8 @@ internal fun HomePagerScreen(
                 key(activeMoment.id) {
                     when {
                         currentUser.uid.isBlank() || activeMoment.userUid.isBlank() -> Spacer(Modifier.height(58.dp))
-                        activeMoment.userUid == currentUser.uid -> OwnMomentActivityBar(viewModel, activeMoment, backgroundPalette)
-                        else -> MomentReactionBar(viewModel, activeMoment, backgroundPalette.bottom) { emoji ->
+                        activeMoment.userUid == currentUser.uid -> OwnMomentActivityBar(viewModel, activeMoment, chromePalette)
+                        else -> MomentReactionBar(viewModel, activeMoment, chromePalette.bottom) { emoji ->
                             reactionEvent = activeMoment.id to emoji
                             reactionSerial++
                         }
@@ -529,7 +564,7 @@ internal fun HomePagerScreen(
             visible = showFriendFilter,
             onSelectFriend = { viewModel.selectFriend(it); setFriendFilter(false) },
             onDismiss = { setFriendFilter(false) },
-            ambientBase = backgroundPalette.middle
+            ambientBase = chromePalette.middle
         )
     }
     }

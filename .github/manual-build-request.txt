@@ -1,2 +1,2 @@
-Build Dev: replace previous build, restore viewed Moment on Home reselect
-Source: f3365421813e6f8eb2c1c3524de4b1f5bfa78398
+Build Dev: Home ambient and chrome, chat scroll and composer, Rollcall gesture and shutter feedback
+Base: 7326d2a581e696b4c64c83a52e686ecf44a4dfdb

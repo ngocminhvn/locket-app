@@ -1,6 +1,10 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,9 +24,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -133,25 +151,128 @@ internal fun ChatComposer(
                 }
             }
         )
-        if (value.isNotBlank()) {
-            IconButton(onClick = { onSendText(value) }, enabled = !sending, modifier = Modifier.size(36.dp)) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = if (sending) 0.4f else 0.9f)),
+        ChatComposerActions(value.isNotBlank(), showQuickEmojis, sending,
+            { onSendText(value) }, onQuickEmoji, onMoreEmojis)
+    }
+}
+
+@Composable
+private fun ChatComposerActions(
+    hasText: Boolean,
+    showQuickEmojis: Boolean,
+    sending: Boolean,
+    onSend: () -> Unit,
+    onQuickEmoji: (String) -> Unit,
+    onMoreEmojis: () -> Unit
+) {
+    val width = animateDpAsState(
+        if (hasText) 36.dp else if (showQuickEmojis) 136.dp else 0.dp,
+        tween(150), label = "composer actions width"
+    )
+    val sendAlpha = animateFloatAsState(if (hasText) 1f else 0f, tween(150), label = "send alpha")
+    val sendVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value > 0f } }
+    val emojisVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value < 1f } }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val actionWidth = width.value.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+            val actions = measurable.measure(constraints.copy(minWidth = actionWidth, maxWidth = actionWidth))
+            layout(actions.width, actions.height) { actions.placeRelative(0, 0) }
+        }.clipToBounds(),
+        contentAlignment = Alignment.CenterEnd
+    ) {
+        if (showQuickEmojis && (!hasText || emojisVisible)) {
+            Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                .width(136.dp).graphicsLayer { alpha = 1f - sendAlpha.value }) {
+                for (emoji in listOf("🔥", "💛", "😍")) {
+                    Box(Modifier.size(34.dp).clip(CircleShape)
+                        .clickable(enabled = !hasText && !sending) { onQuickEmoji(emoji) },
+                        contentAlignment = Alignment.Center) {
+                        Text(emoji, fontSize = 27.sp)
+                    }
+                }
+                IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f))
+                }
+            }
+        }
+        if (hasText || sendVisible) {
+            IconButton(onClick = onSend, enabled = hasText && !sending,
+                modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+                    .size(36.dp).graphicsLayer { alpha = sendAlpha.value }) {
+                Box(Modifier.size(28.dp).clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (sending) 0.4f else 0.9f)),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color.Black, modifier = Modifier.size(20.dp))
                 }
             }
-        } else if (showQuickEmojis) {
-            for (emoji in listOf("🔥", "💛", "😍")) {
-                Box(Modifier.size(34.dp).clip(CircleShape).clickable(enabled = !sending) { onQuickEmoji(emoji) },
-                    contentAlignment = Alignment.Center) {
-                    Text(emoji, fontSize = 27.sp)
-                }
-            }
-            IconButton(onClick = onMoreEmojis, enabled = !sending, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f))
-            }
         }
     }
+}
+
+@Composable
+internal fun rememberUnseenChatMessage(
+    conversation: Any,
+    listState: LazyListState,
+    headKey: String?,
+    headTime: Long,
+    ownMessage: Boolean,
+    previousHeadStillPresent: (String) -> Boolean
+): Boolean {
+    val bottomSlop = with(LocalDensity.current) { 40.dp.roundToPx() }
+    val anchor = remember(conversation, listState) { ChatMessageAnchor() }
+    LaunchedEffect(anchor, bottomSlop) {
+        snapshotFlow {
+            !listState.isScrollInProgress && listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset <= bottomSlop
+        }.collect { atBottom ->
+            if (atBottom) anchor.hasUnseenMessage = false
+        }
+    }
+
+    // Before the list remeasures, use its old viewport to decide whether to
+    // pin the newly prepended row. Otherwise, let the lazy list keep its key.
+    SideEffect {
+        val previous = anchor.headKey
+        if (headKey != previous) {
+            val appended = previous != null &&
+                (headTime > anchor.headTime || (headTime == anchor.headTime && previousHeadStillPresent(previous)))
+            if (headKey == null) {
+                anchor.hasUnseenMessage = false
+            } else if (previous == null || appended) {
+                val atBottom = listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset <= bottomSlop && !listState.isScrollInProgress
+                if (previous == null || ownMessage || atBottom) {
+                    listState.requestScrollToItem(0)
+                    anchor.hasUnseenMessage = false
+                } else {
+                    anchor.hasUnseenMessage = true
+                }
+            }
+            anchor.headKey = headKey
+            anchor.headTime = headTime
+        }
+    }
+    return anchor.hasUnseenMessage
+}
+
+private class ChatMessageAnchor {
+    var headKey: String? = null
+    var headTime: Long = 0L
+    var hasUnseenMessage by mutableStateOf(false)
+}
+
+@Composable
+internal fun NewChatMessagePill(listState: LazyListState, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
+    Text(
+        text = "Tin nhắn mới ↓",
+        color = Color.White,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.clip(CircleShape).background(Color(0xFF29282D))
+            .clickable { scope.launch { listState.animateScrollToItem(0) } }
+            .padding(horizontal = 14.dp, vertical = 9.dp)
+    )
 }
 
 
