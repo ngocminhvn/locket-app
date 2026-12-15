@@ -517,6 +517,7 @@ class MainActivity : ComponentActivity() {
                             if (target != null) {
                                 kotlinx.coroutines.withTimeoutOrNull(5_000L) { viewModel.refreshConversations(force = true) }
                                 viewModel.conversations.value.firstOrNull { it.id == target }?.friend?.let {
+                                    viewModel.openChat(it.uid)
                                     activeChatFriend = it
                                     currentScreen = "chat_detail"
                                 }
@@ -1127,6 +1128,10 @@ class MainActivity : ComponentActivity() {
                                             ConversationsScreen(viewModel = viewModel,
                                                 onNavigate = { currentScreen = it },
                                                 onOpenChatDetail = { friend ->
+                                                    // Start loading (RAM copy publishes
+                                                    // synchronously) before the route
+                                                    // transition, not after it.
+                                                    viewModel.openChat(friend.uid)
                                                     activeChatFriend = friend
                                                     currentScreen = "chat_detail"
                                                 },

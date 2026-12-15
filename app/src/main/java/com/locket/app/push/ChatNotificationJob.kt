@@ -92,13 +92,16 @@ class ChatNotificationJob : JobService() {
         val conversation = conversations.firstOrNull { it.id == conversationId }
         if (conversation == null) {
             // The list may still be stale; keep the provisional alert instead of
-            // deleting a notification the user may not have seen yet.
+            // deleting a notification the user may not have seen yet. Still
+            // warm the message cache so opening the chat is instant.
             android.util.Log.i(TAG, "Chat push deferred: conversation not in list")
+            prefetchMessages(app, api, owner, conversationId) { active() }
             return true
         }
         val lastMessageAt = conversation.lastMessageAtMs
         if (lastMessageAt == null) {
             android.util.Log.i(TAG, "Chat push deferred: conversation has no timestamp")
+            prefetchMessages(app, api, owner, conversationId) { active() }
             return true
         }
         val key = "$SEEN_PREFIX$conversationId"
@@ -122,12 +125,14 @@ class ChatNotificationJob : JobService() {
                 false -> {
                     app.cancelChatMessage(conversationId)
                     android.util.Log.i(TAG, "Chat push skipped: latest message is own")
+                    prefetchMessages(app, api, owner, conversationId) { active() }
                     return true
                 }
                 null -> {
                     // Keep the provisional alert. The API read was inconclusive,
                     // so a second notification would risk a duplicate.
                     android.util.Log.i(TAG, "Chat push deferred: latest message unknown")
+                    prefetchMessages(app, api, owner, conversationId) { active() }
                     return true
                 }
             }
@@ -144,7 +149,25 @@ class ChatNotificationJob : JobService() {
         // Record even while visible: the realtime notifier owns that case, and
         // the same message must not alert again after the app is backgrounded.
         if (active()) session.writeAux(owner, key, lastMessageAt.toString())
+        // Notification is already posted; warm the cache afterwards so the
+        // tap opens an already-loaded conversation, like the original app's
+        // push-prefetch syncConversation.
+        prefetchMessages(app, api, owner, conversationId) { active() }
         return true
+    }
+
+    /** Fetch the latest page into Room without marking anything read. */
+    private suspend fun prefetchMessages(
+        app: LocketApplication,
+        api: LocketApiClient,
+        owner: String,
+        conversationId: String,
+        active: () -> Boolean
+    ) {
+        if (!active()) return
+        val page = api.fetchChatMessages(conversationId, pageSize = 50).getOrNull() ?: return
+        if (!active() || page.messages.isEmpty()) return
+        app.cache.applyChatChanges(owner, conversationId, page.messages)
     }
 
     private suspend fun latestMessageIsIncoming(

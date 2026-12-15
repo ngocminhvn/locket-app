@@ -270,6 +270,21 @@ class LocketViewModel(
     private var lastConversationSync = 0L
     private val chatRefreshedAt = mutableMapOf<String, Long>()
     private val chatPagination = mutableMapOf<String, String?>()
+    // Last message timestamp already warmed by prefetch, per conversation.
+    private val chatPrefetchedThrough = mutableMapOf<String, Long>()
+    private var chatPrefetchJob: Job? = null
+    // Bounded in-memory copy of recently opened/prefetched conversations so
+    // reopening a chat renders on the first frame instead of waiting for the
+    // Room flow to emit again. Room stays the persistent source of truth and
+    // overwrites this as soon as it emits. Cleared on logout/account switch.
+    private val chatRamCache = LinkedHashMap<String, List<ChatMessage>>()
+
+    private fun rememberChatRam(conversationId: String, messages: List<ChatMessage>) {
+        if (messages.isEmpty()) return
+        chatRamCache.remove(conversationId)
+        chatRamCache[conversationId] = messages.takeLast(100)
+        while (chatRamCache.size > 8) chatRamCache.remove(chatRamCache.keys.first())
+    }
     private val chatReceiptsSentThrough = mutableMapOf<String, Long>()
     fun sendsReadReceipts(owner: String): Boolean = sessionManager.readAux(owner, "read-receipts-disabled") != "true"
     fun setSendsReadReceipts(owner: String, enabled: Boolean) {
@@ -1232,6 +1247,7 @@ class LocketViewModel(
         chatStart.flatMapLatest { cache.observeChatMessages(conversationId, it) }
             .onEach { if (activeAccount(account) && _activeConversationId.value == conversationId) {
                 _chatMessages.value = it
+                rememberChatRam(conversationId, it)
                 recordDirectRead(account, conversationId, it)
                 activeFriendUid?.let { friend -> reconcilePending(friend, it) }
                 if (it.isNotEmpty()) _isChatLoading.value = false
@@ -1829,7 +1845,10 @@ class LocketViewModel(
                         }
                     }
                     launch { refreshFriendsNow(account) }
-                    launch { refreshConversations(force = false) }
+                    launch {
+                        refreshConversations(force = false)
+                        if (activeAccount(account)) prefetchRecentChats()
+                    }
                 }
             } finally {
                 _isSyncing.value = false
@@ -1937,10 +1956,24 @@ class LocketViewModel(
     }
 
     fun openChat(friendUid: String) {
+        // Entry points may start the open before the chat screen composes
+        // (list tap, push route); the screen's own call must not restart it.
+        if (activeFriendUid == friendUid &&
+            (chatOpenJob?.isActive == true || _activeConversationId.value != null)) return
         closeChat()
         activeFriendUid = friendUid
         val account = sessionManager.currentUser.uid
-        _isChatLoading.value = true
+        // Publish the in-memory copy synchronously so the first frame already
+        // shows messages; Room and network reconcile behind it.
+        val knownId = _conversations.value.firstOrNull { it.friend.uid == friendUid }?.id
+        val ram = knownId?.let { chatRamCache[it] }
+        if (knownId != null && !ram.isNullOrEmpty()) {
+            _activeConversationId.value = knownId
+            _chatMessages.value = ram
+            _isChatLoading.value = false
+        } else {
+            _isChatLoading.value = true
+        }
         chatOpenJob = viewModelScope.launch {
             try {
                 cacheReady.await()
@@ -2004,6 +2037,66 @@ class LocketViewModel(
                 android.util.Log.w("LocketChat", "Unable to open conversation: " + e.javaClass.simpleName)
             } finally {
                 if (activeFriendUid == friendUid) _isChatLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Warm the newest direct conversations before the user opens them, the
+     * same idea as the original app's push-prefetch syncConversation: fetch
+     * the latest page into Room (and the RAM copy) without marking anything
+     * read. Bounded and single-flight; a conversation is skipped when its
+     * latest message is already warmed or it was refreshed moments ago.
+     */
+    fun prefetchRecentChats() {
+        if (chatPrefetchJob?.isActive == true) return
+        val account = sessionManager.currentUser.uid
+        if (account.isBlank() || !activeAccount(account)) return
+        chatPrefetchJob = viewModelScope.launch {
+            try {
+                cacheReady.await()
+                cacheClearJob?.join()
+                if (!activeAccount(account)) return@launch
+                val targets = _conversations.value
+                    .sortedWith(compareByDescending<Conversation> { it.lastMessageAtMs }.thenBy { it.id })
+                    .take(6)
+                    .filter { conv ->
+                        val lastMessageAt = conv.lastMessageAtMs
+                        conv.id != _activeConversationId.value &&
+                            (chatRefreshedAt[conv.id]?.let { now() - it >= 60_000L } ?: true) &&
+                            (if (lastMessageAt == null) conv.id !in chatPrefetchedThrough
+                             else (chatPrefetchedThrough[conv.id] ?: Long.MIN_VALUE) < lastMessageAt)
+                    }
+                if (targets.isEmpty()) return@launch
+                if (!apiClient.ensureFreshToken()) return@launch
+                for (conv in targets) {
+                    if (!activeAccount(account)) return@launch
+                    val page = apiClient.fetchChatMessages(conv.id, pageSize = 50).getOrNull() ?: continue
+                    if (!activeAccount(account)) return@launch
+                    chatSyncLock.withLock {
+                        if (!activeAccount(account)) return@withLock
+                        applyChatDelta(account, conv.id, page.messages)
+                        if (!chatPagination.containsKey(conv.id)) {
+                            chatPagination[conv.id] = page.nextPageToken
+                        }
+                        chatRefreshedAt[conv.id] = now()
+                        chatPrefetchedThrough[conv.id] = conv.lastMessageAtMs
+                            ?: page.messages.maxOfOrNull { it.createdAtMs } ?: 0L
+                        val excluded = chatTombstones[conv.id].orEmpty()
+                        // Page first so distinctBy keeps the fresh copy of a
+                        // message whose reaction/text changed since caching.
+                        val merged = ((page.messages + chatRamCache[conv.id].orEmpty())
+                            .filterNot { it.id in excluded })
+                            .distinctBy { it.id }
+                            .sortedWith(compareBy<ChatMessage> { it.createdAtMs }.thenBy { it.id })
+                            .takeLast(100)
+                        rememberChatRam(conv.id, merged)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("LocketChat", "Chat prefetch failed: " + e.javaClass.simpleName)
             }
         }
     }
@@ -3507,6 +3600,8 @@ class LocketViewModel(
     // Called from outside viewModelScope; drain every owned request before
     // changing credentials. Durable unsent media is retained for its owner.
     internal suspend fun stopForAccountChange() {
+        chatRamCache.clear()
+        chatPrefetchedThrough.clear()
         setForeground(false)
         _isLoggedIn.value = false
         apiClient.invalidateAccountSession()
@@ -3580,6 +3675,9 @@ class LocketViewModel(
         _momentViewErrors.value = emptyMap()
         _momentViewsLoading.value = emptySet()
         lastConversationSync = 0L
+        chatPrefetchJob?.cancel(); chatPrefetchJob = null
+        chatRamCache.clear()
+        chatPrefetchedThrough.clear()
         chatRefreshedAt.clear()
         chatPagination.clear()
         chatReceiptsSentThrough.clear()
