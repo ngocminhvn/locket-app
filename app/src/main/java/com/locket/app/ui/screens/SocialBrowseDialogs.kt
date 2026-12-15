@@ -220,6 +220,7 @@ internal fun GroupsBrowseDialog(
     embedded: Boolean = false,
     routeActive: Boolean = true,
     routeSettled: Boolean = true,
+    externalChatBack: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val api = viewModel.apiClient
@@ -827,7 +828,11 @@ internal fun GroupsBrowseDialog(
     }
 
     if (embedded) {
-        androidx.activity.compose.BackHandler(enabled = routeActive) { back() }
+        // Let the host drive predictive back only from the root conversation.
+        // Busy operations and group subpages retain their original back behavior.
+        androidx.activity.compose.BackHandler(
+            enabled = routeActive && (!externalChatBack || screen != "chat" || busy)
+        ) { back() }
         groupContent()
     } else {
         Dialog(
