@@ -79,12 +79,7 @@ fun ConversationsScreen(
         }
     }
 
-    // The ViewModel owns the foreground realtime listener and REST reconnect fallback.
-    // Entering this tab renders cached state and warms the newest chats so
-    // opening one does not wait on the network.
-    LaunchedEffect(canLoad, liveConversations) {
-        if (canLoad) viewModel.prefetchRecentChats()
-    }
+    // Render the shared conversation cache. Message history is loaded only on open.
 
     // Conversations strictly from live server data or friends list (No demo data)
     val conversations = remember(liveConversations, friends) {

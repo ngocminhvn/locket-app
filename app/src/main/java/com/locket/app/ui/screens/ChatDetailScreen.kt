@@ -10,10 +10,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.ContentCopy
@@ -176,8 +172,7 @@ fun ChatDetailScreen(
             pendingHere.asReversed().map { ChatDisplayRow(pending = it) })
             .sortedByDescending { it.timestamp }
     }
-    // Fade in the first available batch once; live updates and older pages keep
-    // the existing list visible, with no loading row or repeated animation.
+    // Animate only genuinely new live rows, never fade the entire cached chat on opening.
     val head = chatRows.firstOrNull()
     val headMotion = rememberLiveHeadMotion(
         scopeKey = myUid to friend.uid,
@@ -191,12 +186,6 @@ fun ChatDetailScreen(
         active = chatOpened && chatSettled && !isChatLoading
     )
     val hasChatRows = chatRows.isNotEmpty()
-    val messageAlpha = remember(friend.uid) { Animatable(if (hasChatRows) 1f else 0f) }
-    LaunchedEffect(friend.uid, hasChatRows) {
-        if (hasChatRows && messageAlpha.value < 1f) {
-            messageAlpha.animateTo(1f, tween(durationMillis = 140, easing = LinearOutSlowInEasing))
-        }
-    }
     // Rows are newest-first, so the chronologically previous message is the
     // next row. A time header sits on the first message of each new day.
     val timeHeaderKeys = remember(chatRows) {
@@ -341,7 +330,6 @@ fun ChatDetailScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = messageAlpha.value }
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
                     contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),

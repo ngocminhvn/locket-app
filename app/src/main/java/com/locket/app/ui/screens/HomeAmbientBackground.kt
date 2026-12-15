@@ -215,7 +215,8 @@ internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
     } else AvatarProfiles.Source(avatarUrl.orEmpty())
     val size = AvatarImages.bucketPx(64f, LocalDensity.current.density)
     val cacheKey = "chat-avatar:${account?.uid}:${account?.generation}:${uid.orEmpty()}:${source.url}"
-    var tint by remember(cacheKey) { mutableStateOf(chatAvatarTintCache.get(cacheKey) ?: LocketBlack) }
+    val entryTint = LocalAvatarFallbackBackground.current ?: LocketBlack
+    var tint by remember(cacheKey) { mutableStateOf(chatAvatarTintCache.get(cacheKey) ?: entryTint) }
     LaunchedEffect(account, uid, source, size, active) {
         if (!active || account == null || !profiles.isActive(account) || !source.url.startsWith("https://")) return@LaunchedEffect
         if (chatAvatarTintCache.get(cacheKey) != null) return@LaunchedEffect

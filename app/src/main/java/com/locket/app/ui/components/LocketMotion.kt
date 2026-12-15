@@ -128,6 +128,22 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
     }
 }
 
+/** Opaque chat push/pop: never crossfade two full-screen surfaces over black. */
+internal fun locketChatRoute(forward: Boolean): ContentTransform {
+    val duration = 240
+    return if (forward) {
+        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
+            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 }).apply {
+            targetContentZIndex = 1f
+        }
+    } else {
+        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 } togetherWith
+            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
+            targetContentZIndex = -1f
+        }
+    }
+}
+
 /** One content entrance; never keep a second interactive form alive. */
 @Composable
 internal fun rememberLocketContentEntrance(key: Any?): State<Float> {

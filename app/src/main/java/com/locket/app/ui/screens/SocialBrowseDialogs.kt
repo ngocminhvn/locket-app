@@ -110,6 +110,7 @@ import com.locket.app.ui.theme.LocketYellow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -237,7 +238,8 @@ internal fun GroupsBrowseDialog(
     var observedGroupVersion by remember(owner) { mutableLongStateOf(groupEventVersion) }
     var groups by remember(owner) { mutableStateOf(sharedGroups.orEmpty().sortedByDescending { it.long("last_updated_at") }) }
     var id by remember(owner, initialGroupId) { mutableStateOf(initialGroupId) }
-    var records by remember(owner, id) { mutableStateOf<List<JsonObject>>(emptyList()) }
+    val cachedChat = remember(owner, id) { viewModel.cachedGroupChat(owner, id) }
+    var records by remember(owner, id) { mutableStateOf(cachedChat?.records.orEmpty()) }
     var screen by remember(owner, startCreate, initialGroupId) {
         mutableStateOf(
             when {
@@ -260,7 +262,8 @@ internal fun GroupsBrowseDialog(
     var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
     var showEmojiSheet by remember { mutableStateOf(false) }
     var mutePending by remember(owner, id) { mutableStateOf(false) }
-    var cursor by remember(owner, id) { mutableStateOf<Long?>(null) }
+    var cursor by remember(owner, id) { mutableStateOf(cachedChat?.cursor) }
+    val messageLoadLock = remember(owner, id) { kotlinx.coroutines.sync.Mutex() }
 
     val groupHead = records.firstOrNull()
     val groupHeadMotion = rememberLiveHeadMotion(
@@ -268,9 +271,9 @@ internal fun GroupsBrowseDialog(
         headKey = groupHead?.string("id"),
         headTimestamp = normalizeGroupTimestampMs(groupHead?.long("created_at")),
         eligible = groupHead?.obj("content")?.string("type") == "text",
-        active = screen == "chat" && id != null
+        active = routeActive && screen == "chat" && id != null
     )
-    val shownThrough = if (screen == "chat") records.firstOrNull()?.let {
+    val shownThrough = if (routeActive && screen == "chat") records.firstOrNull()?.let {
         normalizeGroupTimestampMs(it.long("created_at"))
     } ?: 0L else 0L
     LaunchedEffect(owner, id, shownThrough) {
@@ -278,8 +281,8 @@ internal fun GroupsBrowseDialog(
         if (shownThrough > 0) viewModel.recordGroupRead(owner, active, shownThrough)
     }
 
-    DisposableEffect(owner, id, screen) {
-        val entry = id?.takeIf { screen == "chat" || screen == "info" || screen == "add" }?.let {
+    DisposableEffect(owner, id, screen, routeActive) {
+        val entry = id?.takeIf { routeActive && (screen == "chat" || screen == "info" || screen == "add") }?.let {
             com.locket.app.push.ActivePushGroup.Entry(owner, it)
         }
         if (entry != null) com.locket.app.push.ActivePushGroup.current = entry
@@ -419,7 +422,8 @@ internal fun GroupsBrowseDialog(
         }
     }
 
-    suspend fun loadMessages(active: String, before: Long? = null) {
+    suspend fun loadMessages(active: String, before: Long? = null) = messageLoadLock.withLock {
+        if (!routeActive || id != active) return@withLock
         val args = JsonObject().apply {
             addProperty("group_id", active); addProperty("limit", 50)
             before?.let { addProperty("before_timestamp", it) }
@@ -439,12 +443,20 @@ internal fun GroupsBrowseDialog(
             records = (incoming + records).filter { it.string("id") != null && it.string("id") !in removed }
                 .distinctBy { it.string("id") }.sortedByDescending { it.long("created_at") ?: 0L }
             if (before != null || cursor == null) cursor = data.long("before_timestamp")?.takeIf { before == null || it < before }
+            viewModel.rememberGroupChat(owner, active, records, cursor)
         }.onFailure { if (id == active) groupFailure(it.message) { revision++ } }
     }
 
     val needsGroupUpdates = !startCreate || id != null
-    LaunchedEffect(owner, id, revision, needsGroupUpdates) {
-        if (!needsGroupUpdates) return@LaunchedEffect
+    LaunchedEffect(owner, id, revision, needsGroupUpdates, routeActive) {
+        if (!needsGroupUpdates || !routeActive) return@LaunchedEffect
+        // The shared foreground listener owns the group list. On ordinary open,
+        // use its existing membership snapshot and fetch only this group's messages.
+        val opening = id
+        if (revision == 0 && opening != null && groups.any { it.string("id") == opening }) {
+            loadMessages(opening)
+            return@LaunchedEffect
+        }
         viewModel.refreshGroupRows(owner).onSuccess { rows ->
             groups = rows.sortedByDescending { it.long("last_updated_at") }
             val active = id
@@ -455,8 +467,8 @@ internal fun GroupsBrowseDialog(
     }
 
     // One foreground group socket is shared with the conversation list and camera.
-    LaunchedEffect(owner, groupEventVersion, needsGroupUpdates) {
-        if (!needsGroupUpdates || observedGroupVersion == groupEventVersion) return@LaunchedEffect
+    LaunchedEffect(owner, groupEventVersion, needsGroupUpdates, routeActive) {
+        if (!needsGroupUpdates || !routeActive || observedGroupVersion == groupEventVersion) return@LaunchedEffect
         observedGroupVersion = groupEventVersion
         val rows = sharedGroups ?: return@LaunchedEffect
         groups = rows.sortedByDescending { it.long("last_updated_at") }
@@ -1232,7 +1244,10 @@ internal fun GroupsBrowseDialog(
                             addProperty("type", "deleteMessage")
                             addProperty("group_id", active)
                             addProperty("message_id", messageId)
-                        }) { records = records.filterNot { it.string("id") == messageId } }
+                        }) {
+                            records = records.filterNot { it.string("id") == messageId }
+                            viewModel.forgetGroupChat(owner, active)
+                        }
                     }
                 ) { Text("Thu hồi", color = yellow) }
             },
@@ -1262,6 +1277,7 @@ internal fun GroupsBrowseDialog(
                             addProperty("fully_remove_self", true)
                         }) {
                             groups = groups.filterNot { it.string("id") == active }
+                            viewModel.forgetGroupChat(owner, active)
                             if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
                         }
                     }

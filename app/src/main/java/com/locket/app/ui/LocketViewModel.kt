@@ -270,20 +270,17 @@ class LocketViewModel(
     private var lastConversationSync = 0L
     private val chatRefreshedAt = mutableMapOf<String, Long>()
     private val chatPagination = mutableMapOf<String, String?>()
-    // Last message timestamp already warmed by prefetch, per conversation.
-    private val chatPrefetchedThrough = mutableMapOf<String, Long>()
-    private var chatPrefetchJob: Job? = null
-    // Bounded in-memory copy of recently opened/prefetched conversations so
+    // Bounded in-memory copy of recently opened conversations so
     // reopening a chat renders on the first frame instead of waiting for the
     // Room flow to emit again. Room stays the persistent source of truth and
     // overwrites this as soon as it emits. Cleared on logout/account switch.
     private val chatRamCache = LinkedHashMap<String, List<ChatMessage>>()
 
     private fun rememberChatRam(conversationId: String, messages: List<ChatMessage>) {
-        if (messages.isEmpty()) return
         chatRamCache.remove(conversationId)
+        if (messages.isEmpty()) return
         chatRamCache[conversationId] = messages.takeLast(100)
-        while (chatRamCache.size > 8) chatRamCache.remove(chatRamCache.keys.first())
+        while (chatRamCache.size > 4) chatRamCache.remove(chatRamCache.keys.first())
     }
     private val chatReceiptsSentThrough = mutableMapOf<String, Long>()
     fun sendsReadReceipts(owner: String): Boolean = sessionManager.readAux(owner, "read-receipts-disabled") != "true"
@@ -930,6 +927,28 @@ class LocketViewModel(
         }
     )
     internal val groupRows = _groupRows.asStateFlow()
+    // Only conversations the user actually opened; no background message downloads.
+    internal data class GroupChatRam(val records: List<JsonObject>, val cursor: Long?)
+    private val groupChatRam = LinkedHashMap<String, GroupChatRam>()
+
+    internal fun cachedGroupChat(owner: String, id: String?): GroupChatRam? {
+        if (id == null || !activeAccount(owner) ||
+            _groupRows.value.orEmpty().none { it.get("id")?.takeIf { value -> value.isJsonPrimitive }?.asString == id }) return null
+        return groupChatRam[id]
+    }
+
+    internal fun rememberGroupChat(owner: String, id: String, records: List<JsonObject>, cursor: Long?) {
+        if (!activeAccount(owner) || _groupRows.value.orEmpty().none { it.get("id")?.takeIf { value -> value.isJsonPrimitive }?.asString == id }) return
+        // Don't retain a partially truncated history with the wrong pagination cursor.
+        groupChatRam.remove(id)
+        if (records.size > 100) return
+        if (records.isNotEmpty()) groupChatRam[id] = GroupChatRam(records, cursor)
+        while (groupChatRam.size > 3) groupChatRam.remove(groupChatRam.keys.first())
+    }
+
+    internal fun forgetGroupChat(owner: String, id: String) {
+        if (activeAccount(owner)) groupChatRam.remove(id)
+    }
     private val _unreadGroupIds = MutableStateFlow(groupUnreadIds(sessionManager.currentUser.uid, _groupRows.value.orEmpty()))
     internal val unreadGroupIds = _unreadGroupIds.asStateFlow()
 
@@ -1008,6 +1027,7 @@ class LocketViewModel(
             return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
         }
         result.onSuccess { rows ->
+            groupChatRam.keys.retainAll(rows.mapNotNull { it.get("id")?.asString }.toSet())
             if (_groupRows.value != rows) {
                 _groupRows.value = rows
                 _unreadGroupIds.value = groupUnreadIds(account, rows)
@@ -1845,10 +1865,7 @@ class LocketViewModel(
                         }
                     }
                     launch { refreshFriendsNow(account) }
-                    launch {
-                        refreshConversations(force = false)
-                        if (activeAccount(account)) prefetchRecentChats()
-                    }
+                    launch { refreshConversations(force = false) }
                 }
             } finally {
                 _isSyncing.value = false
@@ -2037,66 +2054,6 @@ class LocketViewModel(
                 android.util.Log.w("LocketChat", "Unable to open conversation: " + e.javaClass.simpleName)
             } finally {
                 if (activeFriendUid == friendUid) _isChatLoading.value = false
-            }
-        }
-    }
-
-    /**
-     * Warm the newest direct conversations before the user opens them, the
-     * same idea as the original app's push-prefetch syncConversation: fetch
-     * the latest page into Room (and the RAM copy) without marking anything
-     * read. Bounded and single-flight; a conversation is skipped when its
-     * latest message is already warmed or it was refreshed moments ago.
-     */
-    fun prefetchRecentChats() {
-        if (chatPrefetchJob?.isActive == true) return
-        val account = sessionManager.currentUser.uid
-        if (account.isBlank() || !activeAccount(account)) return
-        chatPrefetchJob = viewModelScope.launch {
-            try {
-                cacheReady.await()
-                cacheClearJob?.join()
-                if (!activeAccount(account)) return@launch
-                val targets = _conversations.value
-                    .sortedWith(compareByDescending<Conversation> { it.lastMessageAtMs }.thenBy { it.id })
-                    .take(6)
-                    .filter { conv ->
-                        val lastMessageAt = conv.lastMessageAtMs
-                        conv.id != _activeConversationId.value &&
-                            (chatRefreshedAt[conv.id]?.let { now() - it >= 60_000L } ?: true) &&
-                            (if (lastMessageAt == null) conv.id !in chatPrefetchedThrough
-                             else (chatPrefetchedThrough[conv.id] ?: Long.MIN_VALUE) < lastMessageAt)
-                    }
-                if (targets.isEmpty()) return@launch
-                if (!apiClient.ensureFreshToken()) return@launch
-                for (conv in targets) {
-                    if (!activeAccount(account)) return@launch
-                    val page = apiClient.fetchChatMessages(conv.id, pageSize = 50).getOrNull() ?: continue
-                    if (!activeAccount(account)) return@launch
-                    chatSyncLock.withLock {
-                        if (!activeAccount(account)) return@withLock
-                        applyChatDelta(account, conv.id, page.messages)
-                        if (!chatPagination.containsKey(conv.id)) {
-                            chatPagination[conv.id] = page.nextPageToken
-                        }
-                        chatRefreshedAt[conv.id] = now()
-                        chatPrefetchedThrough[conv.id] = conv.lastMessageAtMs
-                            ?: page.messages.maxOfOrNull { it.createdAtMs } ?: 0L
-                        val excluded = chatTombstones[conv.id].orEmpty()
-                        // Page first so distinctBy keeps the fresh copy of a
-                        // message whose reaction/text changed since caching.
-                        val merged = ((page.messages + chatRamCache[conv.id].orEmpty())
-                            .filterNot { it.id in excluded })
-                            .distinctBy { it.id }
-                            .sortedWith(compareBy<ChatMessage> { it.createdAtMs }.thenBy { it.id })
-                            .takeLast(100)
-                        rememberChatRam(conv.id, merged)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("LocketChat", "Chat prefetch failed: " + e.javaClass.simpleName)
             }
         }
     }
@@ -3601,7 +3558,7 @@ class LocketViewModel(
     // changing credentials. Durable unsent media is retained for its owner.
     internal suspend fun stopForAccountChange() {
         chatRamCache.clear()
-        chatPrefetchedThrough.clear()
+        groupChatRam.clear()
         setForeground(false)
         _isLoggedIn.value = false
         apiClient.invalidateAccountSession()
@@ -3648,6 +3605,7 @@ class LocketViewModel(
         inboxListenJob?.cancel(); inboxListenJob = null
         groupListenJob?.cancel(); groupListenJob = null
         _groupRows.value = null
+        groupChatRam.clear()
         _unreadGroupIds.value = emptySet()
         _groupMemberProfiles.value = emptyMap()
         groupProfileAttempts.clear()
@@ -3675,9 +3633,7 @@ class LocketViewModel(
         _momentViewErrors.value = emptyMap()
         _momentViewsLoading.value = emptySet()
         lastConversationSync = 0L
-        chatPrefetchJob?.cancel(); chatPrefetchJob = null
         chatRamCache.clear()
-        chatPrefetchedThrough.clear()
         chatRefreshedAt.clear()
         chatPagination.clear()
         chatReceiptsSentThrough.clear()

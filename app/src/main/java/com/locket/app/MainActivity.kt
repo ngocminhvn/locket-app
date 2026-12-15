@@ -43,6 +43,7 @@ import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
+import com.locket.app.ui.components.locketChatRoute
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
@@ -678,7 +679,9 @@ class MainActivity : ComponentActivity() {
                                         slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
                                         targetContentZIndex = -1f
                                     }
-                                else -> locketHorizontalRoute(targetState in listOf("direct", "group", "friends", "login"))
+                                targetState in listOf("direct", "group") -> locketChatRoute(forward = true)
+                                initialState in listOf("direct", "group") && targetState == "base" -> locketChatRoute(forward = false)
+                                else -> locketHorizontalRoute(targetState in listOf("friends", "login"))
                             }
                         }
                     ) { surfaceRoute ->
@@ -687,7 +690,7 @@ class MainActivity : ComponentActivity() {
                             isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
                         }
                     ) {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().background(if (surfaceRoute in listOf("direct", "group")) mainAmbient.middle else LocketBlack)) {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {
@@ -920,8 +923,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     LocketProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
-                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp)
-                                            .locketHeaderTransition(headerProgress))
+                                        Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp))
                                 }
                             }
                                 },
