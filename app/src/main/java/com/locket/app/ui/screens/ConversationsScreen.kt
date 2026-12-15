@@ -188,11 +188,11 @@ fun ConversationsScreen(
                             is ConversationListEntry.Group -> {
                                 Row(
                                     modifier = Modifier
-                                        .then(if (canLoad) Modifier.animateItem(
+                                        .animateItem(
                                             fadeInSpec = null,
                                             placementSpec = tween(LocketMicroMotion.PLACEMENT_MS),
                                             fadeOutSpec = null
-                                        ) else Modifier)
+                                        )
                                         .fillMaxWidth()
                                         .clickable { if (onOpenGroupChat != null) onOpenGroupChat(entry.id) else selectedGroupId = entry.id }
                                         .heightIn(min = 84.dp)
@@ -246,11 +246,11 @@ fun ConversationsScreen(
                                 val unread = conv.unreadCount > 0
                                 Row(
                                     modifier = Modifier
-                                        .then(if (canLoad) Modifier.animateItem(
+                                        .animateItem(
                                             fadeInSpec = null,
                                             placementSpec = tween(LocketMicroMotion.PLACEMENT_MS),
                                             fadeOutSpec = null
-                                        ) else Modifier)
+                                        )
                                         .fillMaxWidth()
                                         .clickable { onOpenChatDetail(conv.friend) }
                                         .heightIn(min = 84.dp)
