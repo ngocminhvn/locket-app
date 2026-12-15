@@ -220,11 +220,21 @@ fun HomeMomentScreen(
                         AvatarAsyncImage(
                             model = currentMoment.userAvatarUrl,
                             contentDescription = null,
-                            modifier = Modifier.size(27.dp).clip(CircleShape).background(LocketAvatarBg),
+                            modifier = Modifier.size(27.dp).clip(CircleShape),
                             name = currentMoment.userName,
                             uid = currentMoment.userUid,
                             displayDp = 27f,
-                            hideWhenMissing = true
+                            emptyAvatar = {
+                                Text(
+                                    text = remember(currentMoment.userName) {
+                                        com.locket.app.model.AvatarFallback.initials(currentMoment.userName)
+                                    },
+                                    color = Color.White.copy(alpha = 0.44f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
                         )
                     }
 

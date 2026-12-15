@@ -114,7 +114,6 @@ internal fun AvatarAsyncImage(
     name: String = contentDescription.orEmpty(),
     uid: String,
     displayDp: Float = 64f,
-    hideWhenMissing: Boolean = false,
     emptyAvatar: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -126,7 +125,6 @@ internal fun AvatarAsyncImage(
         val current by updates.collectAsStateWithLifecycle(remember(account, uid, model) { profiles.source(account, uid, model) })
         current
     } else AvatarProfiles.Source("")
-    if (source.url.isBlank() && hideWhenMissing) return
     if (source.url.isBlank() && emptyAvatar != null) {
         Box(modifier, contentAlignment = Alignment.Center) { emptyAvatar() }
         return
