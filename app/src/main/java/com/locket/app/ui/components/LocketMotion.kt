@@ -128,9 +128,19 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
     }
 }
 
-/** Opaque chat push/pop, with a deeper parallax on the conversation list. */
-internal const val LOCKET_CHAT_ROUTE_MS = 200
-internal val LocketChatRouteEasing = androidx.compose.animation.core.CubicBezierEasing(0.20f, 0.70f, 0.20f, 1f)
+/**
+ * Chat push/pop, verified from the original 2.4.1 dex: it is not a parallax
+ * panel over a dimmed list. Home and conversation are adjacent full-width
+ * pages on one progress — detail +width -> 0, home 0 -> -width, no alpha,
+ * no dim — with EaseOutQuad and a duration derived from screen width:
+ * ceil(ceil(widthPixels * 25 / densityDpi) / 0.3356) ms, which is
+ * ceil(ceil(widthDp * 25 / 160) / 0.3356) in dp terms (~185 ms at 393 dp).
+ */
+internal fun locketChatRouteMs(widthDp: Int): Int =
+    kotlin.math.ceil(kotlin.math.ceil(widthDp * 25f / 160f) / 0.3356f).toInt()
+
+internal val LocketChatRouteEasing =
+    androidx.compose.animation.core.Easing { t -> 1f - (1f - t) * (1f - t) }
 /** One content entrance; never keep a second interactive form alive. */
 @Composable
 internal fun rememberLocketContentEntrance(key: Any?): State<Float> {

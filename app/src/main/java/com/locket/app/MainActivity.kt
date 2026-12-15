@@ -23,7 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -44,7 +44,7 @@ import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
-import com.locket.app.ui.components.LOCKET_CHAT_ROUTE_MS
+import com.locket.app.ui.components.locketChatRouteMs
 import com.locket.app.ui.components.LocketChatRouteEasing
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
@@ -732,17 +732,69 @@ class MainActivity : ComponentActivity() {
                                 currentScreen == "group_detail" && activeGroupId != null -> "group"
                                 else -> "none"
                             }
-                            val chatTransition = updateTransition(chatRoute, label = "chat-overlay")
-                            val chatProgress = chatTransition.animateFloat(
-                                transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = LocketChatRouteEasing) },
-                                label = "chat-list-parallax"
-                            ) { if (it == "none") 0f else 1f }
-                            val chatMoving = chatTransition.isRunning || chatTransition.currentState != chatTransition.targetState
-                            val baseInteractive = targetSurface == "base" && chatRoute == "none" && !chatMoving
-                            val chatSettled = chatRoute != "none" && !chatMoving
-                            LaunchedEffect(chatRoute, chatSettled, activeChatFriend?.uid) {
-                                if (chatRoute == "direct" && chatSettled) {
-                                    activeChatFriend?.let { viewModel.finishChatOpenMotion(it.uid) }
+                            // One Animatable drives the whole push/pop, as in the
+                            // original: home and conversation are adjacent full-width
+                            // pages (home 0 -> -width, detail +width -> 0, no alpha,
+                            // no dim), both reading it in graphicsLayer lambdas, so
+                            // animation frames never recompose or redraw
+                            // either screen. The clock starts only after the detail
+                            // has composed and drawn its first frame at progress 0;
+                            // a transition clock started in the same frame as that
+                            // first composition is already halfway by the first
+                            // drawn frame, which is the jump the original avoids.
+                            val chatProgress = remember {
+                                Animatable(if (chatRoute == "none") 0f else 1f)
+                            }
+                            val chatRouteMs = locketChatRouteMs(
+                                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                            )
+                            var retainedChatRoute by remember { mutableStateOf(chatRoute) }
+                            var chatAnimating by remember { mutableStateOf(false) }
+                            var chatSettled by remember { mutableStateOf(chatRoute != "none") }
+                            // The base pager keeps its tab/media/camera state for the
+                            // whole transition and only flips once settled. Flipping
+                            // it at tap time recomposes every pager page, the list
+                            // and the chrome in the animation's first frame.
+                            var baseCovered by remember { mutableStateOf(chatRoute != "none") }
+                            val shownChatRoute =
+                                if (chatRoute != "none") chatRoute else retainedChatRoute
+                            // Synchronous from the tap frame, before the effect runs.
+                            val chatMoving = chatAnimating || chatRoute != retainedChatRoute
+                            val baseInteractive =
+                                targetSurface == "base" && chatRoute == "none" && !chatMoving
+                            LaunchedEffect(chatRoute, activeChatFriend?.uid, activeGroupId) {
+                                if (chatRoute != "none") {
+                                    retainedChatRoute = chatRoute
+                                    if (chatProgress.value < 1f) {
+                                        chatAnimating = true
+                                        chatSettled = false
+                                        if (chatProgress.value == 0f) withFrameNanos { }
+                                        chatProgress.animateTo(
+                                            1f,
+                                            tween(chatRouteMs, easing = LocketChatRouteEasing)
+                                        )
+                                    }
+                                    chatAnimating = false
+                                    chatSettled = true
+                                    baseCovered = true
+                                    if (chatRoute == "direct") {
+                                        activeChatFriend?.let {
+                                            viewModel.finishChatOpenMotion(it.uid)
+                                        }
+                                    }
+                                } else if (retainedChatRoute != "none" || chatProgress.value > 0f) {
+                                    chatAnimating = true
+                                    chatSettled = false
+                                    chatProgress.animateTo(
+                                        0f,
+                                        tween(chatRouteMs, easing = LocketChatRouteEasing)
+                                    )
+                                    retainedChatRoute = "none"
+                                    chatAnimating = false
+                                    baseCovered = false
+                                } else {
+                                    chatSettled = false
+                                    baseCovered = false
                                 }
                             }
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
@@ -861,18 +913,16 @@ class MainActivity : ComponentActivity() {
                             val topChromeVisible = isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen
                             val bottomChromeVisible = isGrid || !homeSettled || homeNavVisible
                             // Keep the exact same list, pager and chrome throughout push/pop.
-                            // Hide its drawing once fully covered; lifecycle gates stop media and loading.
+                            // Only the layer translation animates, so no frame redraws
+                            // this whole tree. Drawing stops once the detail settles.
                             Box(Modifier.fillMaxSize()
-                                .then(if (!baseInteractive) Modifier.clearAndSetSemantics { } else Modifier)
+                                .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
-                                translationX = -size.width * 0.22f * chatProgress.value
-                            }.drawWithContent {
-                                val fraction = chatProgress.value
-                                if (fraction < 1f) {
-                                    drawContent()
-                                    if (fraction > 0f) drawRect(Color.Black.copy(alpha = 0.20f * fraction))
+                                    translationX = -size.width * chatProgress.value
                                 }
-                            }) {
+                                .drawWithContent {
+                                    if (!chatSettled) drawContent()
+                                }) {
                             LocketScaffold(
                                 topBar = {
                             AnimatedVisibility(
@@ -1023,7 +1073,7 @@ class MainActivity : ComponentActivity() {
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                val tabActive = page == pager.settledPage && baseInteractive
+                                val tabActive = page == pager.settledPage && !baseCovered
                                 val tabVisible by remember(pager, page) {
                                     derivedStateOf {
                                         kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
@@ -1031,7 +1081,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && baseInteractive),
+                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && !baseCovered),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
@@ -1066,13 +1116,13 @@ class MainActivity : ComponentActivity() {
                                                                 if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
                                                             },
                                                             tabActive = tabActive && !isGrid,
-                                                            tabVisible = mediaActive && baseInteractive && !isGrid,
+                                                            tabVisible = mediaActive && !baseCovered && !isGrid,
                                                             onNavigationState = { visible, feed ->
                                                                 homeNavVisible = visible
                                                                 homeNavFeed = feed
                                                             },
                                                             cameraRequest = homeCameraRequest,
-                                                            pauseCamera = rollcallOpen || !baseInteractive,
+                                                            pauseCamera = rollcallOpen || baseCovered,
                                                             shareRequest = homeShareRequest,
                                                             sharedProfileAvatar = true,
                                                             sharedFriendFilterOpen = homeFilterOpen,
@@ -1152,12 +1202,11 @@ class MainActivity : ComponentActivity() {
                             MomentGridTransitionOverlay(gridTransition)
                             }
                             }
-                            if (chatRoute == "direct" || (chatRoute == "none" && chatTransition.currentState == "direct")) {
+                            if (shownChatRoute == "direct") {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
-                                    alpha = (0.55f + 0.45f * fraction)
-                                }.background(mainAmbient.middle)
+                                }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -1174,12 +1223,11 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            if (chatRoute == "group" || (chatRoute == "none" && chatTransition.currentState == "group")) {
+                            if (shownChatRoute == "group") {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
-                                    alpha = (0.55f + 0.45f * fraction)
-                                }.background(mainAmbient.middle)
+                                }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }

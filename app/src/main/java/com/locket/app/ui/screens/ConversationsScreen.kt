@@ -99,15 +99,20 @@ fun ConversationsScreen(
         }
     }
 
-    val sharedAmbient = LocalMainAmbient.current
-    val ambient = sharedAmbient ?: rememberAmbientPalette(null, AmbientMode.CONVERSATION)
+    // The list paints its own moment-derived backdrop, as in the original.
+    // Inheriting the shared pager palette made it black whenever the user
+    // arrived from the camera page, whose palette is the camera theme.
+    val moments by viewModel.moments.collectAsStateWithLifecycle()
+    val ambient = rememberAmbientPalette(
+        moments.firstOrNull()?.thumbnailUrl, AmbientMode.CONVERSATION
+    )
     val avatarBackground = lerp(ambient.middle, Color.White, 0.10f)
     val groupBackground = lerp(ambient.middle, Color.White, 0.07f)
     val avatarRing = lerp(ambient.middle, Color.White, 0.18f)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (sharedAmbient == null) Modifier.background(ambient.brush()) else Modifier)
+            .background(ambient.brush())
     ) {
         Column(
             modifier = Modifier.fillMaxSize()
