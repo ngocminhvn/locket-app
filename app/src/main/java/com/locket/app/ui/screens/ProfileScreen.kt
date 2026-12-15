@@ -148,7 +148,7 @@ fun ProfileScreen(
     var rollcallOpen by remember(user.uid) { mutableStateOf(false) }
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
-    LaunchedEffect(user.uid) { if (user.uid.isNotBlank()) viewModel.refreshProfile() }
+    LaunchedEffect(user.uid) { if (user.uid.isNotBlank()) viewModel.refreshProfileScreen() }
 
     Box(
         modifier = Modifier
