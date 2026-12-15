@@ -269,7 +269,7 @@ internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
                 loadAmbientPalette(context, source.url, chatTint = true)?.regional?.middle
             } else {
                 val resident = AvatarImages.retainedBitmap(account, uid, size)
-                    ?.takeIf { AvatarImages.retainedUrl(account, uid, size) == source.url }
+                    ?.takeIf { AvatarImages.sameAvatarAsset(AvatarImages.retainedUrl(account, uid, size), source.url) }
                 val bitmap = resident ?: AvatarImages.bitmap(
                     app.imageLoader.execute(AvatarImages.request(context, account, uid, source, size))
                 )
