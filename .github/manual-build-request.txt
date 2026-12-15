@@ -1,2 +1,2 @@
-Build Dev: recent-photo stack on gallery button with media permission request
-Source: e032895ce5070f87ecb5f33c071911faf0b5ee53
+Build Dev: fix missing LocalAvatarFallbackBackground import after chat transition changes
+Source: 73d7400ca3f567e294e80a672e3ecbe49c6eaaf5

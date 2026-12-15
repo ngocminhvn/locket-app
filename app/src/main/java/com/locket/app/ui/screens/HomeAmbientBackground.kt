@@ -31,6 +31,7 @@ import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Scale
+import com.locket.app.ui.components.LocalAvatarFallbackBackground
 import com.locket.app.ui.components.LocalTabMediaActive
 import com.locket.app.ui.components.photoMemoryKey
 import com.locket.app.ui.theme.LocketBlack
