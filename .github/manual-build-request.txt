@@ -1,2 +1,2 @@
-Build Dev: restore chat code to 1.0.256dev state
-Source: 10aa42b64a5b2a2d425290fa10a9e7437ba807e4
+Build Dev: chat parallax and predictive back
+Source: b1b5478c2cc4ee4c66730ef432a969c4f53d1242
