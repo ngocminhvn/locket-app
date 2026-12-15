@@ -52,7 +52,8 @@ fun ConversationsScreen(
     onSharedNewChatChange: (Boolean) -> Unit = {},
     notificationGroupId: String? = null,
     tabActive: Boolean = true,
-    onNotificationGroupConsumed: () -> Unit = {}
+    onNotificationGroupConsumed: () -> Unit = {},
+    onOpenGroupChat: ((String) -> Unit)? = null
 ) {
     val canLoad = tabActive && com.locket.app.ui.components.LocalTabMediaActive.current
     val liveConversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -73,7 +74,7 @@ fun ConversationsScreen(
     LaunchedEffect(notificationGroupId, currentUser.uid, canLoad) {
         if (canLoad && !notificationGroupId.isNullOrBlank() && currentUser.uid.isNotBlank()) {
             setNewChatOpen(false)
-            selectedGroupId = notificationGroupId
+            if (onOpenGroupChat != null) onOpenGroupChat(notificationGroupId) else selectedGroupId = notificationGroupId
             onNotificationGroupConsumed()
         }
     }
@@ -192,7 +193,7 @@ fun ConversationsScreen(
                                             fadeOutSpec = null
                                         ) else Modifier)
                                         .fillMaxWidth()
-                                        .clickable { selectedGroupId = entry.id }
+                                        .clickable { if (onOpenGroupChat != null) onOpenGroupChat(entry.id) else selectedGroupId = entry.id }
                                         .heightIn(min = 84.dp)
                                         .padding(horizontal = 13.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically

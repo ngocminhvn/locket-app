@@ -17,11 +17,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.HorizontalPager
@@ -429,11 +432,12 @@ class MainActivity : ComponentActivity() {
                 var widgetHomeGeneration by remember { mutableIntStateOf(0) }
                 var widgetTargetId by remember { mutableStateOf<String?>(null) }
                 var activeChatFriend by remember { mutableStateOf<Friend?>(null) }
+                var activeGroupId by remember { mutableStateOf<String?>(null) }
                 var homeTabSwipeEnabled by remember { mutableStateOf(true) }
                 val mainTab = when (currentScreen) {
                     "history" -> 0
                     "camera", "feed", "grid" -> 1
-                    "chat" -> 2
+                    "chat", "chat_detail", "group_detail" -> 2
                     else -> -1
                 }
                 // Keep saved tab state scoped to the active account.
@@ -618,6 +622,8 @@ class MainActivity : ComponentActivity() {
                         showProfileScreen = false
                     } else if (showFriendsScreen) {
                         showFriendsScreen = false
+                    } else if (currentScreen == "chat_detail" || currentScreen == "group_detail") {
+                        currentScreen = "chat"
                     } else if (currentScreen == "grid" && !showProfileScreen && !showFriendsScreen) {
                         if (gridTransition.running) gridTransition.finish()
                         else {
@@ -645,27 +651,45 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // Retain the outgoing screen only during this route transition.
                     // Reset immediately on account changes and widget navigation.
+                    val targetSurface = when {
+                        !isLoggedIn || widgetRequest != null -> "base"
+                        showProfileScreen -> "profile"
+                        showFriendsScreen -> "base"
+                        currentScreen == "chat_detail" && activeChatFriend != null -> "direct"
+                        currentScreen == "group_detail" && activeGroupId != null -> "group"
+                        else -> "base"
+                    }
                     key(isLoggedIn, gridOwner.uid, widgetRequest != null) {
-                    AnimatedContent(
-                        targetState = isLoggedIn && widgetRequest == null && showProfileScreen,
+                    val surfaceTransition = updateTransition(targetState = targetSurface, label = "main-overlay-route")
+                    surfaceTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val duration = 300
-                            if (targetState) {
-                                (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
-                                    fadeOut(tween(1, delayMillis = duration))).apply { targetContentZIndex = 1f }
-                            } else {
-                                (EnterTransition.None togetherWith
-                                    slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
-                                    targetContentZIndex = -1f
-                                }
+                            when {
+                                targetState == "profile" ->
+                                    (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
+                                        fadeOut(tween(1, delayMillis = duration))).apply { targetContentZIndex = 1f }
+                                initialState == "profile" ->
+                                    (EnterTransition.None togetherWith
+                                        slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
+                                        targetContentZIndex = -1f
+                                    }
+                                targetState == "direct" || targetState == "group" ->
+                                    (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
+                                        fadeIn(tween(200)) togetherWith
+                                        (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 5 } +
+                                            fadeOut(tween(240)))).apply { targetContentZIndex = 1f }
+                                else ->
+                                    (slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 5 } +
+                                        fadeIn(tween(240)) togetherWith
+                                        (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it } +
+                                            fadeOut(tween(200)))).apply { targetContentZIndex = -1f }
                             }
-                        },
-                        label = "profile-route"
-                    ) { profileRoute ->
+                        }
+                    ) { surfaceRoute ->
                     CompositionLocalProvider(
                         LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
-                            isLoggedIn && !profileRoute && (mainTab >= 0 || currentScreen == "chat_detail")
+                            isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
                         }
                     ) {
                     Box(Modifier.fillMaxSize()) {
@@ -688,7 +712,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.align(Alignment.Center),
                                 color = com.locket.app.ui.theme.LocketYellow)
                         }
-                        profileRoute -> {
+                        surfaceRoute == "profile" -> {
                             ProfileScreen(
                                 viewModel = viewModel,
                                 onBack = { showProfileScreen = false },
@@ -703,10 +727,41 @@ class MainActivity : ComponentActivity() {
                                 onSharedInviteConsumed = { sharedInvite.value = null }
                             )
                         }
-                        currentScreen in listOf("history", "camera", "feed", "grid", "chat") -> {
+                        surfaceRoute == "direct" -> {
+                            activeChatFriend?.let { friend ->
+                                ChatDetailScreen(
+                                    viewModel = viewModel,
+                                    friend = friend,
+                                    onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" }
+                                )
+                            }
+                        }
+                        surfaceRoute == "group" -> {
+                            val groupFriends by viewModel.friends.collectAsStateWithLifecycle()
+                            activeGroupId?.let { id ->
+                                key(id) {
+                                    GroupsBrowseDialog(
+                                        viewModel = viewModel,
+                                        owner = gridOwner.uid,
+                                        friends = groupFriends,
+                                        initialGroupId = id,
+                                        embedded = true,
+                                        routeActive = targetSurface == "group",
+                                        onDismiss = {
+                                            if (currentScreen == "group_detail") {
+                                                currentScreen = "chat"
+                                                viewModel.requestGroupRefresh()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        currentScreen in listOf("history", "camera", "feed", "grid", "chat", "chat_detail", "group_detail") -> {
                             val isGrid = currentScreen == "grid"
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
+                            val baseRouteActive by rememberUpdatedState(targetSurface == "base")
                             var homeNavVisible by remember { mutableStateOf(true) }
                             var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
                             var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
@@ -757,10 +812,10 @@ class MainActivity : ComponentActivity() {
                                     val routeTab = when (route) {
                                         "history" -> 0
                                         "camera", "feed", "grid" -> 1
-                                        "chat" -> 2
+                                        "chat", "chat_detail", "group_detail" -> 2
                                         else -> -1
                                     }
-                                    if (routeTab >= 0 && page != routeTab) {
+                                    if (baseRouteActive && routeTab >= 0 && page != routeTab) {
                                         if (page == 1) {
                                             viewModel.setReplyToFriend(null)
                                             viewModel.selectFriend(null)
@@ -963,11 +1018,11 @@ class MainActivity : ComponentActivity() {
                                 state = pager,
                                 modifier = Modifier.fillMaxSize().background(mainAmbient.brush()),
                                 beyondViewportPageCount = 1,
-                                userScrollEnabled = !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
+                                userScrollEnabled = targetSurface == "base" && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                val tabActive = page == pager.settledPage && !showProfileScreen
+                                val tabActive = page == pager.settledPage && targetSurface == "base"
                                 val tabVisible by remember(pager, page) {
                                     derivedStateOf {
                                         kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
@@ -975,7 +1030,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && !showProfileScreen),
+                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && targetSurface == "base"),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
@@ -1016,7 +1071,7 @@ class MainActivity : ComponentActivity() {
                                                                 homeNavFeed = feed
                                                             },
                                                             cameraRequest = homeCameraRequest,
-                                                            pauseCamera = rollcallOpen,
+                                                            pauseCamera = rollcallOpen || targetSurface != "base",
                                                             shareRequest = homeShareRequest,
                                                             sharedProfileAvatar = true,
                                                             sharedFriendFilterOpen = homeFilterOpen,
@@ -1075,6 +1130,10 @@ class MainActivity : ComponentActivity() {
                                                     activeChatFriend = friend
                                                     currentScreen = "chat_detail"
                                                 },
+                                                onOpenGroupChat = { id ->
+                                                    activeGroupId = id
+                                                    currentScreen = "group_detail"
+                                                },
                                                 onOpenProfile = { showProfileScreen = true }, sharedProfileAvatar = true,
                                                 sharedNewChatOpen = newChatOpen,
                                                 onSharedNewChatChange = { newChatOpen = it },
@@ -1087,7 +1146,7 @@ class MainActivity : ComponentActivity() {
                             }
                             MomentGridTransitionOverlay(gridTransition)
                             }
-                            BackHandler(enabled = gridTransition.running && !showProfileScreen) { gridTransition.finish() }
+                            BackHandler(enabled = gridTransition.running && targetSurface == "base") { gridTransition.finish() }
                             LaunchedEffect(lifecycleState, gridTransition) {
                                 if (!lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) gridTransition.finish()
                             }
@@ -1106,23 +1165,12 @@ class MainActivity : ComponentActivity() {
                                         onLoginSuccess = { currentScreen = "camera" }
                                     )
                                 }
-                                "chat_detail" -> {
-                                    activeChatFriend?.let { friend ->
-                                        ChatDetailScreen(
-                                            viewModel = viewModel,
-                                            friend = friend,
-                                            onBack = { currentScreen = "chat" }
-                                        )
-                                    } ?: run {
-                                        currentScreen = "chat"
-                                    }
-                                }
 
                             }
                         }
                     }
-                    // Exposed portions of the outgoing route are visual only.
-                    if (profileRoute != showProfileScreen) {
+                    // Block rapid taps on either route while the transition is running.
+                    if (surfaceRoute != targetSurface || surfaceTransition.currentState != surfaceTransition.targetState) {
                         Box(Modifier.fillMaxSize().pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)

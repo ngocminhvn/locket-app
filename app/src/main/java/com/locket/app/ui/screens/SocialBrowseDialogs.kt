@@ -216,6 +216,8 @@ internal fun GroupsBrowseDialog(
     startCreate: Boolean = false,
     initialGroupId: String? = null,
     onOpenDirectChat: ((Friend) -> Unit)? = null,
+    embedded: Boolean = false,
+    routeActive: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val api = viewModel.apiClient
@@ -514,11 +516,8 @@ internal fun GroupsBrowseDialog(
         return
     }
 
-    Dialog(
-        onDismissRequest = { back() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        com.locket.app.ui.components.FailureHost(priority = 10)
+    val groupContent: @Composable () -> Unit = {
+        if (!embedded) com.locket.app.ui.components.FailureHost(priority = 10)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -812,6 +811,17 @@ internal fun GroupsBrowseDialog(
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
         }
+    }
+
+    if (embedded) {
+        androidx.activity.compose.BackHandler(enabled = routeActive) { back() }
+        groupContent()
+    } else {
+        Dialog(
+            onDismissRequest = { back() },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+            content = groupContent
+        )
     }
 
     if (showEmojiSheet) {
