@@ -1,2 +1,2 @@
-Build Dev: fix missing LocalAvatarFallbackBackground import after chat transition changes
-Source: 73d7400ca3f567e294e80a672e3ecbe49c6eaaf5
+Build Dev: chat push/pop matched to original full-width slide
+Source: 60435716cb4b9be6daab81bfb3906eaae9da1b9b
