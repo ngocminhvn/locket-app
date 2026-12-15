@@ -66,7 +66,7 @@ internal fun MediaAsyncImage(
         // Do not add another full-size photo cache or bypass disabled policies.
         val cached = remember(model) {
             val request = model as? ImageRequest
-            request?.memoryCacheKey?.takeIf { request.memoryCachePolicy.readEnabled }?.let { key ->
+            request?.takeIf { it.memoryCachePolicy.readEnabled }?.memoryCacheKey?.let { key ->
                 (app.imageLoader.memoryCache?.get(MemoryCache.Key(key))?.image as? BitmapImage)
                     ?.bitmap?.let { BitmapPainter(it.asImageBitmap()) }
             }
