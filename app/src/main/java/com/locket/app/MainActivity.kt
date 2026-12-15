@@ -519,7 +519,7 @@ class MainActivity : ComponentActivity() {
                             showFriendsScreen = true
                             viewModel.refreshIncomingFriendRequests()
                         }
-                        "chat-message" -> {
+                        "chat-message", "chat-reaction" -> {
                             currentScreen = "chat"
                             val target = route.target
                             if (target != null) {

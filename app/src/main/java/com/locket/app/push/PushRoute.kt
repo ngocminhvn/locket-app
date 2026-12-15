@@ -7,7 +7,7 @@ internal data class PushRoute(val type: String, val target: String? = null) {
         fun parse(type: String?, conversationId: String?, moment: String?, groupId: String?, postUid: String? = null): PushRoute? =
             when (type) {
                 "friend-request" -> PushRoute(type)
-                "chat-message" -> PushRoute(type, conversationId?.takeIf { it.isNotBlank() })
+                "chat-message", "chat-reaction" -> PushRoute(type, conversationId?.takeIf { it.isNotBlank() })
                 "moment" -> if (!groupId.isNullOrBlank()) PushRoute("group-moment", groupId)
                     else PushRoute(type, moment?.takeIf { it.isNotBlank() })
                 "moment-reaction" -> if (!groupId.isNullOrBlank()) PushRoute("group-moment-reaction", groupId)

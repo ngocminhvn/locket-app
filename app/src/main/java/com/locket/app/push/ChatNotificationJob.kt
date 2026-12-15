@@ -36,7 +36,8 @@ class ChatNotificationJob : JobService() {
                 var work = params.dequeueWork()
                 while (work != null) {
                     if (!handle(work.intent.getStringExtra(EXTRA_OWNER),
-                            work.intent.getStringExtra(EXTRA_CONVERSATION))) {
+                            work.intent.getStringExtra(EXTRA_CONVERSATION),
+                            work.intent.getBooleanExtra(EXTRA_PREFETCH_ONLY, false))) {
                         retry = true
                         break
                     }
@@ -64,7 +65,7 @@ class ChatNotificationJob : JobService() {
         super.onDestroy()
     }
 
-    private suspend fun handle(expectedOwner: String?, conversationId: String?): Boolean {
+    private suspend fun handle(expectedOwner: String?, conversationId: String?, prefetchOnly: Boolean = false): Boolean {
         if (conversationId.isNullOrBlank()) return true
         val app = application as LocketApplication
         val session = app.sessionManager
@@ -87,6 +88,12 @@ class ChatNotificationJob : JobService() {
         )
         if (!api.ensureFreshToken()) return !active()
         if (!active()) return true
+        if (prefetchOnly) {
+            // chat-reaction: warm the cache like the original DIRECT prefetch,
+            // without posting a message notification or touching dedup state.
+            prefetchMessages(app, api, owner, conversationId) { active() }
+            return true
+        }
         val conversations = api.fetchConversations(owner).getOrNull() ?: return !active()
         if (!active()) return true
         val conversation = conversations.firstOrNull { it.id == conversationId }
@@ -186,13 +193,14 @@ class ChatNotificationJob : JobService() {
         private const val JOB_ID = 41206
         private const val EXTRA_OWNER = "owner"
         private const val EXTRA_CONVERSATION = "conversationId"
+        private const val EXTRA_PREFETCH_ONLY = "prefetchOnly"
         private const val SEEN_PREFIX = "chat_notified:"
 
         fun cancel(context: Context) {
             context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
         }
 
-        fun schedule(context: Context, conversationId: String?) {
+        fun schedule(context: Context, conversationId: String?, prefetchOnly: Boolean = false) {
             if (conversationId.isNullOrBlank()) return
             val app = context.applicationContext as LocketApplication
             val owner = app.sessionManager.currentUser.uid
@@ -210,7 +218,8 @@ class ChatNotificationJob : JobService() {
             val info = builder.build()
             val result = scheduler.enqueue(info, JobWorkItem(Intent()
                 .putExtra(EXTRA_OWNER, owner)
-                .putExtra(EXTRA_CONVERSATION, conversationId)))
+                .putExtra(EXTRA_CONVERSATION, conversationId)
+                .putExtra(EXTRA_PREFETCH_ONLY, prefetchOnly)))
             if (result != JobScheduler.RESULT_SUCCESS) {
                 android.util.Log.w(TAG, "Chat notification job not scheduled")
             }

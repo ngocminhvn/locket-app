@@ -93,6 +93,18 @@ class LocketPushService : FirebaseMessagingService() {
             Log.i(PushBridge.TAG, "Chat notification job enqueued")
             return
         }
+        if (route?.type == "chat-reaction") {
+            val conversationId = route.target
+            if (conversationId.isNullOrBlank()) {
+                Log.w(PushBridge.TAG, "Chat reaction push without conversationId")
+                return
+            }
+            if (isAppInForeground(app) && ActivePushChat.matches(session.currentUser.uid, conversationId)) return
+            postEventNotification(app, route, message.notification, message.messageId, type, data)
+            ChatNotificationJob.schedule(app, conversationId, prefetchOnly = true)
+            Log.i(PushBridge.TAG, "Chat reaction notification posted; prefetch enqueued")
+            return
+        }
         if (route?.type == "friend-request") {
             FriendRequestPushJob.schedule(app)
             Log.i(PushBridge.TAG, "Friend request refresh enqueued")
@@ -105,7 +117,6 @@ class LocketPushService : FirebaseMessagingService() {
                 // Feed includes group moments; trigger the same one-shot refresh.
                 WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
             }
-            if (route?.type == "group-moment-reaction" && notification == null) return
             val group = route?.takeIf { it.type == "group-moment" || it.type == "group-moment-reaction" ||
                 type in GROUP_CHAT_TYPES }?.target
             if (group != null && isAppInForeground(app) &&
@@ -123,12 +134,18 @@ class LocketPushService : FirebaseMessagingService() {
                 WidgetRefreshJob.schedule(app, immediate = true, automatic = true)
                 Log.i(PushBridge.TAG, "Widget refresh enqueued from moment push")
             }
-            if (notification != null) postEventNotification(app, route, notification, message.messageId, type, data)
+            // New data-only text must not duplicate the visible feed; the
+            // notification-payload path keeps its existing behaviour.
+            if (notification != null ||
+                (!isAppInForeground(app) && (hasDataText(data) || type == "moment-reaction"))) {
+                postEventNotification(app, route, notification, message.messageId, type, data)
+            }
             return
         }
-        if (notification != null) {
-            // Unknown notification types may still be legitimate server alerts.
-            // Display only their supplied title/body, without inventing a route.
+        if (notification != null || (route != null && hasDataText(data))) {
+            // Data-only pushes carry title/body in data keys, like the
+            // original parser reads; unknown types display only supplied
+            // text, without inventing a route.
             postEventNotification(app, route, notification, message.messageId, type, data)
         } else if (route == null) {
             // Original client's silent data-only widget invalidation.
@@ -184,6 +201,8 @@ class LocketPushService : FirebaseMessagingService() {
             manager.createNotificationChannel(created)
         }
         val fallback = when (type) {
+            "chat-reaction" -> "Cảm xúc tin nhắn mới"
+            "moment-reaction" -> if (route?.type == "group-moment-reaction") "Cảm xúc khoảnh khắc nhóm" else "Cảm xúc khoảnh khắc mới"
             "group-chat-message" -> "Tin nhắn nhóm mới"
             "group-chat-reaction" -> "Cảm xúc tin nhắn nhóm"
             "group-user-added", "group-user-removed" -> "Thay đổi thành viên nhóm"
@@ -194,8 +213,18 @@ class LocketPushService : FirebaseMessagingService() {
             "moment" -> if (route?.type == "group-moment") "Ảnh mới trong nhóm" else null
             else -> null
         }
-        val title = notification?.title?.takeIf { it.isNotBlank() } ?: fallback
-            ?: if (!notification?.body.isNullOrBlank()) "Locket" else return
+        // Data-only pushes carry text in data keys (original parser reads
+        // notification_title/body, then title/body/message); only supplied
+        // text or an event fallback may become a notification.
+        val body = notification?.body?.takeIf { it.isNotBlank() }
+            ?: data["notification_body"]?.takeIf { it.isNotBlank() }
+            ?: data["body"]?.takeIf { it.isNotBlank() }
+            ?: data["message"]?.takeIf { it.isNotBlank() }
+        val title = notification?.title?.takeIf { it.isNotBlank() }
+            ?: data["notification_title"]?.takeIf { it.isNotBlank() }
+            ?: data["title"]?.takeIf { it.isNotBlank() }
+            ?: fallback
+            ?: if (!body.isNullOrBlank()) "Locket" else return
         val intent = android.content.Intent(app, com.locket.app.MainActivity::class.java)
             .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (route != null) {
@@ -203,19 +232,29 @@ class LocketPushService : FirebaseMessagingService() {
             intent.putExtra("type", type)
             if (route.type == "group-moment" || route.type == "group-moment-reaction" || type in GROUP_CHAT_TYPES)
                 intent.putExtra("groupId", route.target)
+            else if (type == "chat-reaction") intent.putExtra("conversationId", route.target)
             else if (type == "moment" || type == "moment-reaction") intent.putExtra("moment", route.target)
             else if (type in ROLLCALL_TYPES) intent.putExtra("post_uid", route.target)
         }
         val groupId = route?.takeIf { it.type == "group-moment" || it.type == "group-moment-reaction" ||
             type in GROUP_CHAT_TYPES }?.target
         val owner = app.sessionManager.currentUser.uid
-        val tag = if (groupId != null) "fcm-group:$owner:$groupId:${channel.first}" else "fcm-event"
-        val id = if (groupId != null) groupId.hashCode() else messageId?.hashCode() ?: System.nanoTime().hashCode()
+        val reactionConversation = route?.takeIf { it.type == "chat-reaction" }?.target
+        val tag = when {
+            groupId != null -> "fcm-group:$owner:$groupId:${channel.first}"
+            reactionConversation != null -> "fcm-chat-reaction:$owner:$reactionConversation"
+            else -> "fcm-event"
+        }
+        val id = when {
+            groupId != null -> groupId.hashCode()
+            reactionConversation != null -> reactionConversation.hashCode()
+            else -> messageId?.hashCode() ?: System.nanoTime().hashCode()
+        }
         val pending = android.app.PendingIntent.getActivity(app, id, intent,
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationAppearance.apply(app, androidx.core.app.NotificationCompat.Builder(app, channel.first))
             .setContentTitle(title)
-            .setContentText(notification?.body).setAutoCancel(true).setContentIntent(pending)
+            .setContentText(body).setAutoCancel(true).setContentIntent(pending)
             .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
         if (groupId != null) {
             // Bounded cache-only lookup. Never wake the radio for notification artwork.
@@ -227,7 +266,7 @@ class LocketPushService : FirebaseMessagingService() {
             artwork?.first?.let { builder.setLargeIcon(it) }
             artwork?.second?.let { picture ->
                 builder.setStyle(androidx.core.app.NotificationCompat.BigPictureStyle()
-                    .bigPicture(picture).setSummaryText(notification?.body))
+                    .bigPicture(picture).setSummaryText(body))
             }
             if (app.sessionManager.currentUser.uid != owner || !app.sessionManager.isLoggedIn ||
                 PushBridge.loggingOut) return
@@ -277,6 +316,10 @@ class LocketPushService : FirebaseMessagingService() {
     }
 
     private companion object {
+        fun hasDataText(data: Map<String, String>): Boolean =
+            listOf("notification_title", "notification_body", "title", "body", "message")
+                .any { !data[it].isNullOrBlank() }
+
         val GROUP_CHAT_TYPES = setOf(
             "group-chat-message", "group-chat-reaction", "group-user-added", "group-user-removed"
         )
