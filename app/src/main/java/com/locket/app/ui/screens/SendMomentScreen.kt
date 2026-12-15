@@ -6,7 +6,8 @@ import android.graphics.BitmapFactory
 import android.Manifest
 import android.graphics.Bitmap
 import android.widget.Toast
-import android.widget.VideoView
+import android.graphics.Matrix
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,6 +77,17 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import android.net.Uri
 import coil3.request.ImageRequest
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +107,88 @@ import java.text.SimpleDateFormat
 import kotlinx.coroutines.flow.first
 import java.util.Date
 import java.util.Locale
+
+/**
+ * The outer camera/review slot owns the square geometry. TextureView fills
+ * that slot and respects its rounded clipping; only the decoded image is
+ * center-cropped. The local MP4 stays unchanged for saving and uploading.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun ReviewVideoFrame(file: File, thumbnail: Bitmap, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var foreground by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    Box(modifier.clip(RoundedCornerShape(0.dp))) {
+        // Hold the real, cropped thumbnail until the first correctly sized
+        // frame is ready, including after a background/foreground transition.
+        Image(
+            remember(thumbnail) { BitmapPainter(thumbnail.asImageBitmap()) },
+            contentDescription = null,
+            modifier = Modifier.matchParentSize(),
+            contentScale = ContentScale.Crop
+        )
+        if (foreground) key(file.absolutePath) {
+            val player = remember { ExoPlayer.Builder(context.applicationContext).build() }
+            var rendered by remember { mutableStateOf(false) }
+            var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
+            var frameSize by remember { mutableStateOf(IntSize.Zero) }
+            DisposableEffect(player) {
+                val listener = object : Player.Listener {
+                    override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+                    override fun onRenderedFirstFrame() { rendered = true }
+                    override fun onPlayerError(error: PlaybackException) {
+                        rendered = false
+                        com.locket.app.ui.components.reportFailure("Không phát được video")
+                    }
+                }
+                player.addListener(listener)
+                player.repeatMode = Player.REPEAT_MODE_ONE
+                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                player.playWhenReady = true
+                player.prepare()
+                onDispose {
+                    player.removeListener(listener)
+                    player.release()
+                }
+            }
+            AndroidView(
+                modifier = Modifier.matchParentSize().onSizeChanged { frameSize = it },
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        alpha = 0f
+                        player.setVideoTextureView(this)
+                    }
+                },
+                update = { view ->
+                    val width = frameSize.width.toFloat()
+                    val height = frameSize.height.toFloat()
+                    // Media3 reports display-oriented dimensions (including
+                    // rotation) and pixel aspect ratio, not just encoded size.
+                    val vw = videoSize.width * videoSize.pixelWidthHeightRatio
+                    val vh = videoSize.height.toFloat()
+                    val valid = width > 0f && height > 0f && vw > 0f && vh > 0f
+                    if (valid) {
+                        val ratio = (vw / vh) / (width / height)
+                        view.setTransform(Matrix().apply {
+                            setScale(maxOf(1f, ratio), maxOf(1f, 1f / ratio), width / 2f, height / 2f)
+                        })
+                    }
+                    view.alpha = if (rendered && valid) 1f else 0f
+                }
+            )
+        }
+    }
+}
 
 internal data class MomentRecipientGroup(
     val id: String, val name: String, val imageUrl: String?, val memberUids: List<String>,
@@ -492,18 +586,7 @@ internal fun rememberMomentReviewSlots(
                 else photoZoom.gestureModifier(videoFile == null && !editingText && !isPosting, maxScale = 5f)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(Color.Black).then(gestureModifier)) {
                 if (videoFile != null) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx -> VideoView(ctx).apply {
-                            setVideoPath(videoFile.absolutePath)
-                            setOnPreparedListener { player -> player.isLooping = true; start() }
-                            setOnErrorListener { _, _, _ ->
-                                com.locket.app.ui.components.reportFailure("Không phát được video")
-                                true
-                            }
-                        } },
-                        onRelease = { it.stopPlayback() }
-                    )
+                    ReviewVideoFrame(videoFile, bitmap, Modifier.matchParentSize())
                 } else if (galleryCropState != null) {
                     GalleryReviewCropFrame(galleryCropState, previewBitmap.takeIf { cropReady }, Modifier.fillMaxSize())
                 } else {
