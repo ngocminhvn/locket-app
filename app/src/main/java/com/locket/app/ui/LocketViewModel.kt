@@ -636,7 +636,7 @@ class LocketViewModel(
         val profiles = app.avatarProfiles
         val source = profiles.source(account, friend.uid, friend.avatarUrl)
         if (source.url.isBlank()) return
-        if (AvatarImages.retainedUrl(account, friend.uid, sizePx) == source.url) return
+        if (AvatarImages.sameAvatarAsset(AvatarImages.retainedUrl(account, friend.uid, sizePx), source.url)) return
         val request = AvatarImages.request(app, account, friend.uid, source, sizePx)
         val key = request.memoryCacheKey ?: return
         if (!prefetchInFlight.add(key)) return
@@ -2949,10 +2949,20 @@ class LocketViewModel(
         return result
     }
 
+    private var friendsScreenRefresh: Pair<AvatarProfiles.Account, Long>? = null
+    private var friendsScreenRefreshJob: Job? = null
+
     fun refreshFriendsScreen() {
-        val account = sessionManager.currentUser.uid
-        if (!activeAccount(account)) return
-        viewModelScope.launch { refreshFriendsNow(account, refreshAvatars = true) }
+        val account = LocketApplication.instance.avatarProfiles.account() ?: return
+        if (!activeAccount(account.uid)) return
+        val previous = friendsScreenRefresh
+        if (previous?.first == account &&
+            (friendsScreenRefreshJob?.isActive == true || now() - previous.second < 30_000L)) return
+        friendsScreenRefreshJob?.cancel()
+        friendsScreenRefresh = account to now()
+        friendsScreenRefreshJob = viewModelScope.launch {
+            refreshFriendsNow(account.uid, refreshAvatars = true)
+        }
         refreshIncomingFriendRequests()
         refreshFriendRecommendations()
     }
@@ -3368,6 +3378,18 @@ class LocketViewModel(
             if (result.isSuccess) onSuccess()
             else onError(result.exceptionOrNull()?.message ?: "Không thể lưu sinh nhật")
         }
+    }
+
+    // Screen entry is cache-first. Explicit post-edit refreshes still bypass
+    // this short cooldown and preserve the existing mutation callbacks.
+    private var profileScreenRefresh: Pair<AvatarProfiles.Account, Long>? = null
+
+    fun refreshProfileScreen() {
+        val account = LocketApplication.instance.avatarProfiles.account() ?: return
+        val previous = profileScreenRefresh
+        if (previous?.first == account && now() - previous.second < 30_000L) return
+        profileScreenRefresh = account to now()
+        refreshProfile()
     }
 
     fun refreshProfile(onDone: () -> Unit = {}) = refreshProfileInternal(onDone, false)
