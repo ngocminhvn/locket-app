@@ -71,6 +71,10 @@ import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -805,7 +809,21 @@ private fun MonthCardDynamic(
                 }
             }
         }
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BoxWithConstraints(Modifier.padding(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 16.dp).fillMaxWidth()) {
+            val gridWidthPx = constraints.maxWidth
+            val gridDensity = LocalDensity.current
+            val gapPx = with(gridDensity) { 6.dp.roundToPx() }
+            // Match Row's equal-weight pixel distribution, including its rounding remainder.
+            val cellSpace = (gridWidthPx - gapPx * 6).coerceAtLeast(7)
+            val roundedCell = (cellSpace / 7f).roundToInt()
+            val remainder = cellSpace - roundedCell * 7
+            val cellWidths = remember(cellSpace) {
+                List(7) { index ->
+                    roundedCell + if (index < kotlin.math.abs(remainder)) remainder.compareTo(0) else 0
+                }
+            }
+            val cellHeightPx = cellWidths.maxOrNull() ?: roundedCell
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             repeat(rows) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(7) { col ->
@@ -879,12 +897,42 @@ private fun MonthCardDynamic(
                                     modifier = Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-2).dp)
                                         .clickable { eventInfo?.let { selectedEvent = it } })
                             }
-                            // Reaction-style event popover, positioned above the exact event icon.
-                            if (eventInfo != null && selectedEvent == eventInfo) {
+                            // Snap to the previous calendar row rather than floating at an arbitrary offset.
+                            val activeEvent = selectedEvent?.takeIf { eventInfo != null && it.subtitle == eventInfo.subtitle }
+                            if (activeEvent != null) {
                                 val density = LocalDensity.current
-                                val compactEvent = ownMoment != null
-                                var arrowCenterPx by remember { mutableIntStateOf(-1) }
-                                val positionProvider = remember(density, compactEvent) {
+                                val direction = LocalLayoutDirection.current
+                                val measurer = rememberTextMeasurer()
+                                val textStyle = LocalTextStyle.current.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                val emojiStyle = LocalTextStyle.current.copy(fontSize = 19.sp)
+                                val titleWidth = measurer.measure(AnnotatedString(activeEvent.title),
+                                    style = textStyle, maxLines = 1, softWrap = false).size.width
+                                val emojiWidth = measurer.measure(AnnotatedString(activeEvent.emoji),
+                                    style = emojiStyle, maxLines = 1, softWrap = false).size.width
+                                val requiredWidth = titleWidth + emojiWidth + with(density) { 17.dp.roundToPx() }
+                                fun spanWidth(first: Int, count: Int): Int =
+                                    (first until first + count).sumOf { cellWidths[it] } + gapPx * (count - 1)
+                                // Find the smallest contiguous span that actually fits. Prefer its
+                                // center over the event, then slide within the seven-column grid.
+                                val placement = (1..7).firstNotNullOfOrNull { count ->
+                                    val starts = (0..7 - count).filter { first ->
+                                        col in first until first + count && spanWidth(first, count) >= requiredWidth
+                                    }
+                                    starts.minByOrNull { first -> kotlin.math.abs(first + (count - 1) / 2f - col) }
+                                        ?.let { first -> first to count }
+                                } ?: (0 to 7)
+                                val first = placement.first
+                                val count = placement.second
+                                val bodyWidthPx = spanWidth(first, count)
+                                val bodyWidth = with(density) { bodyWidthPx.toDp() }
+                                val bodyHeight = with(density) { cellHeightPx.toDp() }
+                                val arrowHeight = with(density) { gapPx.toDp() }
+                                val fromStart = (first until col).sumOf { cellWidths[it] + gapPx }
+                                val cellCenter = fromStart + cellWidths[col] / 2f
+                                val arrowCenter = if (direction == LayoutDirection.Ltr) cellCenter else bodyWidthPx - cellCenter
+                                // The first calendar row has no row above it; use the next row instead.
+                                val below = row == 0
+                                val positionProvider = remember(first, col, bodyWidthPx, cellHeightPx, gapPx, direction, below, cellWidths) {
                                     object : PopupPositionProvider {
                                         override fun calculatePosition(
                                             anchorBounds: IntRect,
@@ -892,20 +940,10 @@ private fun MonthCardDynamic(
                                             layoutDirection: LayoutDirection,
                                             popupContentSize: IntSize
                                         ): IntOffset {
-                                            val edge = with(density) { 8.dp.roundToPx() }
-                                            val compactInset = with(density) { 8.5.dp.roundToPx() }
-                                            val arrowOverlap = with(density) { 4.dp.roundToPx() }
-                                            val anchorX = if (compactEvent) {
-                                                if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - compactInset
-                                                else anchorBounds.left + compactInset
-                                            } else anchorBounds.left + anchorBounds.width / 2
-                                            val maxX = (windowSize.width - popupContentSize.width - edge).coerceAtLeast(edge)
-                                            val x = (anchorX - popupContentSize.width / 2).coerceIn(edge, maxX)
-                                            // Position from measured content height, not a fixed negative offset.
-                                            // The opaque body covers the previous row and the tip meets this cell.
-                                            val y = (anchorBounds.top - popupContentSize.height + arrowOverlap)
-                                                .coerceAtLeast(0)
-                                            arrowCenterPx = anchorX - x
+                                            val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left - fromStart
+                                                else anchorBounds.right + fromStart - bodyWidthPx
+                                            val y = if (below) anchorBounds.top + cellHeightPx
+                                                else anchorBounds.top - cellHeightPx - gapPx
                                             return IntOffset(x, y)
                                         }
                                     }
@@ -913,41 +951,43 @@ private fun MonthCardDynamic(
                                 Popup(
                                     popupPositionProvider = positionProvider,
                                     onDismissRequest = { selectedEvent = null },
-                                    properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
+                                    properties = PopupProperties(focusable = true, dismissOnClickOutside = true,
+                                        usePlatformDefaultWidth = false)
                                 ) {
                                     val entrance = rememberLocketEntrance()
                                     val popupBackground = ambientOverlayColor(ambientBase, LocketSheetBg, 0.10f)
-                                    Column(
-                                        Modifier.widthIn(max = 210.dp).width(IntrinsicSize.Max)
-                                            .locketSmallEntrance(entrance),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Row(
-                                            Modifier.fillMaxWidth()
-                                                .clip(RoundedCornerShape(15.dp))
-                                                .background(popupBackground)
-                                                .clickable { selectedEvent = null }
-                                                .padding(horizontal = 11.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(eventInfo.emoji, fontSize = 19.sp, maxLines = 1)
-                                            Text(eventInfo.title, color = Color.White, fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold, maxLines = 2,
-                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                        }
-                                        Canvas(Modifier.fillMaxWidth().height(7.dp)) {
-                                            val half = 7.dp.toPx().coerceAtMost(size.width / 2f)
-                                            val center = (if (arrowCenterPx < 0) size.width / 2f else arrowCenterPx.toFloat())
-                                                .coerceIn(half, (size.width - half).coerceAtLeast(half))
+                                    val arrow: @Composable () -> Unit = {
+                                        Canvas(Modifier.fillMaxWidth().height(arrowHeight)) {
+                                            val half = 6.dp.toPx().coerceAtMost(size.width / 2f)
+                                            val center = arrowCenter.coerceIn(half, (size.width - half).coerceAtLeast(half))
+                                            val baseY = if (below) size.height else 0f
+                                            val tipY = if (below) 0f else size.height
                                             val path = Path().apply {
-                                                moveTo(center - half, 0f)
-                                                lineTo(center + half, 0f)
-                                                lineTo(center, size.height)
+                                                moveTo(center - half, baseY)
+                                                lineTo(center + half, baseY)
+                                                lineTo(center, tipY)
                                                 close()
                                             }
                                             drawPath(path, popupBackground)
                                         }
+                                    }
+                                    Column(Modifier.width(bodyWidth).graphicsLayer { alpha = entrance.value },
+                                        horizontalAlignment = Alignment.CenterHorizontally) {
+                                        if (below) arrow()
+                                        Row(
+                                            Modifier.fillMaxWidth().height(bodyHeight)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(popupBackground)
+                                                .clickable { selectedEvent = null }
+                                                .padding(horizontal = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
+                                        ) {
+                                            Text(activeEvent.emoji, style = emojiStyle, maxLines = 1, softWrap = false)
+                                            Text(activeEvent.title, color = Color.White, style = textStyle,
+                                                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        }
+                                        if (!below) arrow()
                                     }
                                 }
                             }
@@ -960,6 +1000,7 @@ private fun MonthCardDynamic(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1033,7 +1074,7 @@ private object MemoryCalendarHolidays {
                 date.monthValue == 6 && date.dayOfWeek == java.time.DayOfWeek.SUNDAY && day in 15..21 ->
                     Holiday("💙", "Ngày của Cha")
                 date.monthValue == 11 && date.dayOfWeek == java.time.DayOfWeek.THURSDAY && day in 22..28 ->
-                    Holiday("🦃", "Lễ Tạ ơn (Hoa Kỳ)")
+                    Holiday("🦃", "Lễ Tạ ơn")
                 else -> null
             }
             if (holiday != null) put(day, holiday)
