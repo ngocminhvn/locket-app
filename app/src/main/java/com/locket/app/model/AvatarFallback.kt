@@ -30,10 +30,11 @@ internal object AvatarFallback {
     }
 
     private val typeface by lazy { Typeface.create("sans-serif-rounded", Typeface.BOLD) }
+    private val appTypeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
 
     class Drawing(private val letters: String, private val widget: Boolean = false) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = AvatarFallback.typeface
+            typeface = if (widget) AvatarFallback.typeface else AvatarFallback.appTypeface
             textAlign = Paint.Align.CENTER
         }
         private var configuredSide = 0f
@@ -43,17 +44,26 @@ internal object AvatarFallback {
             val center = side / 2f
             if (side != configuredSide) {
                 configuredSide = side
-                paint.textSize = side * 0.32f
+                paint.textSize = side * if (widget) 0.32f else 0.40f
                 val width = paint.measureText(letters)
                 if (width > side * 0.65f) paint.textSize *= side * 0.65f / width
                 val metrics = paint.fontMetrics
                 baseline = center - (metrics.ascent + metrics.descent) / 2f
             }
-            paint.color = backgroundColor ?: if (widget) Color.rgb(145, 145, 145) else Color.rgb(30, 30, 30)
+            val background = backgroundColor ?: if (widget) Color.rgb(145, 145, 145) else Color.rgb(30, 30, 30)
+            paint.color = background
             canvas.drawCircle(center, center, center, paint)
-            paint.color = if (widget) Color.WHITE else Color.rgb(148, 148, 148)
+            paint.color = if (widget) Color.WHITE else initialsColor(background)
             canvas.drawText(letters, center, baseline, paint)
         }
+    }
+
+    // Keep initials readable against the changing ambient tint without tinting real photos.
+    private fun initialsColor(background: Int): Int {
+        val light = Color.luminance(background) < 0.18f
+        val target = if (light) 255 else 0
+        fun channel(value: Int) = (value + (target - value) * 0.75f).toInt()
+        return Color.rgb(channel(Color.red(background)), channel(Color.green(background)), channel(Color.blue(background)))
     }
 
     fun bitmap(name: String, size: Int = 192, widget: Boolean = false): Bitmap {
