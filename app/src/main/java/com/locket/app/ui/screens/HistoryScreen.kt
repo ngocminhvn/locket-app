@@ -79,6 +79,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.PopupPositionProvider
 import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.model.Moment
 import com.locket.app.model.decodeBirthday
@@ -878,23 +882,48 @@ private fun MonthCardDynamic(
                             // Reaction-style event popover, positioned above the exact event icon.
                             if (eventInfo != null && selectedEvent == eventInfo) {
                                 val density = LocalDensity.current
-                                val popupOffset = with(density) {
-                                    IntOffset(
-                                        x = if (ownMoment != null) 18.dp.roundToPx() else 0,
-                                        y = (-54).dp.roundToPx()
-                                    )
+                                val compactEvent = ownMoment != null
+                                var arrowCenterPx by remember { mutableIntStateOf(-1) }
+                                val positionProvider = remember(density, compactEvent) {
+                                    object : PopupPositionProvider {
+                                        override fun calculatePosition(
+                                            anchorBounds: IntRect,
+                                            windowSize: IntSize,
+                                            layoutDirection: LayoutDirection,
+                                            popupContentSize: IntSize
+                                        ): IntOffset {
+                                            val edge = with(density) { 8.dp.roundToPx() }
+                                            val compactInset = with(density) { 8.5.dp.roundToPx() }
+                                            val arrowOverlap = with(density) { 4.dp.roundToPx() }
+                                            val anchorX = if (compactEvent) {
+                                                if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - compactInset
+                                                else anchorBounds.left + compactInset
+                                            } else anchorBounds.left + anchorBounds.width / 2
+                                            val maxX = (windowSize.width - popupContentSize.width - edge).coerceAtLeast(edge)
+                                            val x = (anchorX - popupContentSize.width / 2).coerceIn(edge, maxX)
+                                            // Position from measured content height, not a fixed negative offset.
+                                            // The opaque body covers the previous row and the tip meets this cell.
+                                            val y = (anchorBounds.top - popupContentSize.height + arrowOverlap)
+                                                .coerceAtLeast(0)
+                                            arrowCenterPx = anchorX - x
+                                            return IntOffset(x, y)
+                                        }
+                                    }
                                 }
                                 Popup(
-                                    alignment = if (ownMoment != null) Alignment.TopEnd else Alignment.TopCenter,
-                                    offset = popupOffset,
+                                    popupPositionProvider = positionProvider,
                                     onDismissRequest = { selectedEvent = null },
                                     properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
                                 ) {
                                     val entrance = rememberLocketEntrance()
                                     val popupBackground = ambientOverlayColor(ambientBase, LocketSheetBg, 0.10f)
-                                    Column(Modifier.locketSmallEntrance(entrance), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(
+                                        Modifier.widthIn(max = 210.dp).width(IntrinsicSize.Max)
+                                            .locketSmallEntrance(entrance),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Row(
-                                            Modifier.widthIn(max = 210.dp)
+                                            Modifier.fillMaxWidth()
                                                 .clip(RoundedCornerShape(15.dp))
                                                 .background(popupBackground)
                                                 .clickable { selectedEvent = null }
@@ -907,11 +936,14 @@ private fun MonthCardDynamic(
                                                 fontWeight = FontWeight.SemiBold, maxLines = 2,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                         }
-                                        Canvas(Modifier.size(width = 14.dp, height = 7.dp)) {
+                                        Canvas(Modifier.fillMaxWidth().height(7.dp)) {
+                                            val half = 7.dp.toPx().coerceAtMost(size.width / 2f)
+                                            val center = (if (arrowCenterPx < 0) size.width / 2f else arrowCenterPx.toFloat())
+                                                .coerceIn(half, (size.width - half).coerceAtLeast(half))
                                             val path = Path().apply {
-                                                moveTo(0f, 0f)
-                                                lineTo(size.width, 0f)
-                                                lineTo(size.width / 2f, size.height)
+                                                moveTo(center - half, 0f)
+                                                lineTo(center + half, 0f)
+                                                lineTo(center, size.height)
                                                 close()
                                             }
                                             drawPath(path, popupBackground)
