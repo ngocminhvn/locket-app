@@ -216,14 +216,16 @@ fun HomeMomentScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (currentMoment.userUid != currentUser.uid) Box(
-                        modifier = Modifier
-                            .size(27.dp)
-                            .clip(CircleShape)
-                            .background(LocketAvatarBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = if (currentMoment.userUid == currentUser.uid) currentUser.displayName.ifBlank { currentUser.username } else currentMoment.userName, uid = currentMoment.userUid)
+                    if (currentMoment.userUid != currentUser.uid) {
+                        AvatarAsyncImage(
+                            model = currentMoment.userAvatarUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(27.dp).clip(CircleShape).background(LocketAvatarBg),
+                            name = currentMoment.userName,
+                            uid = currentMoment.userUid,
+                            displayDp = 27f,
+                            hideWhenMissing = true
+                        )
                     }
 
                     Text(
