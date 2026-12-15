@@ -2956,7 +2956,7 @@ class LocketViewModel(
         val account = LocketApplication.instance.avatarProfiles.account() ?: return
         if (!activeAccount(account.uid)) return
         val previous = friendsScreenRefresh
-        if (previous?.first == account &&
+        if (previous != null && previous.first == account &&
             (friendsScreenRefreshJob?.isActive == true || now() - previous.second < 30_000L)) return
         friendsScreenRefreshJob?.cancel()
         friendsScreenRefresh = account to now()
@@ -3387,7 +3387,7 @@ class LocketViewModel(
     fun refreshProfileScreen() {
         val account = LocketApplication.instance.avatarProfiles.account() ?: return
         val previous = profileScreenRefresh
-        if (previous?.first == account && now() - previous.second < 30_000L) return
+        if (previous != null && previous.first == account && now() - previous.second < 30_000L) return
         profileScreenRefresh = account to now()
         refreshProfile()
     }
