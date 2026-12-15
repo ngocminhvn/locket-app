@@ -306,12 +306,15 @@ internal fun GroupsBrowseDialog(
     val avatarMembers = if (screen == "draft") selected.toList() else members
     val tintMember = avatarMembers.firstOrNull { it != owner && !names[it]?.avatarUrl.isNullOrBlank() }
     val tintUrl = groupImage ?: tintMember?.let { names[it]?.avatarUrl }
-    val groupChatColor = if (screen == "chat" || screen == "draft" || screen == "info" || screen == "add") {
+    val groupTargetColor = if (screen == "chat" || screen == "draft" || screen == "info" || screen == "add") {
         key(owner, id) { rememberChatAvatarTint(if (groupImage != null) null else tintMember, tintUrl) }
     } else Color.Black
+    val sharedRouteBackground = LocalChatRouteColors.current != null
+    val groupAmbient = chatRoutePalette(groupTargetColor)
+    val groupChatColor = groupAmbient.middle
     val groupChatAvatar = lerp(groupChatColor, Color.White, 0.10f)
     val groupChatBubble = lerp(groupChatColor, Color.White, 0.12f)
-    val groupComposerBrush = remember(groupChatColor) { chatComposerTintBrush(groupChatColor) }
+    val groupComposerBrush = remember(groupAmbient.bottom) { chatComposerTintBrush(groupAmbient.bottom) }
 
     fun name(uid: String?): String = when {
         uid == owner -> currentUser.displayName.ifBlank { "Bạn" }
@@ -535,7 +538,7 @@ internal fun GroupsBrowseDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(groupChatColor)
+                .then(if (sharedRouteBackground) Modifier else Modifier.background(groupChatColor))
                 .chatBottomInsets()
         ) {
             when (screen) {
@@ -631,7 +634,7 @@ internal fun GroupsBrowseDialog(
                     val density = LocalDensity.current
                     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                     var headerHeight by remember(id) { mutableStateOf(0.dp) }
-                    val headerBrush = remember(groupChatColor) { chatTintChrome(groupChatColor, top = true) }
+                    val headerBrush = remember(groupAmbient.top) { chatTintChrome(groupAmbient.top, top = true) }
                     val header: @Composable (Modifier) -> Unit = { modifier ->
                     ChatHeader(
                         modifier = modifier,
