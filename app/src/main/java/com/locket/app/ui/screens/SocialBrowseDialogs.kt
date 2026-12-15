@@ -102,6 +102,8 @@ import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.ui.components.GroupInfoMemberRow
 import com.locket.app.ui.components.GroupMemberPickerSheet
 import com.locket.app.ui.components.MediaAsyncImage
+import com.locket.app.ui.components.photoRequest
+import com.locket.app.ui.components.PhotoRequestPurpose
 import com.locket.app.ui.theme.LocketAvatarBg
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
@@ -1847,10 +1849,20 @@ private fun RollcallFloatingCard(
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp)
                 .padding(top = 20.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                 val photoSide = minOf(maxWidth, maxHeight)
+                val imageContext = LocalContext.current
+                val imagePx = with(LocalDensity.current) { photoSide.roundToPx().coerceAtLeast(1) }
+                val frontUrl = photos[photoIndex].second
+                val frontRequest = remember(imageContext, frontUrl, imagePx) {
+                    photoRequest(imageContext, frontUrl, imagePx, PhotoRequestPurpose.Ui).build()
+                }
                 Box(Modifier.size(photoSide)) {
                 if (photos.size > 1) {
                     val behind = (photoIndex + 1) % photos.size
-                    MediaAsyncImage(photos[behind].second, null,
+                    val behindUrl = photos[behind].second
+                    val behindRequest = remember(imageContext, behindUrl, imagePx) {
+                        photoRequest(imageContext, behindUrl, imagePx, PhotoRequestPurpose.Ui).build()
+                    }
+                    MediaAsyncImage(behindRequest, null,
                         Modifier.fillMaxSize().padding(horizontal = 8.dp)
                             .offset(y = (-15).dp).rotate(-4f)
                             .clip(shape).background(LocketAvatarBg),
@@ -1866,7 +1878,7 @@ private fun RollcallFloatingCard(
                         reactionPickerOpen = false
                         selectedPhoto = (photoIndex + 1) % photos.size
                     }) {
-                    MediaAsyncImage(photos[photoIndex].second, "Ảnh ${photoIndex + 1} của $name",
+                    MediaAsyncImage(frontRequest, "Ảnh ${photoIndex + 1} của $name",
                         Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 }
                 Text("${photoIndex + 1} / ${photos.size}", color = Color.White,
