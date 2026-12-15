@@ -25,7 +25,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,7 +44,9 @@ import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
-import com.locket.app.ui.components.locketChatRouteMs
+import com.locket.app.ui.components.LOCKET_CHAT_OPEN_MS
+import com.locket.app.ui.components.LOCKET_CHAT_CLOSE_MS
+import com.locket.app.ui.components.locketChatGestureFinishMs
 import com.locket.app.ui.components.LocketChatRouteEasing
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
@@ -740,9 +741,6 @@ class MainActivity : ComponentActivity() {
                             val chatProgress = remember {
                                 Animatable(if (chatRoute == "none") 0f else 1f)
                             }
-                            val chatRouteMs = locketChatRouteMs(
-                                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-                            )
                             var retainedChatRoute by remember { mutableStateOf(chatRoute) }
                             var chatAnimating by remember { mutableStateOf(false) }
                             var chatSettled by remember { mutableStateOf(chatRoute != "none") }
@@ -797,7 +795,10 @@ class MainActivity : ComponentActivity() {
                                         if (stillSameChat()) {
                                             chatProgress.animateTo(
                                                 1f,
-                                                spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.001f)
+                                                tween(
+                                                    locketChatGestureFinishMs(1f - chatProgress.value, cancelled = true),
+                                                    easing = LocketChatRouteEasing
+                                                )
                                             )
                                         }
                                     }
@@ -813,7 +814,7 @@ class MainActivity : ComponentActivity() {
                                         if (chatProgress.value == 0f) withFrameNanos { }
                                         chatProgress.animateTo(
                                             1f,
-                                            tween(chatRouteMs, easing = LocketChatRouteEasing)
+                                            tween(LOCKET_CHAT_OPEN_MS, easing = LocketChatRouteEasing)
                                         )
                                     }
                                     chatAnimating = false
@@ -832,12 +833,15 @@ class MainActivity : ComponentActivity() {
                                     if (chatProgress.value < 1f) {
                                         chatProgress.animateTo(
                                             0f,
-                                            spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.001f)
+                                            tween(
+                                                locketChatGestureFinishMs(chatProgress.value, cancelled = false),
+                                                easing = LocketChatRouteEasing
+                                            )
                                         )
                                     } else {
                                         chatProgress.animateTo(
                                             0f,
-                                            tween(chatRouteMs, easing = LocketChatRouteEasing)
+                                            tween(LOCKET_CHAT_CLOSE_MS, easing = LocketChatRouteEasing)
                                         )
                                     }
                                     retainedChatRoute = "none"

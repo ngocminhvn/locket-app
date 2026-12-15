@@ -129,11 +129,17 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
 }
 
 /**
- * Chat push/pop uses a short, width-adjusted ease-out with a retained list
- * underneath. Predictive back drives the same progress in MainActivity.
+ * Chat push/pop uses a short ease-out with a retained list underneath.
+ * Gesture completion scales with the remaining distance, not the full route.
  */
-internal fun locketChatRouteMs(widthDp: Int): Int =
-    (widthDp * 0.75f).toInt().coerceIn(280, 320)
+internal const val LOCKET_CHAT_OPEN_MS = 200
+internal const val LOCKET_CHAT_CLOSE_MS = 185
+
+internal fun locketChatGestureFinishMs(remainingFraction: Float, cancelled: Boolean): Int {
+    val fullDuration = if (cancelled) 160 else LOCKET_CHAT_CLOSE_MS
+    return (fullDuration * remainingFraction.coerceIn(0f, 1f)).toInt()
+        .coerceIn(60, fullDuration)
+}
 
 internal val LocketChatRouteEasing =
     androidx.compose.animation.core.Easing { t -> 1f - (1f - t) * (1f - t) }
