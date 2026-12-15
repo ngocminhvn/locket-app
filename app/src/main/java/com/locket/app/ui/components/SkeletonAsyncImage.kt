@@ -23,6 +23,10 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import coil3.BitmapImage
+import coil3.imageLoader
+import coil3.memory.MemoryCache
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -58,7 +62,17 @@ internal fun MediaAsyncImage(
     val app = LocalContext.current.applicationContext as LocketApplication
     val account = app.avatarProfiles.account()
     key(account, identity) {
-        var displayed by remember { mutableStateOf<Painter?>(null) }
+        // A memory hit can be displayed synchronously on a newly composed row.
+        // Do not add another full-size photo cache or bypass disabled policies.
+        val cached = remember(model) {
+            val request = model as? ImageRequest
+            request?.memoryCacheKey?.takeIf { request.memoryCachePolicy.readEnabled }?.let { key ->
+                (app.imageLoader.memoryCache?.get(MemoryCache.Key(key))?.image as? BitmapImage)
+                    ?.bitmap?.let { BitmapPainter(it.asImageBitmap()) }
+            }
+        }
+        var displayed by remember { mutableStateOf<Painter?>(cached) }
+        var displayedModel by remember { mutableStateOf(if (cached != null) model else null) }
         // Fade in only the first image this slot ever shows, and only when it
         // came from the network. Memory/disk hits and retained-image
         // replacements appear instantly; avatars opt out entirely.
@@ -69,9 +83,14 @@ internal fun MediaAsyncImage(
             label = "mediaFirstLoadFade"
         )
         val imageModifier = modifier.graphicsLayer { alpha = if (fadeIn) fadeAlpha else 1f }
-        if (LocalTabMediaActive.current && model != null) {
+        // A hidden tab must not start a new request. Keep an already successful
+        // painter attached with its last successful model instead of replacing
+        // the AsyncImage node every time visibility changes.
+        val active = LocalTabMediaActive.current
+        val renderModel = if (active) model else displayedModel
+        if (renderModel != null) {
             AsyncImage(
-                model = model,
+                model = renderModel,
                 contentDescription = contentDescription,
                 modifier = imageModifier,
                 contentScale = contentScale,
@@ -91,6 +110,7 @@ internal fun MediaAsyncImage(
                                 fadeIn = true
                             }
                             displayed = state.painter
+                            displayedModel = renderModel
                             onSuccess?.invoke(state)
                         }
                         is AsyncImagePainter.State.Error -> onError?.invoke(state)
@@ -163,8 +183,14 @@ internal fun AvatarAsyncImage(
         // URL strings from different endpoints, and a URL-keyed lookup missed
         // on every screen change. A genuinely changed avatar is refreshed
         // into this cache by the friends-list prefetch, not by display loads.
-        val retained = if (account != null && uid != account.uid) {
-            AvatarImages.retainedBitmap(account, uid, sizePx)
+        // Own avatars use the immutable file/model key, so a newly uploaded
+        // picture cannot accidentally reuse the old decoded bitmap.
+        val cacheUid = if (uid == account?.uid) request?.memoryCacheKey?.let { "own:$it" } else uid
+        val retained = if (account != null && !cacheUid.isNullOrBlank() && source.url.isNotBlank()) {
+            val cachedUrl = AvatarImages.retainedUrl(account, cacheUid, sizePx)
+            if (AvatarImages.sameAvatarAsset(cachedUrl, source.url)) {
+                AvatarImages.retainedBitmap(account, cacheUid, sizePx)
+            } else null
         } else null
         if (retained != null) {
             Image(retained.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = contentScale)
@@ -174,14 +200,45 @@ internal fun AvatarAsyncImage(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
-                identity = Triple(uid, source.url, sizePx),
+                identity = Triple(uid, request?.memoryCacheKey ?: source.url, sizePx),
                 fadeFirstLoad = false,
                 onSuccess = { state ->
-                    if (account != null && uid != account.uid) {
-                        AvatarImages.retain(account, uid, source, sizePx, state.result)
+                    if (account != null && !cacheUid.isNullOrBlank() && profiles.isActive(account)) {
+                        AvatarImages.retain(account, cacheUid, source, sizePx, state.result)
                     }
                 }
             )
         }
+    }
+}
+
+/** Group artwork is a small avatar, not an unbounded full-size photo. */
+@Composable
+internal fun CachedGroupAvatarImage(url: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val app = context.applicationContext as LocketApplication
+    val account = app.avatarProfiles.account()
+    val sizePx = AvatarImages.bucketPx(64f, LocalDensity.current.density)
+    val cacheUid = "group-image:$url"
+    val source = remember(url) { AvatarProfiles.Source(url) }
+    val request = remember(context, account, url, sizePx) {
+        account?.let { AvatarImages.request(context, it, cacheUid, source, sizePx) }
+    }
+    val bitmap = account?.let { AvatarImages.retainedBitmap(it, cacheUid, sizePx) }
+    if (bitmap != null) {
+        Image(bitmap.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)
+    } else {
+        MediaAsyncImage(
+            model = request,
+            contentDescription = null,
+            modifier = modifier,
+            identity = Triple(cacheUid, sizePx, account),
+            fadeFirstLoad = false,
+            onSuccess = { state ->
+                if (account != null && app.avatarProfiles.isActive(account)) {
+                    AvatarImages.retain(account, cacheUid, source, sizePx, state.result)
+                }
+            }
+        )
     }
 }
