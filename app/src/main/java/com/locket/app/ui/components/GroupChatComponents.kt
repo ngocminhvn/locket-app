@@ -67,12 +67,7 @@ internal fun GroupAvatar(
         contentAlignment = Alignment.Center
     ) {
         if (imageUrl?.startsWith("https://") == true) {
-            MediaAsyncImage(
-                model = imageUrl,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            CachedGroupAvatarImage(imageUrl, Modifier.fillMaxSize())
         } else {
             val others = memberUids.filter { it != ownerUid }
             val displayUids = (others.ifEmpty { memberUids }).take(2)
