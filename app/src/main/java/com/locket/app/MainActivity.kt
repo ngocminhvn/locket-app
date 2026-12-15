@@ -912,13 +912,9 @@ class MainActivity : ComponentActivity() {
                                         else -> -1
                                     }
                                     if (baseRouteActive && routeTab >= 0 && page != routeTab) {
-                                        if (page == 1) {
-                                            viewModel.setReplyToFriend(null)
-                                            viewModel.selectFriend(null)
-                                            selectedGridIndex = 0
-                                            homeTabSwipeEnabled = true
-                                        }
-                                        currentScreen = tabRoutes[page]
+                                        // Returning horizontally restores the retained Home page.
+                                        // Do not clear its filter or reset the vertical Moment pager.
+                                        currentScreen = if (page == 1 && homeNavFeed) "feed" else tabRoutes[page]
                                     }
                                 }
                             }
@@ -1058,16 +1054,17 @@ class MainActivity : ComponentActivity() {
                                         onGridClick = { if (!homeFilterOpen && !pager.isScrollInProgress) openPhotoGrid() },
                                         onHistoryClick = { if (!homeFilterOpen) currentScreen = "history" },
                                         onShutterClick = {
-                                            if (homeFilterOpen) return@FeedBottomBar
+                                            if (homeFilterOpen || pager.isScrollInProgress) return@FeedBottomBar
                                             if (isGrid) {
                                                 returnToViewedMoment()
-                                            } else if (homeSettled && mainTab == 1 && !pager.isScrollInProgress) {
+                                            } else if (homeSettled && mainTab == 1) {
+                                                // Only a second tap on the already active Home tab
+                                                // requests the camera from the retained Moment.
                                                 homeCameraRequest++
                                             } else {
-                                                viewModel.setReplyToFriend(null)
-                                                viewModel.selectFriend(null)
-                                                homeCameraRequest++
-                                                currentScreen = "camera"
+                                                // First tap only selects Home, preserving its
+                                                // current Moment, friend filter and scroll anchor.
+                                                currentScreen = if (homeNavFeed) "feed" else "camera"
                                             }
                                         },
                                         onChatClick = { if (!homeFilterOpen) currentScreen = "chat" },
@@ -1160,9 +1157,9 @@ class MainActivity : ComponentActivity() {
                                                     key(widgetHomeGeneration) {
                                                         HomePagerScreen(
                                                             viewModel = viewModel,
-                                                            startOnCamera = currentScreen == "camera",
+                                                            startOnCamera = currentScreen == "camera" || (mainTab != 1 && !homeNavFeed),
                                                             initialMomentIndex = selectedGridIndex,
-                                                            initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" },
+                                                            initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" || homeNavFeed },
                                                             onNavigate = { destination ->
                                                                 if (destination == "profile") showProfileScreen = true
                                                                 else currentScreen = destination
