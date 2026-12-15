@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -99,7 +100,8 @@ fun ChatDetailScreen(
     viewModel: LocketViewModel,
     friend: Friend,
     onBack: () -> Unit,
-    routeSettled: Boolean = true
+    routeSettled: Boolean = true,
+    backdrop: AmbientPalette
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -223,12 +225,15 @@ fun ChatDetailScreen(
     // Stable conversation tint follows the peer's current avatar, not the scroll position.
     val peerAvatar = friendsByUid[friend.uid]?.avatarUrl ?: friend.avatarUrl
     val chatColor = key(myUid, friend.uid) { rememberChatAvatarTint(friend.uid, peerAvatar) }
-    val ambient = AmbientPalette(chatColor, chatColor, chatColor)
-    val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
+    // The backdrop is the same moment-derived palette as the conversation
+    // list, as in the original; the avatar tint only accents bubbles/chrome.
+    // A peer without an avatar tinted the whole screen black before.
+    val tint = if (chatColor.luminance() < 0.01f) backdrop.middle else chatColor
+    val bubbleColor = lerp(tint, Color.White, 0.12f)
     val sentColor = Color(0xFFF2F0EF)
-    val composerBrush = remember(chatColor) { chatComposerTintBrush(chatColor) }
-    val topChrome = remember(chatColor) { chatTintChrome(chatColor, top = true) }
-    val bottomChrome = remember(chatColor) { chatTintChrome(chatColor, top = false) }
+    val composerBrush = remember(tint) { chatComposerTintBrush(tint) }
+    val topChrome = remember(tint) { chatTintChrome(tint, top = true) }
+    val bottomChrome = remember(tint) { chatTintChrome(tint, top = false) }
 
     fun sendText(text: String, clearInput: Boolean = false) {
         if (text.isBlank() || sending) return
@@ -304,7 +309,7 @@ fun ChatDetailScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(chatColor)
+            .background(backdrop.brush())
             // Apply the larger bottom inset exactly once. The window resizes rather than pans.
             .chatBottomInsets()
     ) {
@@ -518,7 +523,7 @@ fun ChatDetailScreen(
                 val anchor = menuAnchor?.let {
                     Rect(it.left - rootOrigin.x, it.top - rootOrigin.y, it.right - rootOrigin.x, it.bottom - rootOrigin.y)
                 }
-                val menuTint = lerp(ambient.middle, Color.White, 0.19f)
+                val menuTint = lerp(tint, Color.White, 0.19f)
                 ReceivedMessageMenu(
                     anchor = anchor,
                     isImage = currentTarget.text.isBlank() && currentTarget.thumbnailUrl != null,

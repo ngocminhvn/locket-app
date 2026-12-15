@@ -75,7 +75,7 @@ internal enum class AmbientMode(val strength: Float, val durationMs: Int, val ea
     HOME(1f, 160, FastOutSlowInEasing),
     HISTORY(0.74f, 150, ambientCubicOut),
     MEMORY(1f, 150, ambientCubicOut),
-    CONVERSATION(0.68f, 300, ambientQuadOut),
+    CONVERSATION(0.85f, 300, ambientQuadOut),
     ACTIVITY(0.74f, 220, ambientQuadOut)
 }
 private data class PhotoAmbient(val regional: AmbientPalette, val unified: AmbientPalette)
@@ -99,7 +99,8 @@ private val paletteInFlight = ConcurrentHashMap<String, Deferred<PhotoAmbient?>>
 private fun chatTintKey(url: String): String = "chat-tint:" + url
 
 private suspend fun loadAmbientPalette(
-    context: android.content.Context, url: String, chatTint: Boolean = false
+    context: android.content.Context, url: String, chatTint: Boolean = false,
+    persistConversation: Boolean = false
 ): PhotoAmbient? {
     val key = if (chatTint) chatTintKey(url) else paletteKey(url)
     paletteCache.get(key)?.let { return it }
@@ -109,7 +110,19 @@ private suspend fun loadAmbientPalette(
         paletteScope.async { fetchAmbientPalette(context, url, key, chatTint) }
     }
     try {
-        return deferred.await()
+        val loaded = deferred.await()
+        if (persistConversation && loaded != null) {
+            // Seed the next cold start with this palette: the original shows
+            // its backdrop immediately, while a RAM-only cache left the chat
+            // list black until sync plus thumbnail decode finished.
+            context.getSharedPreferences("ambient_palette", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putInt("conv_top", loaded.regional.top.value.toInt())
+                .putInt("conv_middle", loaded.regional.middle.value.toInt())
+                .putInt("conv_bottom", loaded.regional.bottom.value.toInt())
+                .apply()
+        }
+        return loaded
     } finally {
         paletteInFlight.remove(key, deferred)
     }
@@ -160,6 +173,16 @@ private suspend fun fetchAmbientPalette(
  * the caller's priority order, so the backdrop color is ready before the
  * swipe lands. Bounded and deduped; failures simply leave the cache cold.
  */
+private fun persistedConversationPalette(context: android.content.Context): AmbientPalette? {
+    val prefs = context.getSharedPreferences("ambient_palette", android.content.Context.MODE_PRIVATE)
+    if (!prefs.contains("conv_middle")) return null
+    return AmbientPalette(
+        Color(prefs.getInt("conv_top", 0)),
+        Color(prefs.getInt("conv_middle", 0)),
+        Color(prefs.getInt("conv_bottom", 0))
+    )
+}
+
 internal fun prefetchAmbientPalettes(context: android.content.Context, urls: List<String>) {
     val appContext = context.applicationContext
     urls.asSequence().filter(String::isNotBlank).distinctBy(::paletteKey).take(7)
@@ -177,13 +200,19 @@ internal fun rememberAmbientPalette(url: String?, mode: AmbientMode): AmbientPal
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
     fun PhotoAmbient.forMode(): AmbientPalette = if (mode == AmbientMode.HOME) unified else regional
-    var palette by remember(mode) { mutableStateOf(url?.let { paletteCache.get(paletteKey(it))?.forMode() } ?: neutral) }
+    var palette by remember(mode) {
+        mutableStateOf(
+            url?.let { paletteCache.get(paletteKey(it))?.forMode() }
+                ?: (if (mode == AmbientMode.CONVERSATION) persistedConversationPalette(context) else null)
+                ?: neutral
+        )
+    }
     LaunchedEffect(context, url, active, mode) {
         if (!active) return@LaunchedEffect
         if (url.isNullOrBlank()) {
             palette = neutral
         } else {
-            val next = loadAmbientPalette(context, url)
+            val next = loadAmbientPalette(context, url, persistConversation = mode == AmbientMode.CONVERSATION)
             if (next != null) palette = next.forMode()
         }
     }
