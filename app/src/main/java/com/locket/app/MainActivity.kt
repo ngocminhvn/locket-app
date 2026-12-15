@@ -1131,10 +1131,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    // Keep already visible list avatar painters attached.
-                                    // tabActive still gates prefetch and profile lookup.
+                                    // MediaAsyncImage now keeps successful painters attached
+                                    // independently of permission to start new requests.
                                     com.locket.app.ui.components.LocalTabMediaActive provides
-                                        (mediaActive && (!baseCovered || page == 2)),
+                                        (mediaActive && !baseCovered),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
