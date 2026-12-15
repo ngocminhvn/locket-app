@@ -892,13 +892,11 @@ private fun MonthCardDynamic(
                                 ) {
                                     val entrance = rememberLocketEntrance()
                                     val popupBackground = ambientOverlayColor(ambientBase, LocketSheetBg, 0.10f)
-                                    val popupBorder = Color.White.copy(alpha = 0.18f)
                                     Column(Modifier.locketSmallEntrance(entrance), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Row(
                                             Modifier.widthIn(max = 210.dp)
                                                 .clip(RoundedCornerShape(15.dp))
                                                 .background(popupBackground)
-                                                .border(1.dp, popupBorder, RoundedCornerShape(15.dp))
                                                 .clickable { selectedEvent = null }
                                                 .padding(horizontal = 11.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
