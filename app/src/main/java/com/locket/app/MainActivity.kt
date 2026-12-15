@@ -28,9 +28,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.collect
@@ -751,19 +748,6 @@ class MainActivity : ComponentActivity() {
                             val chatRouteMs = locketChatRouteMs(
                                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
                             )
-                            // One conversation backdrop for list and detail, as in
-                            // the original; seeded from disk so it is colored on
-                            // the first frame instead of after sync + decode.
-                            val chatMoments by viewModel.moments.collectAsStateWithLifecycle()
-                            val conversationAmbient = rememberAmbientPalette(
-                                chatMoments.firstOrNull()?.thumbnailUrl, AmbientMode.CONVERSATION
-                            )
-                            // Swipe-back drag, original formula: coverage =
-                            // progress * (1 - clamp(drag / width)); releasing
-                            // short of dismiss springs back (0.83 / 438.65).
-                            val chatDrag = remember { Animatable(0f) }
-                            var chatDragActive by remember { mutableStateOf(false) }
-                            val chatDragScope = rememberCoroutineScope()
                             var retainedChatRoute by remember { mutableStateOf(chatRoute) }
                             var chatAnimating by remember { mutableStateOf(false) }
                             var chatSettled by remember { mutableStateOf(chatRoute != "none") }
@@ -778,72 +762,13 @@ class MainActivity : ComponentActivity() {
                             val chatMoving = chatAnimating || chatRoute != retainedChatRoute
                             val baseInteractive =
                                 targetSurface == "base" && chatRoute == "none" && !chatMoving
-                            val chatSwipeBackModifier = Modifier.pointerInput(chatSettled, shownChatRoute) {
-                                if (!chatSettled) return@pointerInput
-                                val tracker = VelocityTracker()
-                                detectHorizontalDragGestures(
-                                    onDragStart = {
-                                        tracker.resetTracking()
-                                        chatDragActive = true
-                                        chatDragScope.launch { chatDrag.stop() }
-                                    },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        tracker.addPosition(change.uptimeMillis, change.position)
-                                        val next = (chatDrag.value + dragAmount)
-                                            .coerceIn(0f, size.width.toFloat())
-                                        chatDragScope.launch { chatDrag.snapTo(next) }
-                                    },
-                                    onDragEnd = {
-                                        val velocity = tracker.calculateVelocity().x
-                                        if (chatDrag.value > size.width * 0.3f ||
-                                            (chatDrag.value > size.width * 0.08f && velocity > 1200f)
-                                        ) {
-                                            // Pop continues from the dragged coverage:
-                                            // progress animates 1 -> 0 under the same
-                                            // drag offset, so there is no jump.
-                                            if (currentScreen == "chat_detail" ||
-                                                currentScreen == "group_detail"
-                                            ) currentScreen = "chat"
-                                        } else {
-                                            chatDragScope.launch {
-                                                chatDrag.animateTo(
-                                                    0f,
-                                                    spring(
-                                                        dampingRatio = 0.83f,
-                                                        stiffness = 438.64908f,
-                                                        visibilityThreshold = 1f
-                                                    )
-                                                )
-                                                chatDragActive = false
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        chatDragScope.launch {
-                                            chatDrag.animateTo(
-                                                0f,
-                                                spring(
-                                                    dampingRatio = 0.83f,
-                                                    stiffness = 438.64908f,
-                                                    visibilityThreshold = 1f
-                                                )
-                                            )
-                                            chatDragActive = false
-                                        }
-                                    }
-                                )
-                            }
                             LaunchedEffect(chatRoute, activeChatFriend?.uid, activeGroupId) {
                                 if (chatRoute != "none") {
                                     retainedChatRoute = chatRoute
                                     if (chatProgress.value < 1f) {
                                         chatAnimating = true
                                         chatSettled = false
-                                        if (chatProgress.value == 0f) {
-                                            chatDrag.snapTo(0f)
-                                            withFrameNanos { }
-                                        }
+                                        if (chatProgress.value == 0f) withFrameNanos { }
                                         chatProgress.animateTo(
                                             1f,
                                             tween(chatRouteMs, easing = LocketChatRouteEasing)
@@ -867,8 +792,6 @@ class MainActivity : ComponentActivity() {
                                     retainedChatRoute = "none"
                                     chatAnimating = false
                                     baseCovered = false
-                                    chatDrag.snapTo(0f)
-                                    chatDragActive = false
                                 } else {
                                     chatSettled = false
                                     baseCovered = false
@@ -993,14 +916,12 @@ class MainActivity : ComponentActivity() {
                             // Only the layer translation animates, so no frame redraws
                             // this whole tree. Drawing stops once the detail settles.
                             Box(Modifier.fillMaxSize()
-                                .then(if (baseCovered && !chatDragActive) Modifier.clearAndSetSemantics { } else Modifier)
+                                .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
-                                    val coverage = chatProgress.value *
-                                        (1f - (chatDrag.value / size.width).coerceIn(0f, 1f))
-                                    translationX = -size.width * coverage
+                                    translationX = -size.width * chatProgress.value
                                 }
                                 .drawWithContent {
-                                    if (!chatSettled || chatDragActive) drawContent()
+                                    if (!chatSettled) drawContent()
                                 }) {
                             LocketScaffold(
                                 topBar = {
@@ -1254,7 +1175,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                         2 -> tabStateHolder.SaveableStateProvider("chat") {
-                                            ConversationsScreen(viewModel = viewModel, ambient = conversationAmbient,
+                                            ConversationsScreen(viewModel = viewModel,
                                                 onNavigate = { currentScreen = it },
                                                 onOpenChatDetail = { friend ->
                                                     // Start loading (RAM copy publishes
@@ -1283,11 +1204,9 @@ class MainActivity : ComponentActivity() {
                             }
                             if (shownChatRoute == "direct") {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
-                                    val coverage = chatProgress.value *
-                                        (1f - (chatDrag.value / size.width).coerceIn(0f, 1f))
-                                    translationX = size.width * (1f - coverage)
-                                }.background(conversationAmbient.brush())
-                                    .then(chatSwipeBackModifier)
+                                    val fraction = chatProgress.value
+                                    translationX = size.width * (1f - fraction)
+                                }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -1298,8 +1217,7 @@ class MainActivity : ComponentActivity() {
                                                 viewModel = viewModel,
                                                 friend = friend,
                                                 onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" },
-                                                routeSettled = chatSettled,
-                                                backdrop = conversationAmbient
+                                                routeSettled = chatSettled
                                             )
                                         }
                                     }
@@ -1307,11 +1225,9 @@ class MainActivity : ComponentActivity() {
                             }
                             if (shownChatRoute == "group") {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
-                                    val coverage = chatProgress.value *
-                                        (1f - (chatDrag.value / size.width).coerceIn(0f, 1f))
-                                    translationX = size.width * (1f - coverage)
-                                }.background(conversationAmbient.brush())
-                                    .then(chatSwipeBackModifier)
+                                    val fraction = chatProgress.value
+                                    translationX = size.width * (1f - fraction)
+                                }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -1326,7 +1242,6 @@ class MainActivity : ComponentActivity() {
                                                 embedded = true,
                                                 routeActive = chatRoute == "group",
                                                 routeSettled = chatSettled,
-                                                backdrop = conversationAmbient,
                                                 onDismiss = {
                                                     if (currentScreen == "group_detail") {
                                                         currentScreen = "chat"

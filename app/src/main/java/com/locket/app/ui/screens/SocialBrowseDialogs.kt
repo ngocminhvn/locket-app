@@ -220,7 +220,6 @@ internal fun GroupsBrowseDialog(
     embedded: Boolean = false,
     routeActive: Boolean = true,
     routeSettled: Boolean = true,
-    backdrop: AmbientPalette? = null,
     onDismiss: () -> Unit
 ) {
     val api = viewModel.apiClient
@@ -535,7 +534,7 @@ internal fun GroupsBrowseDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backdrop?.brush() ?: Brush.verticalGradient(listOf(groupChatColor, groupChatColor)))
+                .background(groupChatColor)
                 .chatBottomInsets()
         ) {
             when (screen) {

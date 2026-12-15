@@ -42,7 +42,7 @@ import com.locket.app.ui.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun ConversationsScreen(
+fun ConversationsScreen(
     viewModel: LocketViewModel,
     onNavigate: (String) -> Unit,
     onOpenChatDetail: (Friend) -> Unit,
@@ -53,8 +53,7 @@ internal fun ConversationsScreen(
     notificationGroupId: String? = null,
     tabActive: Boolean = true,
     onNotificationGroupConsumed: () -> Unit = {},
-    onOpenGroupChat: ((String) -> Unit)? = null,
-    ambient: AmbientPalette
+    onOpenGroupChat: ((String) -> Unit)? = null
 ) {
     val canLoad = tabActive && com.locket.app.ui.components.LocalTabMediaActive.current
     val liveConversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -100,9 +99,13 @@ internal fun ConversationsScreen(
         }
     }
 
-    // The list paints the shared conversation backdrop (moment-derived, owned
-    // by MainActivity so the detail slides over the exact same colors).
-    // Inheriting the pager palette made it black from the camera page.
+    // The list paints its own moment-derived backdrop, as in the original.
+    // Inheriting the shared pager palette made it black whenever the user
+    // arrived from the camera page, whose palette is the camera theme.
+    val moments by viewModel.moments.collectAsStateWithLifecycle()
+    val ambient = rememberAmbientPalette(
+        moments.firstOrNull()?.thumbnailUrl, AmbientMode.CONVERSATION
+    )
     val avatarBackground = lerp(ambient.middle, Color.White, 0.10f)
     val groupBackground = lerp(ambient.middle, Color.White, 0.07f)
     val avatarRing = lerp(ambient.middle, Color.White, 0.18f)
