@@ -298,7 +298,8 @@ fun HistoryScreen(
                     onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
-                    rewindEnabled = currentUser.uid.isNotBlank()
+                    rewindEnabled = currentUser.uid.isNotBlank(),
+                    ambientBase = ambient.middle
                 )
                 MemoryConnector()
                 if (month == currentMonth) {
@@ -761,7 +762,8 @@ private fun MonthCardDynamic(
     onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
-    rewindEnabled: Boolean = true
+    rewindEnabled: Boolean = true,
+    ambientBase: Color
 ) {
     val cardColor = Color.White.copy(alpha = 0.07f)
     val headerColor = Color.White.copy(alpha = 0.08f)
@@ -889,12 +891,14 @@ private fun MonthCardDynamic(
                                     properties = PopupProperties(focusable = true, dismissOnClickOutside = true)
                                 ) {
                                     val entrance = rememberLocketEntrance()
+                                    val popupBackground = ambientOverlayColor(ambientBase, LocketSheetBg, 0.10f)
+                                    val popupBorder = Color.White.copy(alpha = 0.18f)
                                     Column(Modifier.locketSmallEntrance(entrance), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Row(
                                             Modifier.widthIn(max = 210.dp)
                                                 .clip(RoundedCornerShape(15.dp))
-                                                .background(Color(0xFF30291F))
-                                                .border(1.dp, LocketYellow.copy(alpha = 0.42f), RoundedCornerShape(15.dp))
+                                                .background(popupBackground)
+                                                .border(1.dp, popupBorder, RoundedCornerShape(15.dp))
                                                 .clickable { selectedEvent = null }
                                                 .padding(horizontal = 11.dp, vertical = 9.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -912,7 +916,7 @@ private fun MonthCardDynamic(
                                                 lineTo(size.width / 2f, size.height)
                                                 close()
                                             }
-                                            drawPath(path, Color(0xFF30291F))
+                                            drawPath(path, popupBackground)
                                         }
                                     }
                                 }
