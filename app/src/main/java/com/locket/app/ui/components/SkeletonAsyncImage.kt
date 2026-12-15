@@ -64,15 +64,16 @@ internal fun MediaAsyncImage(
     key(account, identity) {
         // A memory hit can be displayed synchronously on a newly composed row.
         // Do not add another full-size photo cache or bypass disabled policies.
-        val cached = remember(model) {
+        var displayed by remember {
             val request = model as? ImageRequest
-            request?.takeIf { it.memoryCachePolicy.readEnabled }?.memoryCacheKey?.let { key ->
+            val cached = request?.takeIf { it.memoryCachePolicy.readEnabled }?.memoryCacheKey?.let { key ->
                 (app.imageLoader.memoryCache?.get(MemoryCache.Key(key))?.image as? BitmapImage)
                     ?.bitmap?.let { BitmapPainter(it.asImageBitmap()) }
             }
+            mutableStateOf<Painter?>(cached)
         }
-        var displayed by remember { mutableStateOf<Painter?>(cached) }
-        var displayedModel by remember { mutableStateOf(if (cached != null) model else null) }
+        // A memory-hit placeholder alone must not start a hidden request.
+        var displayedModel by remember { mutableStateOf<Any?>(null) }
         // Fade in only the first image this slot ever shows, and only when it
         // came from the network. Memory/disk hits and retained-image
         // replacements appear instantly; avatars opt out entirely.
@@ -87,7 +88,7 @@ internal fun MediaAsyncImage(
         // painter attached with its last successful model instead of replacing
         // the AsyncImage node every time visibility changes.
         val active = LocalTabMediaActive.current
-        val renderModel = if (active) model else displayedModel
+        val renderModel = if (active) model else displayedModel?.takeIf { it == model }
         if (renderModel != null) {
             AsyncImage(
                 model = renderModel,
@@ -200,11 +201,11 @@ internal fun AvatarAsyncImage(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
-                identity = Triple(uid, request?.memoryCacheKey ?: source.url, sizePx),
+                identity = Triple(uid, if (uid == account?.uid) request?.memoryCacheKey ?: source.url else source.url, sizePx),
                 fadeFirstLoad = false,
                 onSuccess = { state ->
                     if (account != null && !cacheUid.isNullOrBlank() && profiles.isActive(account)) {
-                        AvatarImages.retain(account, cacheUid, source, sizePx, state.result)
+                        AvatarImages.retain(account, cacheUid, source, sizePx, state.result, validateProfile = uid != account.uid)
                     }
                 }
             )
@@ -236,7 +237,7 @@ internal fun CachedGroupAvatarImage(url: String, modifier: Modifier = Modifier) 
             fadeFirstLoad = false,
             onSuccess = { state ->
                 if (account != null && app.avatarProfiles.isActive(account)) {
-                    AvatarImages.retain(account, cacheUid, source, sizePx, state.result)
+                    AvatarImages.retain(account, cacheUid, source, sizePx, state.result, validateProfile = false)
                 }
             }
         )
