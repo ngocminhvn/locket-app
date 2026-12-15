@@ -1,2 +1,2 @@
-Build Dev: chat backdrop continuity and swipe-back drag
-Source: 3c89b400749163940f235ee040718fea065cbb4e
+Build Dev: chat backdrop and swipe-back, visibility fix
+Source: c26c7d9e0f066377cff8b2782c6492cc26fc1ec5
