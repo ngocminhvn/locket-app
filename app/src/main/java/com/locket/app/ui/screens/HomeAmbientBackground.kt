@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +53,47 @@ internal data class AmbientPalette(val top: Color, val middle: Color, val bottom
 }
 // The main pager owns the gradient. Side tabs only consume its already-computed colors.
 internal val LocalMainAmbient = androidx.compose.runtime.compositionLocalOf<AmbientPalette?> { null }
+
+// One palette for both moving layers. Navigation owns progress; the existing
+// avatar tint loader supplies the target without a second route animation.
+@Stable
+internal class ChatRouteColors(
+    private val source: () -> AmbientPalette,
+    private val progress: () -> Float
+) {
+    var target by mutableStateOf<Color?>(null)
+
+    fun palette(): AmbientPalette {
+        val start = source()
+        val fraction = progress().coerceIn(0f, 1f)
+        if (fraction <= 0f) return start
+        val end = target ?: start.middle
+        if (fraction >= 1f) return AmbientPalette(end, end, end)
+        return AmbientPalette(
+            lerp(start.top, end, fraction),
+            lerp(start.middle, end, fraction),
+            lerp(start.bottom, end, fraction)
+        )
+    }
+}
+
+internal val LocalChatRouteColors = compositionLocalOf<ChatRouteColors?> { null }
+
+internal fun Modifier.chatRouteBackground(colors: ChatRouteColors): Modifier =
+    drawWithCache {
+        val brush = colors.palette().brush()
+        onDrawBehind { drawRect(brush) }
+    }
+
+@Composable
+internal fun chatRoutePalette(target: Color): AmbientPalette {
+    val colors = LocalChatRouteColors.current
+    if (colors == null) return AmbientPalette(target, target, target)
+    // Publish only after successful composition. Both the list and the overlay
+    // read the same target/progress, including on cancelled predictive back.
+    SideEffect { colors.target = target }
+    return colors.palette()
+}
 
 internal fun cameraAmbient(context: android.content.Context): AmbientPalette {
     val colors = AppearancePrefs.cameraColors(AppearancePrefs.cameraTheme(context))
