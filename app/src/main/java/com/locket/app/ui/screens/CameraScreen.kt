@@ -1198,12 +1198,10 @@ fun CameraScreen(
         scope.launch {
             var resultFile = file
             try {
-                // Only native selfie video with mirror enabled needs a transform.
-                // CameraX already mirrors; keep the normal video path unchanged.
-                if (mirrorVideo) {
-                    resultFile = mirrorNativeVideo(context, file)
-                    file.delete()
-                }
+                // This is the native Camera2 path. Prepare the real square
+                // MP4 before extracting the thumbnail or exposing the review.
+                // CameraX has its own ViewPort-based capture and finalize path.
+                resultFile = prepareNativeSquareVideo(context, file, mirrorVideo)
                 val thumbnail = withContext(Dispatchers.IO) {
                     val retriever = MediaMetadataRetriever()
                     try {
@@ -1216,8 +1214,10 @@ fun CameraScreen(
                 }
                 if (thumbnail == null || !screenActive) {
                     resultFile.delete()
+                    file.delete()
                     if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
                 } else {
+                    if (resultFile != file) file.delete()
                     capturedVideo = resultFile
                     capturedBitmap = thumbnail
                 }
