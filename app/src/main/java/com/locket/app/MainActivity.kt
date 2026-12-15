@@ -14,6 +14,11 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
@@ -609,7 +614,9 @@ class MainActivity : ComponentActivity() {
                         showProfileScreen = false
                         showFriendsScreen = false
                         currentScreen = "welcome"
-                    } else if (showFriendsScreen && !showProfileScreen) {
+                    } else if (showProfileScreen) {
+                        showProfileScreen = false
+                    } else if (showFriendsScreen) {
                         showFriendsScreen = false
                     } else if (currentScreen == "grid" && !showProfileScreen && !showFriendsScreen) {
                         if (gridTransition.running) gridTransition.finish()
@@ -631,18 +638,37 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                CompositionLocalProvider(
-                    // Profile is an overlay on the main tabs, but its avatar
-                    // keeps the fixed grey fallback, never the moment ambient.
-                    LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
-                        isLoggedIn && !showProfileScreen && (mainTab >= 0 || currentScreen == "chat_detail")
-                    }
-                ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(LocketBlack)
                 ) {
+                    // Retain the outgoing screen only during this route transition.
+                    // Reset immediately on account changes and widget navigation.
+                    key(isLoggedIn, gridOwner.uid, widgetRequest != null) {
+                    AnimatedContent(
+                        targetState = isLoggedIn && widgetRequest == null && showProfileScreen,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = {
+                            val duration = 300
+                            if (targetState) {
+                                (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
+                                    fadeOut(tween(1, delayMillis = duration))).apply { targetContentZIndex = 1f }
+                            } else {
+                                (EnterTransition.None togetherWith
+                                    slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
+                                    targetContentZIndex = -1f
+                                }
+                            }
+                        },
+                        label = "profile-route"
+                    ) { profileRoute ->
+                    CompositionLocalProvider(
+                        LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
+                            isLoggedIn && !profileRoute && (mainTab >= 0 || currentScreen == "chat_detail")
+                        }
+                    ) {
+                    Box(Modifier.fillMaxSize()) {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {
@@ -662,7 +688,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.align(Alignment.Center),
                                 color = com.locket.app.ui.theme.LocketYellow)
                         }
-                        showProfileScreen -> {
+                        profileRoute -> {
                             ProfileScreen(
                                 viewModel = viewModel,
                                 onBack = { showProfileScreen = false },
@@ -941,7 +967,7 @@ class MainActivity : ComponentActivity() {
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                val tabActive = page == pager.settledPage
+                                val tabActive = page == pager.settledPage && !showProfileScreen
                                 val tabVisible by remember(pager, page) {
                                     derivedStateOf {
                                         kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
@@ -949,7 +975,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides mediaActive,
+                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && !showProfileScreen),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
@@ -1061,7 +1087,7 @@ class MainActivity : ComponentActivity() {
                             }
                             MomentGridTransitionOverlay(gridTransition)
                             }
-                            BackHandler(enabled = gridTransition.running) { gridTransition.finish() }
+                            BackHandler(enabled = gridTransition.running && !showProfileScreen) { gridTransition.finish() }
                             LaunchedEffect(lifecycleState, gridTransition) {
                                 if (!lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) gridTransition.finish()
                             }
@@ -1095,6 +1121,19 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    // Exposed portions of the outgoing route are visual only.
+                    if (profileRoute != showProfileScreen) {
+                        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    .changes.forEach { it.consume() }
+                            }
+                        })
+                    }
+                    }
+                    }
+                    }
+                    }
                     if (showAccountPicker) {
                         AccountSwitcherDialog(
                             session = sessionManager,
@@ -1123,7 +1162,6 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
-                }
                 }
                 }
             }
