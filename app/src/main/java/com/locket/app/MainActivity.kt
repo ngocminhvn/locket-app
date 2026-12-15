@@ -754,6 +754,18 @@ class MainActivity : ComponentActivity() {
                             var baseCovered by remember { mutableStateOf(chatRoute != "none") }
                             val shownChatRoute =
                                 if (chatRoute != "none") chatRoute else retainedChatRoute
+                            val chatColorKey = when (shownChatRoute) {
+                                "direct" -> activeChatFriend?.uid
+                                "group" -> activeGroupId
+                                else -> null
+                            }
+                            val sourceChatAmbient = rememberUpdatedState(mainAmbient)
+                            val chatRouteColors = remember(shownChatRoute, chatColorKey) {
+                                ChatRouteColors(
+                                    source = { sourceChatAmbient.value },
+                                    progress = { chatProgress.value }
+                                )
+                            }
                             // Synchronous from the tap frame, before the effect runs.
                             val chatMoving = chatAnimating || chatRoute != retainedChatRoute
                             val baseInteractive =
@@ -1065,7 +1077,7 @@ class MainActivity : ComponentActivity() {
                                         onChatClick = { if (!homeFilterOpen) currentScreen = "chat" },
                                         onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                                         currentScreen = tabRoutes[mainTab],
-                                        ambientBase = mainAmbient.bottom,
+                                        ambientBase = chatRouteColors.palette().bottom,
                                         strongAmbientTint = headerPage == 1 && feedChrome,
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
@@ -1113,7 +1125,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                             HorizontalPager(
                                 state = pager,
-                                modifier = Modifier.fillMaxSize().background(mainAmbient.brush()),
+                                modifier = Modifier.fillMaxSize().chatRouteBackground(chatRouteColors),
                                 beyondViewportPageCount = 1,
                                 userScrollEnabled = baseInteractive && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
@@ -1253,19 +1265,21 @@ class MainActivity : ComponentActivity() {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
                                     shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
-                                }.background(mainAmbient.brush())
+                                }.chatRouteBackground(chatRouteColors)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
                                     }) {
                                     activeChatFriend?.let { friend ->
                                         key(friend.uid) {
+                                            CompositionLocalProvider(LocalChatRouteColors provides chatRouteColors) {
                                             ChatDetailScreen(
                                                 viewModel = viewModel,
                                                 friend = friend,
                                                 onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" },
                                                 routeSettled = chatSettled
                                             )
+                                            }
                                         }
                                     }
                                 }
@@ -1275,13 +1289,14 @@ class MainActivity : ComponentActivity() {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
                                     shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
-                                }.background(mainAmbient.brush())
+                                }.chatRouteBackground(chatRouteColors)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
                                     }) {
                                     activeGroupId?.let { id ->
                                         key(id) {
+                                            CompositionLocalProvider(LocalChatRouteColors provides chatRouteColors) {
                                             GroupsBrowseDialog(
                                                 viewModel = viewModel,
                                                 owner = gridOwner.uid,
@@ -1298,6 +1313,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             )
+                                            }
                                         }
                                     }
                                 }
