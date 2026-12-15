@@ -129,7 +129,8 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
 }
 
 /** Opaque chat push/pop, with a deeper parallax on the conversation list. */
-internal const val LOCKET_CHAT_ROUTE_MS = 260
+internal const val LOCKET_CHAT_ROUTE_MS = 200
+internal val LocketChatRouteEasing = androidx.compose.animation.core.CubicBezierEasing(0.20f, 0.70f, 0.20f, 1f)
 /** One content entrance; never keep a second interactive form alive. */
 @Composable
 internal fun rememberLocketContentEntrance(key: Any?): State<Float> {

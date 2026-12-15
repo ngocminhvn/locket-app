@@ -98,7 +98,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 fun ChatDetailScreen(
     viewModel: LocketViewModel,
     friend: Friend,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    routeSettled: Boolean = true
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -183,7 +184,7 @@ fun ChatDetailScreen(
         eligible = head?.pending != null || (head?.message?.let {
             !it.isMe && it.thumbnailUrl.isNullOrBlank()
         } == true),
-        active = chatOpened && chatSettled && !isChatLoading
+        active = routeSettled && chatOpened && chatSettled && !isChatLoading
     )
     val hasChatRows = chatRows.isNotEmpty()
     // Rows are newest-first, so the chronologically previous message is the
@@ -267,8 +268,8 @@ fun ChatDetailScreen(
 
     // Older messages append at the far end of the reversed list. Stable
     // message keys preserve the current scroll position without index math.
-    LaunchedEffect(activeConversationId, chatSettled) {
-        if (!chatSettled) return@LaunchedEffect
+    LaunchedEffect(activeConversationId, chatSettled, routeSettled) {
+        if (!chatSettled || !routeSettled) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             val count = currentRowCount

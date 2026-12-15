@@ -265,6 +265,7 @@ class LocketViewModel(
     val chatRealtime = _chatRealtime.asStateFlow()
     private var syncAgain = false
     private var chatOpenJob: Job? = null
+    private var chatOpenMotionGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     private var chatPollJob: Job? = null
     private var activeFriendUid: String? = null
     private var lastConversationSync = 0L
@@ -1959,7 +1960,12 @@ class LocketViewModel(
         if (activeFriendUid == friendUid) closeChat()
     }
 
+    internal fun finishChatOpenMotion(friendUid: String) {
+        if (activeFriendUid == friendUid) chatOpenMotionGate?.complete(Unit)
+    }
+
     fun closeChat() {
+        chatOpenMotionGate?.cancel(); chatOpenMotionGate = null
         com.locket.app.push.ActivePushChat.clear()
         chatOpenJob?.cancel()
         chatListenJob?.cancel(); chatListenJob = null
@@ -1977,13 +1983,15 @@ class LocketViewModel(
         _isLoadingOlderChat.value = false
     }
 
-    fun openChat(friendUid: String) {
+    fun openChat(friendUid: String, deferNetworkUntilSettled: Boolean = false) {
         // Entry points may start the open before the chat screen composes
         // (list tap, push route); the screen's own call must not restart it.
         if (activeFriendUid == friendUid &&
             (chatOpenJob?.isActive == true || _activeConversationId.value != null)) return
         closeChat()
         activeFriendUid = friendUid
+        val motionGate = if (deferNetworkUntilSettled) kotlinx.coroutines.CompletableDeferred<Unit>() else null
+        chatOpenMotionGate = motionGate
         val account = sessionManager.currentUser.uid
         // Publish the in-memory copy synchronously so the first frame already
         // shows messages; Room and network reconcile behind it.
@@ -2007,6 +2015,8 @@ class LocketViewModel(
                     convId = local.firstOrNull { it.friend.uid == friendUid }?.id
                 }
                 if (convId == null) {
+                    motionGate?.await()
+                    if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
                     refreshConversations(force = true)
                     convId = _conversations.value.firstOrNull { it.friend.uid == friendUid }?.id
                 }
@@ -2047,6 +2057,8 @@ class LocketViewModel(
                     }
                 }
                 val saved = first.await()
+                motionGate?.await()
+                if (!activeAccount(account) || activeFriendUid != friendUid) return@launch
                 val recentlyRefreshed = chatRefreshedAt[id]?.let { now() - it < 15_000L } == true
                 val unread = _conversations.value.any { it.id == id && it.unreadCount > 0 }
                 if (activeAccount(account) && activeFriendUid == friendUid) startChatListener(id)

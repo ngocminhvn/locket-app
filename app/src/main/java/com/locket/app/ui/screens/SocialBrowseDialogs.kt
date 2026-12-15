@@ -219,6 +219,7 @@ internal fun GroupsBrowseDialog(
     onOpenDirectChat: ((Friend) -> Unit)? = null,
     embedded: Boolean = false,
     routeActive: Boolean = true,
+    routeSettled: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val api = viewModel.apiClient
@@ -271,7 +272,7 @@ internal fun GroupsBrowseDialog(
         headKey = groupHead?.string("id"),
         headTimestamp = normalizeGroupTimestampMs(groupHead?.long("created_at")),
         eligible = groupHead?.obj("content")?.string("type") == "text",
-        active = routeActive && screen == "chat" && id != null
+        active = routeActive && routeSettled && screen == "chat" && id != null
     )
     val shownThrough = if (routeActive && screen == "chat") records.firstOrNull()?.let {
         normalizeGroupTimestampMs(it.long("created_at"))
@@ -299,7 +300,7 @@ internal fun GroupsBrowseDialog(
             listOfNotNull(row.string("user_id"), row.obj("content")?.string("user_id"))
         }.toSet()
     }
-    val names = rememberGroupMemberProfiles(viewModel, owner, friends, groups, historicalUids)
+    val names = rememberGroupMemberProfiles(viewModel, owner, friends, groups, historicalUids, active = routeActive && routeSettled)
     val groupImage = group?.string("image_url")?.takeIf { it.startsWith("https://") }
     val avatarMembers = if (screen == "draft") selected.toList() else members
     val tintMember = avatarMembers.firstOrNull { it != owner && !names[it]?.avatarUrl.isNullOrBlank() }
@@ -448,8 +449,8 @@ internal fun GroupsBrowseDialog(
     }
 
     val needsGroupUpdates = !startCreate || id != null
-    LaunchedEffect(owner, id, revision, needsGroupUpdates, routeActive) {
-        if (!needsGroupUpdates || !routeActive) return@LaunchedEffect
+    LaunchedEffect(owner, id, revision, needsGroupUpdates, routeActive, routeSettled) {
+        if (!needsGroupUpdates || !routeActive || !routeSettled) return@LaunchedEffect
         // The shared foreground listener owns the group list. On ordinary open,
         // use its existing membership snapshot and fetch only this group's messages.
         val opening = id
@@ -467,8 +468,8 @@ internal fun GroupsBrowseDialog(
     }
 
     // One foreground group socket is shared with the conversation list and camera.
-    LaunchedEffect(owner, groupEventVersion, needsGroupUpdates, routeActive) {
-        if (!needsGroupUpdates || !routeActive || observedGroupVersion == groupEventVersion) return@LaunchedEffect
+    LaunchedEffect(owner, groupEventVersion, needsGroupUpdates, routeActive, routeSettled) {
+        if (!needsGroupUpdates || !routeActive || !routeSettled || observedGroupVersion == groupEventVersion) return@LaunchedEffect
         observedGroupVersion = groupEventVersion
         val rows = sharedGroups ?: return@LaunchedEffect
         groups = rows.sortedByDescending { it.long("last_updated_at") }

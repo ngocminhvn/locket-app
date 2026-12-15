@@ -17,8 +17,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
@@ -47,6 +45,7 @@ import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
 import com.locket.app.ui.components.LOCKET_CHAT_ROUTE_MS
+import com.locket.app.ui.components.LocketChatRouteEasing
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
@@ -735,11 +734,17 @@ class MainActivity : ComponentActivity() {
                             }
                             val chatTransition = updateTransition(chatRoute, label = "chat-overlay")
                             val chatProgress = chatTransition.animateFloat(
-                                transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing) },
+                                transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = LocketChatRouteEasing) },
                                 label = "chat-list-parallax"
                             ) { if (it == "none") 0f else 1f }
                             val chatMoving = chatTransition.isRunning || chatTransition.currentState != chatTransition.targetState
                             val baseInteractive = targetSurface == "base" && chatRoute == "none" && !chatMoving
+                            val chatSettled = chatRoute != "none" && !chatMoving
+                            LaunchedEffect(chatRoute, chatSettled, activeChatFriend?.uid) {
+                                if (chatRoute == "direct" && chatSettled) {
+                                    activeChatFriend?.let { viewModel.finishChatOpenMotion(it.uid) }
+                                }
+                            }
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
                             val baseRouteActive by rememberUpdatedState(baseInteractive)
@@ -860,12 +865,12 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.fillMaxSize()
                                 .then(if (!baseInteractive) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
-                                translationX = -size.width / 3f * chatProgress.value
+                                translationX = -size.width * 0.22f * chatProgress.value
                             }.drawWithContent {
                                 val fraction = chatProgress.value
                                 if (fraction < 1f) {
                                     drawContent()
-                                    if (fraction > 0f) drawRect(Color.Black.copy(alpha = 0.14f * fraction))
+                                    if (fraction > 0f) drawRect(Color.Black.copy(alpha = 0.20f * fraction))
                                 }
                             }) {
                             LocketScaffold(
@@ -1126,7 +1131,7 @@ class MainActivity : ComponentActivity() {
                                                     // Start loading (RAM copy publishes
                                                     // synchronously) before the route
                                                     // transition, not after it.
-                                                    viewModel.openChat(friend.uid)
+                                                    viewModel.openChat(friend.uid, deferNetworkUntilSettled = true)
                                                     activeChatFriend = friend
                                                     currentScreen = "chat_detail"
                                                 },
@@ -1147,33 +1152,34 @@ class MainActivity : ComponentActivity() {
                             MomentGridTransitionOverlay(gridTransition)
                             }
                             }
-                            chatTransition.AnimatedVisibility(
-                                visible = { it == "direct" },
-                                modifier = Modifier.fillMaxSize(),
-                                enter = slideInHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it },
-                                exit = slideOutHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it }
-                            ) {
-                                Box(Modifier.fillMaxSize().background(mainAmbient.middle)
+                            if (chatRoute == "direct" || (chatRoute == "none" && chatTransition.currentState == "direct")) {
+                                Box(Modifier.fillMaxSize().graphicsLayer {
+                                    val fraction = chatProgress.value
+                                    translationX = size.width * (1f - fraction)
+                                    alpha = (0.55f + 0.45f * fraction)
+                                }.background(mainAmbient.middle)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
                                     }) {
                                     activeChatFriend?.let { friend ->
-                                        ChatDetailScreen(
-                                            viewModel = viewModel,
-                                            friend = friend,
-                                            onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" }
-                                        )
+                                        key(friend.uid) {
+                                            ChatDetailScreen(
+                                                viewModel = viewModel,
+                                                friend = friend,
+                                                onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" },
+                                                routeSettled = chatSettled
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            chatTransition.AnimatedVisibility(
-                                visible = { it == "group" },
-                                modifier = Modifier.fillMaxSize(),
-                                enter = slideInHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it },
-                                exit = slideOutHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it }
-                            ) {
-                                Box(Modifier.fillMaxSize().background(mainAmbient.middle)
+                            if (chatRoute == "group" || (chatRoute == "none" && chatTransition.currentState == "group")) {
+                                Box(Modifier.fillMaxSize().graphicsLayer {
+                                    val fraction = chatProgress.value
+                                    translationX = size.width * (1f - fraction)
+                                    alpha = (0.55f + 0.45f * fraction)
+                                }.background(mainAmbient.middle)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -1187,6 +1193,7 @@ class MainActivity : ComponentActivity() {
                                                 initialGroupId = id,
                                                 embedded = true,
                                                 routeActive = chatRoute == "group",
+                                                routeSettled = chatSettled,
                                                 onDismiss = {
                                                     if (currentScreen == "group_detail") {
                                                         currentScreen = "chat"
