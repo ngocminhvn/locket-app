@@ -471,8 +471,12 @@ internal class Camera2Engine(
                 rec.setOutputFile(file.absolutePath)
                 rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
                 rec.setVideoSize(videoSize.width, videoSize.height)
-                rec.setVideoFrameRate(30)
-                rec.setVideoEncodingBitRate(videoBitRate())
+                // Use the same advertised recording range as the capture request.
+                // Keep 30 fps as the ceiling; slower cameras must not be configured
+                // with a nominal encoder rate higher than their selected AE range.
+                val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
+                rec.setVideoFrameRate(recordFps)
+                rec.setVideoEncodingBitRate(videoBitRate(recordFps))
                 if (audioEnabled) {
                     rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     rec.setAudioEncodingBitRate(128_000)
@@ -533,6 +537,9 @@ internal class Camera2Engine(
             recordingActive = false
             var stopError = error
             if (wasActive) {
+                // Stop feeding the recorder surface before finalizing its muxer.
+                // In-flight frames may drain normally; don't abort the capture queue.
+                runCatching { session?.stopRepeating() }
                 try {
                     recorder?.stop()
                 } catch (e: Exception) {
@@ -846,7 +853,14 @@ internal class Camera2Engine(
 
     private fun applyCommon(builder: CaptureRequest.Builder, recording: Boolean, stillCapture: Boolean = false) {
         val chars = characteristics
-        val boostRange = if (lowLightBoostRequested && !stillCapture) nativeLowLightRange(chars) else null
+        val targetRange = fpsRange(recording)
+        val boostRange = if (lowLightBoostRequested && !stillCapture) {
+            nativeLowLightRange(chars)?.let { supported ->
+                // Low-light boost must not silently replace the recording FPS
+                // range with a slower or wider one after the encoder is configured.
+                if (recording) targetRange?.takeIf { it.upper <= 30 } else supported
+            }
+        } else null
         builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
         val afModes = chars?.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
         val preferredAf = if (recording) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
@@ -867,7 +881,7 @@ internal class Camera2Engine(
             else CaptureRequest.CONTROL_AE_MODE_ON)
         builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
         // Native low-light boost requires an advertised FPS range capped at 30.
-        (boostRange ?: fpsRange(recording))?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+        (boostRange ?: targetRange)?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
         if (caps().exposureRange != null) {
             builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
         }
@@ -914,7 +928,8 @@ internal class Camera2Engine(
         return if (recording) {
             ranges.firstOrNull { it.lower == 30 && it.upper == 30 }
                 ?: ranges.filter { it.upper == 30 }.maxByOrNull { it.lower }
-                ?: ranges.minByOrNull { abs(it.upper - 30) }
+                ?: ranges.filter { it.upper < 30 }.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+                ?: ranges.minWithOrNull(compareBy<Range<Int>> { abs(it.upper - 30) }.thenByDescending { it.lower })
         } else {
             // Equivalent of the CameraX 30-60 request: prefer a supported
             // range covering 30..60, then the widest range reaching 60,
@@ -971,10 +986,10 @@ internal class Camera2Engine(
         ) ?: Size(targetWidth, targetHeight)
     }
 
-    private fun videoBitRate(): Int {
+    private fun videoBitRate(frameRate: Int): Int {
         val pixels = videoSize.width.toLong() * videoSize.height
-        // ~0.12 bit/pixel/frame at 30 fps, bounded for upload-friendly files.
-        return (pixels * 30 * 12 / 100).toInt().coerceIn(2_000_000, 16_000_000)
+        // ~0.12 bit/pixel/frame, bounded for upload-friendly files.
+        return (pixels * frameRate * 12 / 100).toInt().coerceIn(2_000_000, 16_000_000)
     }
 
     private fun displayRotationDegrees(): Int = when (textureView.display?.rotation) {
