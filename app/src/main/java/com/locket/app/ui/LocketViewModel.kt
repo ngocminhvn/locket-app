@@ -1954,6 +1954,11 @@ class LocketViewModel(
      * Chua co cuoc tro chuyen that (mo tu danh sach ban be) -> khong co id,
      * hien trang trong that; gui tin se tao cuoc tro chuyen tren server.
      */
+    // An outgoing detail may be disposed after a push opened another peer.
+    internal fun closeChatIfActive(friendUid: String) {
+        if (activeFriendUid == friendUid) closeChat()
+    }
+
     fun closeChat() {
         com.locket.app.push.ActivePushChat.clear()
         chatOpenJob?.cancel()

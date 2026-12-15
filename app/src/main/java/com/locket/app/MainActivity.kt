@@ -27,6 +27,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.HorizontalPager
@@ -45,7 +46,6 @@ import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
-import com.locket.app.ui.components.locketChatRoute
 import com.locket.app.ui.components.LOCKET_CHAT_ROUTE_MS
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
@@ -663,16 +663,11 @@ class MainActivity : ComponentActivity() {
                         widgetRequest != null -> "base"
                         showProfileScreen -> "profile"
                         showFriendsScreen -> "friends"
-                        currentScreen == "chat_detail" && activeChatFriend != null -> "direct"
-                        currentScreen == "group_detail" && activeGroupId != null -> "group"
+                        // Detail chats are an overlay inside the persistent base pager.
                         else -> "base"
                     }
                     key(isLoggedIn, gridOwner.uid, widgetRequest != null) {
                     val surfaceTransition = updateTransition(targetState = targetSurface, label = "main-overlay-route")
-                    val chatListShade = surfaceTransition.animateFloat(
-                        transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing) },
-                        label = "chat-list-parallax-shade"
-                    ) { route -> if (route == "direct" || route == "group") 0.14f else 0f }
                     surfaceTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
@@ -686,8 +681,6 @@ class MainActivity : ComponentActivity() {
                                         slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
                                         targetContentZIndex = -1f
                                     }
-                                targetState in listOf("direct", "group") -> locketChatRoute(forward = true)
-                                initialState in listOf("direct", "group") && targetState == "base" -> locketChatRoute(forward = false)
                                 else -> locketHorizontalRoute(targetState in listOf("friends", "login"))
                             }
                         }
@@ -697,13 +690,7 @@ class MainActivity : ComponentActivity() {
                             isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
                         }
                     ) {
-                    Box(Modifier.fillMaxSize()
-                        .background(if (surfaceRoute in listOf("direct", "group")) mainAmbient.middle else LocketBlack)
-                        .then(if (surfaceRoute == "base") Modifier.drawWithContent {
-                            drawContent()
-                            val shade = chatListShade.value
-                            if (shade > 0f) drawRect(Color.Black.copy(alpha = shade))
-                        } else Modifier)) {
+                    Box(Modifier.fillMaxSize().background(LocketBlack)) {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {
@@ -738,41 +725,24 @@ class MainActivity : ComponentActivity() {
                                 onSharedInviteConsumed = { sharedInvite.value = null }
                             )
                         }
-                        surfaceRoute == "direct" -> {
-                            activeChatFriend?.let { friend ->
-                                ChatDetailScreen(
-                                    viewModel = viewModel,
-                                    friend = friend,
-                                    onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" }
-                                )
-                            }
-                        }
-                        surfaceRoute == "group" -> {
-                            val groupFriends by viewModel.friends.collectAsStateWithLifecycle()
-                            activeGroupId?.let { id ->
-                                key(id) {
-                                    GroupsBrowseDialog(
-                                        viewModel = viewModel,
-                                        owner = gridOwner.uid,
-                                        friends = groupFriends,
-                                        initialGroupId = id,
-                                        embedded = true,
-                                        routeActive = targetSurface == "group",
-                                        onDismiss = {
-                                            if (currentScreen == "group_detail") {
-                                                currentScreen = "chat"
-                                                viewModel.requestGroupRefresh()
-                                            }
-                                        }
-                                    )
-                                }
-                            }
-                        }
                         currentScreen in listOf("history", "camera", "feed", "grid", "chat", "chat_detail", "group_detail") -> {
                             val isGrid = currentScreen == "grid"
+                            val chatRoute = when {
+                                targetSurface != "base" -> "none"
+                                currentScreen == "chat_detail" && activeChatFriend != null -> "direct"
+                                currentScreen == "group_detail" && activeGroupId != null -> "group"
+                                else -> "none"
+                            }
+                            val chatTransition = updateTransition(chatRoute, label = "chat-overlay")
+                            val chatProgress = chatTransition.animateFloat(
+                                transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing) },
+                                label = "chat-list-parallax"
+                            ) { if (it == "none") 0f else 1f }
+                            val chatMoving = chatTransition.isRunning || chatTransition.currentState != chatTransition.targetState
+                            val baseInteractive = targetSurface == "base" && chatRoute == "none" && !chatMoving
                             val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
                             val activeRoute by rememberUpdatedState(currentScreen)
-                            val baseRouteActive by rememberUpdatedState(targetSurface == "base")
+                            val baseRouteActive by rememberUpdatedState(baseInteractive)
                             var homeNavVisible by remember { mutableStateOf(true) }
                             var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
                             var homeVerticalProgress by remember { mutableFloatStateOf(1f) }
@@ -811,9 +781,12 @@ class MainActivity : ComponentActivity() {
                                 if (pager.currentPage != 2) newChatOpen = false
                             }
                             // Programmatic taps and Android Back use the same pager motion.
-                            LaunchedEffect(mainTab) {
+                            LaunchedEffect(mainTab, chatRoute) {
                                 if (pager.currentPage != mainTab || pager.currentPageOffsetFraction != 0f) {
-                                    pager.animateLocketPage(mainTab)
+                                    // A notification may open chat from another tab. Do not
+                                    // animate the pager at the same time as the detail overlay.
+                                    if (chatRoute != "none") pager.scrollToPage(mainTab)
+                                    else pager.animateLocketPage(mainTab)
                                 }
                             }
                             // Do not write navigation state mid-drag; update once settled.
@@ -882,6 +855,19 @@ class MainActivity : ComponentActivity() {
                             // in one frame when review opens or closes.
                             val topChromeVisible = isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen
                             val bottomChromeVisible = isGrid || !homeSettled || homeNavVisible
+                            // Keep the exact same list, pager and chrome throughout push/pop.
+                            // Hide its drawing once fully covered; lifecycle gates stop media and loading.
+                            Box(Modifier.fillMaxSize()
+                                .then(if (!baseInteractive) Modifier.clearAndSetSemantics { } else Modifier)
+                                .graphicsLayer {
+                                translationX = -size.width / 3f * chatProgress.value
+                            }.drawWithContent {
+                                val fraction = chatProgress.value
+                                if (fraction < 1f) {
+                                    drawContent()
+                                    if (fraction > 0f) drawRect(Color.Black.copy(alpha = 0.14f * fraction))
+                                }
+                            }) {
                             LocketScaffold(
                                 topBar = {
                             AnimatedVisibility(
@@ -1028,11 +1014,11 @@ class MainActivity : ComponentActivity() {
                                 state = pager,
                                 modifier = Modifier.fillMaxSize().background(mainAmbient.brush()),
                                 beyondViewportPageCount = 1,
-                                userScrollEnabled = targetSurface == "base" && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
+                                userScrollEnabled = baseInteractive && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                val tabActive = page == pager.settledPage && targetSurface == "base"
+                                val tabActive = page == pager.settledPage && baseInteractive
                                 val tabVisible by remember(pager, page) {
                                     derivedStateOf {
                                         kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
@@ -1040,7 +1026,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && targetSurface == "base"),
+                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && baseInteractive),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
@@ -1075,13 +1061,13 @@ class MainActivity : ComponentActivity() {
                                                                 if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
                                                             },
                                                             tabActive = tabActive && !isGrid,
-                                                            tabVisible = mediaActive && !isGrid,
+                                                            tabVisible = mediaActive && baseInteractive && !isGrid,
                                                             onNavigationState = { visible, feed ->
                                                                 homeNavVisible = visible
                                                                 homeNavFeed = feed
                                                             },
                                                             cameraRequest = homeCameraRequest,
-                                                            pauseCamera = rollcallOpen || targetSurface != "base",
+                                                            pauseCamera = rollcallOpen || !baseInteractive,
                                                             shareRequest = homeShareRequest,
                                                             sharedProfileAvatar = true,
                                                             sharedFriendFilterOpen = homeFilterOpen,
@@ -1160,7 +1146,69 @@ class MainActivity : ComponentActivity() {
                             }
                             MomentGridTransitionOverlay(gridTransition)
                             }
-                            BackHandler(enabled = gridTransition.running && targetSurface == "base") { gridTransition.finish() }
+                            }
+                            chatTransition.AnimatedVisibility(
+                                visible = { it == "direct" },
+                                modifier = Modifier.fillMaxSize(),
+                                enter = slideInHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it },
+                                exit = slideOutHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it }
+                            ) {
+                                Box(Modifier.fillMaxSize().background(mainAmbient.middle)
+                                    .pointerInput(Unit) {
+                                        // Own the full overlay hit area, without consuming child gestures.
+                                        awaitPointerEventScope { while (true) awaitPointerEvent() }
+                                    }) {
+                                    activeChatFriend?.let { friend ->
+                                        ChatDetailScreen(
+                                            viewModel = viewModel,
+                                            friend = friend,
+                                            onBack = { if (currentScreen == "chat_detail") currentScreen = "chat" }
+                                        )
+                                    }
+                                }
+                            }
+                            chatTransition.AnimatedVisibility(
+                                visible = { it == "group" },
+                                modifier = Modifier.fillMaxSize(),
+                                enter = slideInHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it },
+                                exit = slideOutHorizontally(tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing)) { it }
+                            ) {
+                                Box(Modifier.fillMaxSize().background(mainAmbient.middle)
+                                    .pointerInput(Unit) {
+                                        // Own the full overlay hit area, without consuming child gestures.
+                                        awaitPointerEventScope { while (true) awaitPointerEvent() }
+                                    }) {
+                                    activeGroupId?.let { id ->
+                                        key(id) {
+                                            GroupsBrowseDialog(
+                                                viewModel = viewModel,
+                                                owner = gridOwner.uid,
+                                                friends = friends,
+                                                initialGroupId = id,
+                                                embedded = true,
+                                                routeActive = chatRoute == "group",
+                                                onDismiss = {
+                                                    if (currentScreen == "group_detail") {
+                                                        currentScreen = "chat"
+                                                        viewModel.requestGroupRefresh()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            // Prevent a second Back or tap from jumping to camera during a pop.
+                            BackHandler(enabled = chatMoving) { }
+                            if (chatMoving) {
+                                Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            .changes.forEach { it.consume() }
+                                    }
+                                })
+                            }
+                            BackHandler(enabled = gridTransition.running && baseInteractive) { gridTransition.finish() }
                             LaunchedEffect(lifecycleState, gridTransition) {
                                 if (!lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) gridTransition.finish()
                             }

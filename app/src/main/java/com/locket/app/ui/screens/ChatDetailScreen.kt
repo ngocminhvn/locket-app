@@ -251,7 +251,7 @@ fun ChatDetailScreen(
     DisposableEffect(friend.uid) {
         viewModel.openChat(friend.uid)
         chatOpened = true
-        onDispose { viewModel.closeChat() }
+        onDispose { viewModel.closeChatIfActive(friend.uid) }
     }
 
     // Reverse layout anchors the newest message at the composer even when IME

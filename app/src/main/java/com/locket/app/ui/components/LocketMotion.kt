@@ -130,21 +130,6 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
 
 /** Opaque chat push/pop, with a deeper parallax on the conversation list. */
 internal const val LOCKET_CHAT_ROUTE_MS = 260
-internal fun locketChatRoute(forward: Boolean): ContentTransform {
-    val duration = LOCKET_CHAT_ROUTE_MS
-    return if (forward) {
-        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
-            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 3 }).apply {
-            targetContentZIndex = 1f
-        }
-    } else {
-        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 3 } togetherWith
-            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
-            targetContentZIndex = -1f
-        }
-    }
-}
-
 /** One content entrance; never keep a second interactive form alive. */
 @Composable
 internal fun rememberLocketContentEntrance(key: Any?): State<Float> {
