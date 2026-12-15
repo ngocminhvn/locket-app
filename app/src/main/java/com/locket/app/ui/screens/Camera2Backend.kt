@@ -109,6 +109,8 @@ internal class Camera2Engine(
     private var cleanupDone = false
     private var stillSize = Size(960, 720)
     private var videoSize = Size(1280, 720)
+    private var photoPreviewSize = previewSize
+    private var recordingPreviewSize = videoSize
     private var activeArray: Rect? = null
     @Volatile private var exposureIndex = 0
     private var sessionRevision = 0
@@ -495,7 +497,7 @@ internal class Camera2Engine(
                 // Recording needs only two streams; a third high-resolution
                 // JPEG output can exceed the device's stream combination budget.
                 val surfaces = listOfNotNull(previewSurface, rec.surface)
-                createSession(surfaces, gen) { configured ->
+                createSession(surfaces, gen, recordingPreviewSize) { configured ->
                     if (!configured) {
                         finishRecording("session-configuration")
                         return@createSession
@@ -639,6 +641,18 @@ internal class Camera2Engine(
                     }
                 }
                 videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720, preferVideoAspect = true)
+                photoPreviewSize = previewSize
+                // Match the recorder's stream crop while recording, as CameraX
+                // does through its shared ViewPort. Prefer the exact recorder
+                // size; otherwise the nearest same-aspect supported preview.
+                val videoAspect = videoSize.width.toDouble() / videoSize.height
+                val videoArea = videoSize.width.toLong() * videoSize.height
+                recordingPreviewSize = previewOptions.orEmpty()
+                    .filter { it.width > 0 && it.height > 0 }
+                    .minWithOrNull(compareBy<Size> {
+                        abs(it.width.toDouble() / it.height - videoAspect)
+                    }.thenBy { abs(it.width.toLong() * it.height - videoArea) })
+                    ?: photoPreviewSize
                 val texture = textureView.surfaceTexture
                     ?: run {
                         fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
@@ -779,7 +793,10 @@ internal class Camera2Engine(
             builder.set(CaptureRequest.JPEG_QUALITY, 95.toByte())
     }
 
-    private fun createSession(surfaces: List<Surface>, gen: Int, onConfigured: (Boolean) -> Unit) {
+    private fun createSession(
+        surfaces: List<Surface>, gen: Int, bufferSize: Size = photoPreviewSize,
+        onConfigured: (Boolean) -> Unit
+    ) {
         val dev = device
         if (dev == null || closed.get() || gen != generation || surfaces.isEmpty()) {
             onConfigured(false)
@@ -789,6 +806,14 @@ internal class Camera2Engine(
         runCatching { session?.close() }
         session = null
         try {
+            if (previewSize != bufferSize) {
+                val texture = checkNotNull(textureView.surfaceTexture)
+                previewSize = bufferSize
+                texture.setDefaultBufferSize(bufferSize.width, bufferSize.height)
+                textureView.post {
+                    if (!closed.get()) configureTransform(textureView.width, textureView.height)
+                }
+            }
             @Suppress("DEPRECATION")
             dev.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(configured: CameraCaptureSession) {
