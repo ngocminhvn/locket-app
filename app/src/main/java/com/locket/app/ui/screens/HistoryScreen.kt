@@ -2,6 +2,7 @@ package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.LocketMicroMotion
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithCache
 import com.locket.app.ui.components.LocketAnimatedScreenDialog
 import androidx.compose.ui.geometry.Rect
