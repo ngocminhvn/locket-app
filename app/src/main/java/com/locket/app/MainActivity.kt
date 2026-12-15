@@ -26,7 +26,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
@@ -770,12 +769,6 @@ class MainActivity : ComponentActivity() {
                             val chatMoving = chatAnimating || chatRoute != retainedChatRoute
                             val baseInteractive =
                                 targetSurface == "base" && chatRoute == "none" && !chatMoving
-                            // Read this derived visibility in the draw phase only.
-                            // Revealing the list on back must not reactivate its media
-                            // or restart chat history requests if the gesture cancels.
-                            val chatListRevealed = remember {
-                                derivedStateOf { chatProgress.value < 1f }
-                            }
                             // Register before the detail's own handlers so message
                             // menus and group subpages still have back priority.
                             PredictiveBackHandler(enabled = chatRoute != "none" && chatSettled && !chatMoving) { events ->
@@ -970,16 +963,15 @@ class MainActivity : ComponentActivity() {
                             // in one frame when review opens or closes.
                             val topChromeVisible = isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen
                             val bottomChromeVisible = isGrid || !homeSettled || homeNavVisible
-                            // Keep the exact same list, pager and chrome throughout push/pop.
-                            // Only the layer translation animates, so no frame redraws
-                            // this whole tree. Drawing stops once the detail settles.
+                            // Hide the retained layer via its render properties, not
+                            // by omitting drawContent (which can invalidate child
+                            // display lists). Reveal it on the very first back frame.
                             Box(Modifier.fillMaxSize()
                                 .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
-                                    translationX = -size.width * 0.23f * chatProgress.value
-                                }
-                                .drawWithContent {
-                                    if (!chatSettled || chatListRevealed.value) drawContent()
+                                    val fraction = chatProgress.value
+                                    translationX = -size.width * 0.23f * fraction
+                                    alpha = if (fraction >= 1f) 0f else 1f
                                 }) {
                             LocketScaffold(
                                 topBar = {
@@ -1139,7 +1131,10 @@ class MainActivity : ComponentActivity() {
                                 }
                                 val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
-                                    com.locket.app.ui.components.LocalTabMediaActive provides (mediaActive && !baseCovered),
+                                    // Keep already visible list avatar painters attached.
+                                    // tabActive still gates prefetch and profile lookup.
+                                    com.locket.app.ui.components.LocalTabMediaActive provides
+                                        (mediaActive && (!baseCovered || page == 2)),
                                     LocalMainAmbient provides mainAmbient,
                                     LocalMomentGridTransition provides gridTransition
                                 ) {
