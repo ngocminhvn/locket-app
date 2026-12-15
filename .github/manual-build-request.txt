@@ -1,2 +1,2 @@
-Build Dev: chat push/pop matched to original full-width slide
-Source: 60435716cb4b9be6daab81bfb3906eaae9da1b9b
+Build Dev: chat backdrop continuity and swipe-back drag
+Source: 3c89b400749163940f235ee040718fea065cbb4e
