@@ -120,12 +120,15 @@ internal object AvatarImages {
 
     fun retain(
         account: AvatarProfiles.Account, uid: String,
-        source: AvatarProfiles.Source, size: Int, result: ImageResult?
+        source: AvatarProfiles.Source, size: Int, result: ImageResult?,
+        validateProfile: Boolean = true
     ) {
         val bitmap = bitmap(result) ?: return
-        if (source.url.isNotBlank()) {
-            retained.put(retainedKey(account, uid, size), Retained(source.url, bitmap))
-        }
+        val profiles = LocketApplication.instance.avatarProfiles
+        if (!profiles.isActive(account) || source.url.isBlank()) return
+        if (validateProfile &&
+            !sameAvatarAsset(profiles.source(account, uid, source.url).url, source.url)) return
+        retained.put(retainedKey(account, uid, size), Retained(source.url, bitmap))
     }
 
     fun clearRetained() = retained.evictAll()
