@@ -8,6 +8,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -24,6 +25,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -732,16 +734,10 @@ class MainActivity : ComponentActivity() {
                                 currentScreen == "group_detail" && activeGroupId != null -> "group"
                                 else -> "none"
                             }
-                            // One Animatable drives the whole push/pop, as in the
-                            // original: home and conversation are adjacent full-width
-                            // pages (home 0 -> -width, detail +width -> 0, no alpha,
-                            // no dim), both reading it in graphicsLayer lambdas, so
-                            // animation frames never recompose or redraw
-                            // either screen. The clock starts only after the detail
-                            // has composed and drawn its first frame at progress 0;
-                            // a transition clock started in the same frame as that
-                            // first composition is already halfway by the first
-                            // drawn frame, which is the jump the original avoids.
+                            // One progress drives push, pop and system back gestures.
+                            // The list moves only 23% of its width beneath the opaque
+                            // detail; frame updates stay in graphicsLayer. Keep both
+                            // trees retained, and defer opening until the first frame.
                             val chatProgress = remember {
                                 Animatable(if (chatRoute == "none") 0f else 1f)
                             }
@@ -762,6 +758,47 @@ class MainActivity : ComponentActivity() {
                             val chatMoving = chatAnimating || chatRoute != retainedChatRoute
                             val baseInteractive =
                                 targetSurface == "base" && chatRoute == "none" && !chatMoving
+                            // Read this derived visibility in the draw phase only.
+                            // Revealing the list on back must not reactivate its media
+                            // or restart chat history requests if the gesture cancels.
+                            val chatListRevealed = remember {
+                                derivedStateOf { chatProgress.value < 1f }
+                            }
+                            // Register before the detail's own handlers so message
+                            // menus and group subpages still have back priority.
+                            PredictiveBackHandler(enabled = chatRoute != "none" && chatSettled && !chatMoving) { events ->
+                                val routeAtStart = chatRoute
+                                val friendAtStart = activeChatFriend?.uid
+                                val groupAtStart = activeGroupId
+                                fun stillSameChat(): Boolean =
+                                    when (routeAtStart) {
+                                        "direct" -> currentScreen == "chat_detail" && activeChatFriend?.uid == friendAtStart
+                                        "group" -> currentScreen == "group_detail" && activeGroupId == groupAtStart
+                                        else -> false
+                                    }
+                                try {
+                                    events.collect { event ->
+                                        chatProgress.snapTo(1f - event.progress.coerceIn(0f, 1f))
+                                    }
+                                    if (stillSameChat()) {
+                                        chatSettled = false
+                                        currentScreen = "chat"
+                                        if (routeAtStart == "group") viewModel.requestGroupRefresh()
+                                    }
+                                } catch (cancelled: CancellationException) {
+                                    // Android cancels the collection when the user
+                                    // releases short of the back threshold.
+                                    withContext(NonCancellable) {
+                                        if (stillSameChat()) {
+                                            chatProgress.animateTo(
+                                                1f,
+                                                spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.001f)
+                                            )
+                                        }
+                                    }
+                                    throw cancelled
+                                }
+                            }
                             LaunchedEffect(chatRoute, activeChatFriend?.uid, activeGroupId) {
                                 if (chatRoute != "none") {
                                     retainedChatRoute = chatRoute
@@ -785,10 +822,19 @@ class MainActivity : ComponentActivity() {
                                 } else if (retainedChatRoute != "none" || chatProgress.value > 0f) {
                                     chatAnimating = true
                                     chatSettled = false
-                                    chatProgress.animateTo(
-                                        0f,
-                                        tween(chatRouteMs, easing = LocketChatRouteEasing)
-                                    )
+                                    // Finish a committed gesture from its current position;
+                                    // button/legacy Back retains the normal route timing.
+                                    if (chatProgress.value < 1f) {
+                                        chatProgress.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.001f)
+                                        )
+                                    } else {
+                                        chatProgress.animateTo(
+                                            0f,
+                                            tween(chatRouteMs, easing = LocketChatRouteEasing)
+                                        )
+                                    }
                                     retainedChatRoute = "none"
                                     chatAnimating = false
                                     baseCovered = false
@@ -918,10 +964,10 @@ class MainActivity : ComponentActivity() {
                             Box(Modifier.fillMaxSize()
                                 .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
-                                    translationX = -size.width * chatProgress.value
+                                    translationX = -size.width * 0.23f * chatProgress.value
                                 }
                                 .drawWithContent {
-                                    if (!chatSettled) drawContent()
+                                    if (!chatSettled || chatListRevealed.value) drawContent()
                                 }) {
                             LocketScaffold(
                                 topBar = {
@@ -1206,6 +1252,7 @@ class MainActivity : ComponentActivity() {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
+                                    shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
                                 }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
@@ -1227,6 +1274,7 @@ class MainActivity : ComponentActivity() {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
+                                    shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
                                 }.background(mainAmbient.brush())
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
@@ -1242,6 +1290,7 @@ class MainActivity : ComponentActivity() {
                                                 embedded = true,
                                                 routeActive = chatRoute == "group",
                                                 routeSettled = chatSettled,
+                                                externalChatBack = true,
                                                 onDismiss = {
                                                     if (currentScreen == "group_detail") {
                                                         currentScreen = "chat"
