@@ -42,7 +42,7 @@ import com.locket.app.ui.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun ConversationsScreen(
+internal fun ConversationsScreen(
     viewModel: LocketViewModel,
     onNavigate: (String) -> Unit,
     onOpenChatDetail: (Friend) -> Unit,

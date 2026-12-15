@@ -96,7 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ChatDetailScreen(
+internal fun ChatDetailScreen(
     viewModel: LocketViewModel,
     friend: Friend,
     onBack: () -> Unit,
