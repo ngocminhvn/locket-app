@@ -1,2 +1,2 @@
-Build Dev: chat backdrop and swipe-back, visibility fix
-Source: c26c7d9e0f066377cff8b2782c6492cc26fc1ec5
+Build Dev: restore chat code to 1.0.256dev state
+Source: 10aa42b64a5b2a2d425290fa10a9e7437ba807e4
