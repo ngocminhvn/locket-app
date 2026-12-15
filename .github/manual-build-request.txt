@@ -1,2 +1,2 @@
-Build Dev: chat-reaction push notification and data-only title/body fallback
-Base: 962295ea2d0a59becf5181265c22f617698af399
+Build Dev: finish chat grouping, camera controls, route motion and benchmark tooling
+Base: ea211c90956e681f1214fe730b82f6f4bae71d4b

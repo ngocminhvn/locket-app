@@ -23,7 +23,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -461,6 +462,7 @@ class MainActivity : ComponentActivity() {
                 }
                 var hiddenUploadFailures by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(emptySet<Long>()) }
                 val gridFilter by viewModel.selectedFriend.collectAsStateWithLifecycle()
+                val homePagerBookmark = remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { HomePagerBookmark() }
                 var lastViewedMomentId by remember(isLoggedIn, gridOwner.uid, gridFilter?.uid) { mutableStateOf<String?>(null) }
                 val homeGridState = key(isLoggedIn, gridOwner.uid, gridFilter?.uid) {
                     rememberLazyGridState()
@@ -669,7 +671,31 @@ class MainActivity : ComponentActivity() {
                         else -> "base"
                     }
                     key(isLoggedIn, gridOwner.uid, widgetRequest != null) {
-                    val surfaceTransition = updateTransition(targetState = targetSurface, label = "main-overlay-route")
+                    val surfaceState = remember { SeekableTransitionState(targetSurface) }
+                    val surfaceTransition = rememberTransition(surfaceState, label = "main-overlay-route")
+                    LaunchedEffect(targetSurface, surfaceState) { surfaceState.animateTo(targetSurface) }
+                    val overlaySettled = surfaceState.currentState == targetSurface &&
+                        surfaceState.targetState == targetSurface
+                    // Child settings and dialogs register after this handler, so
+                    // they continue to consume Back before the outer overlay.
+                    PredictiveBackHandler(enabled = targetSurface == "profile" || targetSurface == "friends") { events ->
+                        val closingProfile = targetSurface == "profile"
+                        try {
+                            events.collect { event ->
+                                if (surfaceState.currentState == targetSurface) {
+                                    surfaceState.seekTo(event.progress.coerceIn(0f, 1f), "base")
+                                }
+                            }
+                            if (closingProfile) showProfileScreen = false else showFriendsScreen = false
+                        } catch (cancelled: CancellationException) {
+                            withContext(NonCancellable) {
+                                if (if (closingProfile) showProfileScreen else showFriendsScreen) {
+                                    surfaceState.animateTo(targetSurface)
+                                }
+                            }
+                            throw cancelled
+                        }
+                    }
                     surfaceTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
@@ -857,7 +883,12 @@ class MainActivity : ComponentActivity() {
                             val activeRoute by rememberUpdatedState(currentScreen)
                             val baseRouteActive by rememberUpdatedState(baseInteractive)
                             var homeNavVisible by remember { mutableStateOf(true) }
-                            var homeNavFeed by remember { mutableStateOf(currentScreen == "feed" || isGrid) }
+                            val returningFromOverlay = surfaceState.currentState == "profile" ||
+                                surfaceState.currentState == "friends"
+                            val restoredHomeMoment = if (returningFromOverlay) homePagerBookmark.momentId else null
+                            var homeNavFeed by remember {
+                                mutableStateOf(currentScreen == "feed" || isGrid || restoredHomeMoment != null)
+                            }
                             val homeVerticalProgress = remember(homeChromeMotion) {
                                 { homeChromeMotion.progress?.invoke() ?: 1f }
                             }
@@ -938,6 +969,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             val homeSettled = pager.settledPage == 1
+                            // The glass API accepts a whole index. Move its lens at
+                            // the same page midpoint used by the header and side actions.
                             val headerPage = pager.currentPage
                             val feedChrome = isGrid || homeNavFeed
                             fun returnToViewedMoment() {
@@ -1054,7 +1087,9 @@ class MainActivity : ComponentActivity() {
                                 )) {
                                     FeedBottomBar(
                                         onGridClick = { if (!homeFilterOpen && !pager.isScrollInProgress) openPhotoGrid() },
-                                        onHistoryClick = { if (!homeFilterOpen) currentScreen = "history" },
+                                        onHistoryClick = {
+                                            if (!homeFilterOpen && !pager.isScrollInProgress) currentScreen = "history"
+                                        },
                                         onShutterClick = {
                                             if (homeFilterOpen || pager.isScrollInProgress) return@FeedBottomBar
                                             if (isGrid) {
@@ -1069,9 +1104,11 @@ class MainActivity : ComponentActivity() {
                                                 currentScreen = if (homeNavFeed) "feed" else "camera"
                                             }
                                         },
-                                        onChatClick = { if (!homeFilterOpen) currentScreen = "chat" },
+                                        onChatClick = {
+                                            if (!homeFilterOpen && !pager.isScrollInProgress) currentScreen = "chat"
+                                        },
                                         onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
-                                        currentScreen = tabRoutes[mainTab],
+                                        currentScreen = tabRoutes[headerPage],
                                         ambientBase = chatRouteColors.palette().bottom,
                                         strongAmbientTint = headerPage == 1 && feedChrome,
                                         showSideActions = !isGrid && headerPage == 1 && feedChrome,
@@ -1129,13 +1166,15 @@ class MainActivity : ComponentActivity() {
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
-                                val tabActive = page == pager.settledPage && !baseCovered
+                                val baseVisible = targetSurface == "base" && overlaySettled
+                                val tabActive = page == pager.settledPage && !baseCovered && baseVisible
                                 val tabVisible by remember(pager, page) {
                                     derivedStateOf {
                                         kotlin.math.abs(pager.currentPage + pager.currentPageOffsetFraction - page) < 1f
                                     }
                                 }
-                                val mediaActive = tabVisible && lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                                val mediaActive = tabVisible && baseVisible &&
+                                    lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     // MediaAsyncImage now keeps successful painters attached
                                     // independently of permission to start new requests.
@@ -1162,9 +1201,12 @@ class MainActivity : ComponentActivity() {
                                                     key(widgetHomeGeneration) {
                                                         HomePagerScreen(
                                                             viewModel = viewModel,
-                                                            startOnCamera = currentScreen == "camera" || (mainTab != 1 && !homeNavFeed),
+                                                            startOnCamera = restoredHomeMoment == null &&
+                                                                (currentScreen == "camera" || (mainTab != 1 && !homeNavFeed)),
                                                             initialMomentIndex = selectedGridIndex,
-                                                            initialMomentId = widgetTargetId ?: lastViewedMomentId.takeIf { currentScreen == "feed" || homeNavFeed },
+                                                            bookmark = homePagerBookmark,
+                                                            initialMomentId = widgetTargetId ?: restoredHomeMoment ?:
+                                                                lastViewedMomentId.takeIf { currentScreen == "feed" || homeNavFeed },
                                                             onNavigate = { destination ->
                                                                 if (destination == "profile") showProfileScreen = true
                                                                 else currentScreen = destination
@@ -1213,7 +1255,7 @@ class MainActivity : ComponentActivity() {
                                                             gridTransition.collapsing -> (t / 0.72f).coerceIn(0f, 1f)
                                                             else -> 1f
                                                         }
-                                                    }.background(mainAmbient.brush())) {
+                                                    }.ambientBackground { mainAmbient }) {
                                                         HomeGridScreen(
                                                             viewModel = viewModel,
                                                             gridState = homeGridState,

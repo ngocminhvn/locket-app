@@ -54,7 +54,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -275,11 +274,26 @@ fun CameraScreen(
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
+    var lensFlipFrame by remember { mutableStateOf<Bitmap?>(null) }
+    val lensFlipAlpha = remember { Animatable(1f) }
     var cameraLifecycleStarted by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
     }
     val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen || !cameraLifecycleStarted
     val cameraPaused = cameraCovered || capturedBitmap != null
+    LaunchedEffect(returnFrame, lensFlipFrame, videoStreamReady, cameraPaused, cameraError) {
+        val snapshot = lensFlipFrame ?: return@LaunchedEffect
+        if (cameraPaused || (returnFrame != null && returnFrame !== snapshot)) {
+            lensFlipFrame = null
+        } else if (returnFrame === snapshot) {
+            lensFlipAlpha.snapTo(1f)
+        } else if (videoStreamReady) {
+            lensFlipAlpha.animateTo(0f, tween(120))
+            if (lensFlipFrame === snapshot) lensFlipFrame = null
+        } else if (cameraError != null) {
+            lensFlipFrame = null
+        }
+    }
     var creativeTemplate by remember { mutableStateOf<BoothTemplate?>(null) }
     val creativeMode = if (creativeTemplate == null) CreativeCaptureMode.NORMAL else CreativeCaptureMode.BOOTH
     val activeBoothTemplate = creativeTemplate.takeIf { capturedBitmap == null }
@@ -783,9 +797,18 @@ fun CameraScreen(
         onDispose { camera?.cameraInfo?.zoomState?.removeObserver(observer) }
     }
 
-    LaunchedEffect(focusSerial, exposureDragging) {
-        if (focusPoint != null && !exposureDragging) {
-            delay(5000)
+    val focusSize = remember { Animatable(1f) }
+    val focusAlpha = remember { Animatable(1f) }
+    LaunchedEffect(focusSerial, focusPoint, exposureDragging) {
+        if (focusPoint == null) return@LaunchedEffect
+        focusAlpha.snapTo(1f)
+        if (!exposureDragging) {
+            launch {
+                focusSize.snapTo(1.24f)
+                focusSize.animateTo(1f, LocketSprings.PressRelease)
+            }
+            delay(4700)
+            focusAlpha.animateTo(0f, tween(180))
             focusPoint = null
         }
     }
@@ -1859,7 +1882,7 @@ fun CameraScreen(
     // and measured slots remain unchanged; animation reads stay in draw layers.
     val reviewChromeProgress by animateFloatAsState(
         targetValue = if (review != null) 1f else 0f,
-        animationSpec = tween(LocketMicroMotion.REVIEW_MS), label = "review chrome"
+        animationSpec = LocketSprings.ControlPresence, label = "review chrome"
     )
     val navigationInsets = WindowInsets.navigationBars
     val incomingChrome = { ((reviewChromeProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) }
@@ -1986,8 +2009,12 @@ fun CameraScreen(
                     review.frame()
                 } else {
                 // Keep the last review image in place until the live stream has a frame.
-                returnFrame?.let { frame ->
-                    Image(remember(frame) { frame.asImageBitmap() }, null, Modifier.matchParentSize(),
+                val heldFrame = returnFrame ?: lensFlipFrame
+                heldFrame?.let { frame ->
+                    Image(remember(frame) { frame.asImageBitmap() }, null,
+                        Modifier.matchParentSize().graphicsLayer {
+                            alpha = if (frame === returnFrame) 1f else lensFlipAlpha.value
+                        },
                         contentScale = ContentScale.Crop)
                 }
                 if (hasCameraPermission && returnFrame == null && previewLook.effect == LiveCameraEffect.VHS) {
@@ -2068,11 +2095,11 @@ fun CameraScreen(
                     val point = focusPoint
                     if (point != null && focusRegionSupported) {
                         Canvas(Modifier.matchParentSize()) {
-                            val half = 24.dp.toPx()
+                            val half = minOf(24.dp.toPx() * focusSize.value, size.minDimension / 2f)
                             val x = point.x.coerceIn(half, (size.width - half).coerceAtLeast(half))
                             val y = point.y.coerceIn(half, (size.height - half).coerceAtLeast(half))
                             drawRoundRect(
-                                color = LocketYellow,
+                                color = LocketYellow.copy(alpha = focusAlpha.value),
                                 topLeft = Offset(x - half, y - half),
                                 size = Size(half * 2, half * 2),
                                 cornerRadius = CornerRadius(5.dp.toPx()),
@@ -2263,13 +2290,13 @@ fun CameraScreen(
 
             val recordingSideAlpha = animateFloatAsState(
                 if (isRecording) 0.72f else 1f,
-                spring(dampingRatio = 0.85f, stiffness = 440f),
+                LocketSprings.ControlAlpha,
                 label = "recording side actions"
             )
             var shutterPressed by remember { mutableStateOf(false) }
             val shutterScale = animateFloatAsState(
                 if (shutterPressed && !isRecording) 0.88f else 1f,
-                if (shutterPressed && !isRecording) tween(60) else spring(dampingRatio = 1f, stiffness = 680f),
+                if (shutterPressed && !isRecording) tween(60) else LocketSprings.PressRelease,
                 label = "shutter press"
             )
             val shutterShape = animateFloatAsState(if (isRecording) 1f else 0f, tween(120), label = "shutter shape")
@@ -2416,6 +2443,7 @@ fun CameraScreen(
                             returnFrame = if (videoStreamReady) previewSnapshot()?.let { frame ->
                                 if (hasPreviewPixels(frame)) frame else { frame.recycle(); null }
                             } else null
+                            lensFlipFrame = returnFrame
                             resumeZoom = null
                             videoStreamReady = false
                             frontCamera = !frontCamera

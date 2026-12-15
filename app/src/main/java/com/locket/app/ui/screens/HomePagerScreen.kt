@@ -52,6 +52,11 @@ import kotlinx.coroutines.flow.collect
 import kotlin.math.abs
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+internal class HomePagerBookmark {
+    var momentId: String? = null
+    var offsetFraction = 0f
+}
+
 /**
  * One continuous vertical home: camera, newest moment, then older moments.
  * Native pager scrolling follows the finger, rather than replacing destinations.
@@ -62,6 +67,7 @@ internal fun HomePagerScreen(
     viewModel: LocketViewModel,
     startOnCamera: Boolean = false,
     initialMomentIndex: Int = 0,
+    bookmark: HomePagerBookmark? = null,
     onNavigate: (String) -> Unit,
     onOpenFriends: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -117,10 +123,24 @@ internal fun HomePagerScreen(
     val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
     // Keep an honest empty-feed page while the real cache/network is loading.
     val initialIndex = initialMomentId?.let { id -> moments.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: initialMomentIndex
+    val initialPage = if (startOnCamera) 0 else initialIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1
+    val initialOffset = bookmark?.takeIf { bookmark ->
+        initialPage > 0 && initialMomentId != null && initialMomentId == bookmark.momentId &&
+            moments.getOrNull(initialPage - 1)?.id == initialMomentId
+    }?.offsetFraction ?: 0f
     val pagerState = rememberPagerState(
-        initialPage = if (startOnCamera) 0 else initialIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1,
+        initialPage = initialPage,
+        initialPageOffsetFraction = initialOffset,
         pageCount = { 1 + moments.size + if (hasMore || moments.isEmpty()) 1 else 0 }
     )
+    DisposableEffect(pagerState, bookmark) {
+        onDispose {
+            val page = pagerState.currentPage
+            bookmark?.momentId = pagerState.layoutInfo.visiblePagesInfo
+                .firstOrNull { it.index == page && page > 0 }?.key as? String
+            bookmark?.offsetFraction = pagerState.currentPageOffsetFraction
+        }
+    }
     val scope = rememberCoroutineScope()
     var cameraSwipeEnabled by remember { mutableStateOf(true) }
     var previousFilter by remember { mutableStateOf(selectedFriend?.uid) }

@@ -109,7 +109,7 @@ fun ConversationsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (sharedAmbient == null) Modifier.background(ambient.brush()) else Modifier)
+            .then(if (sharedAmbient == null) Modifier.ambientBackground { ambient } else Modifier)
     ) {
         Column(
             modifier = Modifier.fillMaxSize()

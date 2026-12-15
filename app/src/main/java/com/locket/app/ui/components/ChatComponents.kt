@@ -276,6 +276,36 @@ internal fun NewChatMessagePill(listState: LazyListState, modifier: Modifier = M
 }
 
 
+internal fun formatChatTimestamp(createdAtMs: Long): String {
+    if (createdAtMs <= 0L) return ""
+    val zone = java.time.ZoneId.systemDefault()
+    val dateTime = java.time.Instant.ofEpochMilli(createdAtMs).atZone(zone)
+    val today = java.time.LocalDate.now(zone)
+    val time = dateTime.format(ChatClockFormat)
+    return when (dateTime.toLocalDate()) {
+        today -> "Hôm nay, $time"
+        today.minusDays(1) -> "Hôm qua, $time"
+        else -> "$time " + dateTime.format(if (dateTime.year == today.year) ChatMonthDayFormat else ChatFullDateFormat)
+    }
+}
+
+private val ChatClockFormat = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+private val ChatMonthDayFormat = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
+private val ChatFullDateFormat = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+private const val CHAT_TIME_GAP_MS = 15 * 60 * 1000L
+
+internal fun startsChatTimeBlock(newer: Long, older: Long?, zone: java.time.ZoneId): Boolean {
+    if (newer <= 0L) return false
+    if (older == null || older <= 0L || newer - older >= CHAT_TIME_GAP_MS) return true
+    return java.time.Instant.ofEpochMilli(newer).atZone(zone).toLocalDate() !=
+        java.time.Instant.ofEpochMilli(older).atZone(zone).toLocalDate()
+}
+
+// Keep the sender's identity visible, and compact only consecutive text bubbles.
+internal fun chatRowSpacing(sameSender: Boolean, startsTimeBlock: Boolean) =
+    if (sameSender && !startsTimeBlock) 4.dp else 8.dp
+
 // A single emoji (including skin tones, flags, keycaps and ZWJ sequences) is
 // rendered as a large, unframed glyph. Ordinary text and multiple emoji stay
 // in the normal bubble. Restrict the match to the whole message.

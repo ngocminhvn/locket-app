@@ -1,6 +1,8 @@
 package com.locket.app.ui.screens
 
-import com.locket.app.ui.components.rememberLocketEntrance
+import com.locket.app.ui.components.LocketMicroMotion
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.drawWithCache
 import com.locket.app.ui.components.LocketAnimatedScreenDialog
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -276,7 +278,7 @@ fun HistoryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (sharedAmbient == null) Modifier.background(ambient.brush()) else Modifier)
+            .then(if (sharedAmbient == null) Modifier.ambientBackground { ambient } else Modifier)
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -787,10 +789,19 @@ private fun MonthCardDynamic(
     val rows = (offset + monthData.daysCount + 6) / 7
     val holidays = remember(firstDate) { MemoryCalendarHolidays.forMonth(firstDate) }
     var selectedEvent by remember(firstDate) { mutableStateOf<CalendarEventInfo?>(null) }
-    LaunchedEffect(selectedEvent) {
-        if (selectedEvent != null) {
-            delay(2600)
+    var eventClosing by remember(firstDate) { mutableStateOf(false) }
+    val eventAlpha = remember(firstDate) { Animatable(0f) }
+    LaunchedEffect(selectedEvent, eventClosing) {
+        if (selectedEvent == null) {
+            eventAlpha.snapTo(0f)
+        } else if (eventClosing) {
+            eventAlpha.animateTo(0f, tween(LocketMicroMotion.POPUP_EXIT_MS))
             selectedEvent = null
+            eventClosing = false
+        } else {
+            eventAlpha.animateTo(1f, tween(LocketMicroMotion.ENTER_MS))
+            delay(2600L - LocketMicroMotion.ENTER_MS)
+            eventClosing = true
         }
     }
     Column(
@@ -950,14 +961,13 @@ private fun MonthCardDynamic(
                                 }
                                 Popup(
                                     popupPositionProvider = positionProvider,
-                                    onDismissRequest = { selectedEvent = null },
+                                    onDismissRequest = { eventClosing = true },
                                     properties = PopupProperties(focusable = true, dismissOnClickOutside = true,
                                         usePlatformDefaultWidth = false)
                                 ) {
-                                    val entrance = rememberLocketEntrance()
                                     val popupBackground = ambientOverlayColor(ambientBase, LocketSheetBg, 0.10f)
                                     val arrow: @Composable () -> Unit = {
-                                        Canvas(Modifier.fillMaxWidth().height(arrowHeight)) {
+                                        Box(Modifier.fillMaxWidth().height(arrowHeight).drawWithCache {
                                             val half = 6.dp.toPx().coerceAtMost(size.width / 2f)
                                             val center = arrowCenter.coerceIn(half, (size.width - half).coerceAtLeast(half))
                                             val baseY = if (below) size.height else 0f
@@ -968,17 +978,17 @@ private fun MonthCardDynamic(
                                                 lineTo(center, tipY)
                                                 close()
                                             }
-                                            drawPath(path, popupBackground)
-                                        }
+                                            onDrawBehind { drawPath(path, popupBackground) }
+                                        })
                                     }
-                                    Column(Modifier.width(bodyWidth).graphicsLayer { alpha = entrance.value },
+                                    Column(Modifier.width(bodyWidth).graphicsLayer { alpha = eventAlpha.value },
                                         horizontalAlignment = Alignment.CenterHorizontally) {
                                         if (below) arrow()
                                         Row(
                                             Modifier.fillMaxWidth().height(bodyHeight)
                                                 .clip(RoundedCornerShape(11.dp))
                                                 .background(popupBackground)
-                                                .clickable { selectedEvent = null }
+                                                .clickable(enabled = !eventClosing) { eventClosing = true }
                                                 .padding(horizontal = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally)
@@ -1296,9 +1306,10 @@ fun MemoryDetailDialog(
     ) { close, transition ->
         val motionSettled by remember(transition) { derivedStateOf { transition.value >= 1f } }
         PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
-            val momentPalette = rememberAmbientPalette(active.thumbnailUrl, AmbientMode.MEMORY)
+            val momentPalette = rememberAmbientPaletteTarget(active.thumbnailUrl, AmbientMode.MEMORY)
+            val movingPalette = rememberAnimatedAmbientPalette(momentPalette, AmbientMode.MEMORY)
             if (active.thumbnailUrl.isNotBlank()) {
-                Box(Modifier.fillMaxSize().background(momentPalette.brush()))
+                Box(Modifier.fillMaxSize().ambientBackground { movingPalette.value })
             }
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth

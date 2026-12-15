@@ -17,6 +17,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import com.locket.app.ui.components.LocketMicroMotion
+import com.locket.app.ui.components.locketCaptionPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -556,8 +558,11 @@ internal fun rememberMomentReviewSlots(
                                     else -> sheet = true
                                 }
                             }
+                            val press = remember { MutableInteractionSource() }
                             MomentOverlayPill(data, label, Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                                .clickable(enabled = !isPosting, onClick = tap))
+                                .locketCaptionPress(press)
+                                .clickable(interactionSource = press, indication = null,
+                                    enabled = !isPosting, onClick = tap))
                         }
                     }
                 }

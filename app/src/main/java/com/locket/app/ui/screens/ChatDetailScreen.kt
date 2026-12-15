@@ -1,6 +1,5 @@
 package com.locket.app.ui.screens
 
-import com.locket.app.ui.components.rememberLocketSheetExit
 import com.locket.app.ui.components.rememberLiveHeadMotion
 import com.locket.app.ui.components.rememberLocketEntrance
 import com.locket.app.ui.components.locketSmallEntrance
@@ -10,10 +9,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -40,7 +39,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +52,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -68,6 +68,9 @@ import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
 import com.locket.app.ui.components.NewChatMessagePill
 import com.locket.app.ui.components.rememberUnseenChatMessage
+import com.locket.app.ui.components.startsChatTimeBlock
+import com.locket.app.ui.components.formatChatTimestamp
+import com.locket.app.ui.components.chatRowSpacing
 import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
 import com.locket.app.ui.components.MediaAsyncImage
@@ -194,19 +197,7 @@ fun ChatDetailScreen(
         active = routeSettled && chatOpened && chatSettled && !isChatLoading
     )
     val hasChatRows = chatRows.isNotEmpty()
-    // Rows are newest-first, so the chronologically previous message is the
-    // next row. A time header sits on the first message of each new day.
-    val timeHeaderKeys = remember(chatRows) {
-        val zone = java.time.ZoneId.systemDefault()
-        fun dayOf(timestampMs: Long) =
-            java.time.Instant.ofEpochMilli(timestampMs).atZone(zone).toLocalDate()
-        chatRows.mapIndexedNotNull { index, row ->
-            val older = chatRows.getOrNull(index + 1) ?: return@mapIndexedNotNull null
-            if (row.timestamp > 0L && older.timestamp > 0L &&
-                dayOf(row.timestamp) != dayOf(older.timestamp)
-            ) row.key else null
-        }.toSet()
-    }
+    val zone = java.time.ZoneId.systemDefault()
     val lastOutgoingKey = chatRows.firstOrNull()?.takeIf { it.pending != null || it.message?.isMe == true }?.key
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val receipt = conversations.firstOrNull { it.id == activeConversationId && it.friend.uid == friend.uid }
@@ -215,7 +206,7 @@ fun ChatDetailScreen(
     val currentRowCount by rememberUpdatedState(chatRows.size)
 
     val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
-    val headerName = displayName.trim().substringBefore(' ').ifBlank { displayName }
+    val headerName = displayName.trim().substringAfterLast(' ').ifBlank { displayName }
     val attachmentIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
     val cachedAttachments by viewModel.cachedChatAttachments.collectAsStateWithLifecycle()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
@@ -286,24 +277,6 @@ fun ChatDetailScreen(
         }
     }
 
-    fun formatTime(createdAtMs: Long): String {
-        if (createdAtMs <= 0L) return ""
-        val zone = java.time.ZoneId.systemDefault()
-        val date = java.time.Instant.ofEpochMilli(createdAtMs).atZone(zone).toLocalDate()
-        val today = java.time.LocalDate.now(zone)
-        val time = java.text.SimpleDateFormat("HH'h'mm", java.util.Locale.getDefault())
-            .format(java.util.Date(createdAtMs))
-        return when {
-            date == today -> "Hôm nay, $time"
-            date.year == today.year -> "$time " + java.text.SimpleDateFormat(
-                "dd/MM", java.util.Locale.getDefault()
-            ).format(java.util.Date(createdAtMs))
-            else -> "$time " + java.text.SimpleDateFormat(
-                "dd/MM/yyyy", java.util.Locale.getDefault()
-            ).format(java.util.Date(createdAtMs))
-        }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -336,16 +309,23 @@ fun ChatDetailScreen(
                         .fillMaxSize()
                         .padding(horizontal = 8.dp),
                     reverseLayout = true,
-                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding)
                 ) {
-                    items(chatRows, key = { it.key }) { row ->
+                    itemsIndexed(chatRows, key = { _, row -> row.key }, contentType = { _, row ->
+                        if (!row.message?.thumbnailUrl.isNullOrBlank()) "moment" else "message"
+                    }) { index, row ->
+                        val older = chatRows.getOrNull(index + 1)
+                        val showTime = startsChatTimeBlock(row.timestamp, older?.timestamp, zone)
+                        val sameSender = older != null && row.isOwn == older.isOwn &&
+                            row.message?.thumbnailUrl.isNullOrBlank() && older.message?.thumbnailUrl.isNullOrBlank()
+                        val rowModifier = Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key))
+                            .padding(top = if (older == null) 0.dp else chatRowSpacing(sameSender, showTime))
                         val draft = row.pending
                         if (draft != null) {
-                            Column(Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key)), horizontalAlignment = Alignment.End) {
-                                if (row.key in timeHeaderKeys) {
+                            Column(rowModifier, horizontalAlignment = Alignment.End) {
+                                if (showTime) {
                                     ChatTimeHeader(
-                                        formatTime(row.timestamp),
+                                        formatChatTimestamp(row.timestamp),
                                         Modifier.align(Alignment.CenterHorizontally)
                                     )
                                 }
@@ -359,10 +339,10 @@ fun ChatDetailScreen(
                             }
                         } else {
                             val msg = requireNotNull(row.message)
-                            Column(Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key))) {
-                                if (row.key in timeHeaderKeys) {
+                            Column(rowModifier) {
+                                if (showTime) {
                                     ChatTimeHeader(
-                                        formatTime(msg.createdAtMs),
+                                        formatChatTimestamp(msg.createdAtMs),
                                         Modifier.align(Alignment.CenterHorizontally)
                                     )
                                 }
@@ -518,25 +498,30 @@ fun ChatDetailScreen(
                     chrome = bottomChrome
                 )
 
-            val incomingTarget = reactingTo?.takeUnless { it.isMe }
+            val incomingTarget = reactingTo
             if (incomingTarget != null && menuConfirm == null && !showReactionPicker) {
                 val currentTarget = messages.firstOrNull { it.id == incomingTarget.id } ?: incomingTarget
                 val anchor = menuAnchor?.let {
                     Rect(it.left - rootOrigin.x, it.top - rootOrigin.y, it.right - rootOrigin.x, it.bottom - rootOrigin.y)
                 }
                 val menuTint = lerp(ambient.middle, Color.White, 0.19f)
-                ReceivedMessageMenu(
+                ChatAnchoredMessageMenu(
                     anchor = anchor,
                     isImage = currentTarget.text.isBlank() && currentTarget.thumbnailUrl != null,
                     tint = menuTint,
                     canCopy = currentTarget.text.isNotBlank(),
-                    canReact = !activeConversationId.isNullOrBlank() && !menuBusy,
+                    canReact = !currentTarget.isMe && !activeConversationId.isNullOrBlank() && !menuBusy,
                     selectedEmoji = currentTarget.reactions.firstOrNull { it.senderUid == myUid }?.emoji,
                     onDismiss = { dismissMessageMenu() },
                     onCopy = { copyMessage(currentTarget) },
-                    onReport = { menuConfirm = "report" },
+                    destructiveLabel = if (currentTarget.isMe) "Thu hồi" else "Báo cáo tin nhắn",
+                    destructiveIcon = if (currentTarget.isMe) Icons.Outlined.Delete else Icons.Default.Block,
+                    onDestructiveAction = if (activeConversationId.isNullOrBlank()) null else {{
+                        menuConfirm = if (currentTarget.isMe) "delete" else "report"
+                    }},
                     onReact = { reactToMessage(currentTarget, it) },
-                    onMore = { showReactionPicker = true }
+                    onMore = { showReactionPicker = true },
+                    alignEnd = currentTarget.isMe
                 )
             }
         }
@@ -590,41 +575,21 @@ fun ChatDetailScreen(
                 },
                 dismissButton = { TextButton(enabled = !menuBusy, onClick = { dismissMessageMenu() }) { Text("Hủy") } }
             )
-        } else if (target.isMe) {
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            val close = rememberLocketSheetExit(sheetState)
-            ModalBottomSheet(
-                sheetState = sheetState,
-                onDismissRequest = { dismissMessageMenu() },
-                containerColor = Color(0xFF242424),
-                shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp),
-                dragHandle = null
-            ) {
-                Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-                    if (target.text.isNotBlank()) MessageSheetAction("Sao chép") { close { copyMessage(target) } }
-                    if (!activeConversationId.isNullOrBlank() && target.id.isNotBlank()) {
-                        MessageSheetAction("Thu hồi", LocketRed) { close { menuConfirm = "delete" } }
-                    }
-                    MessageSheetAction("Hủy") { close { dismissMessageMenu() } }
-                }
-            }
         }
-    }
-}
-
-@Composable
-private fun MessageSheetAction(label: String, color: Color = Color.White, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(56.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Text(label, color = color, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 /** Screen-fixed, anchored menu for received messages. The selected bubble stays undimmed. */
 @Composable
-private fun ReceivedMessageMenu(
+internal fun ChatAnchoredMessageMenu(
     anchor: Rect?, isImage: Boolean, tint: Color, canCopy: Boolean, canReact: Boolean,
     selectedEmoji: String?, onDismiss: () -> Unit, onCopy: () -> Unit,
-    onReport: () -> Unit, onReact: (String) -> Unit, onMore: () -> Unit
+    destructiveLabel: String? = null,
+    destructiveIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Default.Block,
+    onDestructiveAction: (() -> Unit)? = null,
+    onReact: (String) -> Unit = {},
+    onMore: () -> Unit = {},
+    alignEnd: Boolean = false
 ) {
     val entrance = rememberLocketEntrance()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -633,22 +598,30 @@ private fun ReceivedMessageMenu(
         val h = constraints.maxHeight.toFloat()
         val gap = with(density) { 8.dp.toPx() }
         val barHeight = with(density) { 64.dp.toPx() }
-        val menuHeight = with(density) { (if (canCopy) 104.dp else 52.dp).toPx() }
-        val barWidth = (maxWidth - 24.dp).coerceAtMost(310.dp)
-        val menuWidth = (maxWidth - 24.dp).coerceAtMost(202.dp)
+        val hasDestructiveAction = destructiveLabel != null && onDestructiveAction != null
+        val menuRows = (if (canCopy) 1 else 0) + (if (hasDestructiveAction) 1 else 0)
+        val menuHeight = with(density) { (52.dp * menuRows).toPx() }
+        val barWidth = (maxWidth - 24.dp).coerceIn(0.dp, 310.dp)
+        val menuWidth = (maxWidth - 24.dp).coerceIn(0.dp, 202.dp)
         val barPx = with(density) { barWidth.toPx() }
         val menuPx = with(density) { menuWidth.toPx() }
         val top = anchor?.top ?: h * 0.42f
         val bottom = anchor?.bottom ?: h * 0.50f
         val left = anchor?.left ?: gap
         val safeTop = with(density) { 48.dp.toPx() }
-        val barY = (top - gap - barHeight).coerceIn(safeTop.coerceAtMost((h - barHeight).coerceAtLeast(0f)), (h - barHeight).coerceAtLeast(0f))
-        val menuY = (bottom + gap).coerceIn(0f, (h - menuHeight - gap).coerceAtLeast(0f))
+        val menuBelow = bottom + gap + menuHeight <= h || top < menuHeight + safeTop + gap
+        val menuY = (if (menuBelow) bottom + gap else top - gap - menuHeight)
+            .coerceIn(0f, (h - menuHeight).coerceAtLeast(0f))
+        val barTop = if (menuBelow) top - gap - barHeight else menuY - gap - barHeight
+        val barBottom = if (menuBelow) menuY + menuHeight + gap else bottom + gap
+        val barY = (if (barTop >= safeTop) barTop else barBottom)
+            .coerceIn(safeTop.coerceAtMost((h - barHeight).coerceAtLeast(0f)), (h - barHeight).coerceAtLeast(0f))
         val barX = left.coerceIn(gap.coerceAtMost((w - barPx).coerceAtLeast(0f)), (w - barPx - gap).coerceAtLeast(gap.coerceAtMost((w - barPx).coerceAtLeast(0f))))
-        val menuX = left.coerceIn(0f, (w - menuPx - gap).coerceAtLeast(0f))
-        Canvas(Modifier.fillMaxSize().clickable(
+        val menuX = (if (alignEnd) anchor?.right?.minus(menuPx) ?: left else left)
+            .coerceIn(0f, (w - menuPx).coerceAtLeast(0f))
+        Box(Modifier.fillMaxSize().clickable(
             interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss
-        )) {
+        ).drawWithCache {
             val scrim = Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(0f, 0f, size.width, size.height))
@@ -657,8 +630,8 @@ private fun ReceivedMessageMenu(
                     if (it.width > 0f && it.height > 0f) addRoundRect(RoundRect(it, CornerRadius(radius, radius)))
                 }
             }
-            drawPath(scrim, Color.Black.copy(alpha = 0.48f))
-        }
+            onDrawBehind { drawPath(scrim, Color.Black.copy(alpha = 0.48f)) }
+        })
         val surface = tint.copy(alpha = 0.98f)
         if (canReact) Row(
             Modifier.offset { IntOffset(barX.roundToInt(), barY.roundToInt()) }
@@ -682,7 +655,7 @@ private fun ReceivedMessageMenu(
                 Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.60f), modifier = Modifier.size(29.dp))
             }
         }
-        Column(
+        if (menuRows > 0) Column(
             Modifier.offset { IntOffset(menuX.roundToInt(), menuY.roundToInt()) }
                 .locketSmallEntrance(entrance)
                 .width(menuWidth).clip(RoundedCornerShape(18.dp)).background(surface)
@@ -694,12 +667,14 @@ private fun ReceivedMessageMenu(
                     Icon(Icons.Default.ContentCopy, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     Text("Sao chép", color = Color.White, fontSize = 16.sp)
                 }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.10f), modifier = Modifier.padding(horizontal = 12.dp))
+                if (hasDestructiveAction) HorizontalDivider(color = Color.White.copy(alpha = 0.10f),
+                    modifier = Modifier.padding(horizontal = 12.dp))
             }
-            Row(Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onReport).padding(horizontal = 16.dp),
+            if (destructiveLabel != null && onDestructiveAction != null) Row(
+                Modifier.fillMaxWidth().height(52.dp).clickable(onClick = onDestructiveAction).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Default.Block, null, tint = LocketRed, modifier = Modifier.size(20.dp))
-                Text("Báo cáo tin nhắn", color = LocketRed, fontSize = 15.sp, maxLines = 1)
+                Icon(destructiveIcon, null, tint = LocketRed, modifier = Modifier.size(20.dp))
+                Text(destructiveLabel, color = LocketRed, fontSize = 15.sp, maxLines = 1)
             }
         }
     }
@@ -711,6 +686,7 @@ private data class ChatDisplayRow(
 ) {
     val timestamp: Long get() = pending?.createdAt ?: message?.createdAtMs ?: 0L
     val key: String get() = pending?.let { "pending:" + it.token } ?: "message:" + requireNotNull(message).id
+    val isOwn: Boolean get() = pending != null || message?.isMe == true
     val anchorKey: String get() = (pending?.token ?: message?.clientToken)
         ?.takeIf { it.isNotBlank() }?.let { "token:" + it } ?: key
 }

@@ -23,6 +23,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -74,6 +78,26 @@ internal fun resolveTouchAxis(dx: Float, dy: Float, slop: Float): TouchAxis {
     }
 }
 
+
+internal object LocketSprings {
+    val ControlPresence = spring<Float>(dampingRatio = 0.7f, stiffness = 341.5f)
+    val ControlAlpha = spring<Float>(dampingRatio = 0.85f, stiffness = 440f)
+    val PressRelease = spring<Float>(dampingRatio = 1f, stiffness = 680f)
+    val CaptionPress = spring<Float>(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
+    val SheetSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 700f)
+}
+
+@Composable
+internal fun Modifier.locketCaptionPress(interaction: MutableInteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val press = animateFloatAsState(if (pressed) 1f else 0f, LocketSprings.CaptionPress, label = "caption press")
+    return graphicsLayer {
+        val fraction = press.value.coerceIn(0f, 1f)
+        scaleX = 1f - 0.14f * fraction
+        scaleY = scaleX
+        alpha = 1f - 0.15f * fraction
+    }
+}
 
 // New micro-motion uses bounded, one-shot tweens. Existing motion specs are
 // deliberately unchanged; Android's Compose motion duration scale applies.

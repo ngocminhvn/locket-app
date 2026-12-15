@@ -1,15 +1,16 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.rememberLocketSheetExit
+import com.locket.app.ui.components.LocketSprings
 import com.locket.app.ui.components.rememberLiveHeadMotion
 import com.locket.app.ui.components.rememberLocketStateColor
 import com.locket.app.ui.components.rememberLocketPopupEntrance
 import com.locket.app.ui.components.locketCenterPopupEntrance
 
 import com.locket.app.ui.normalizeGroupTimestampMs
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -106,6 +107,17 @@ import com.locket.app.ui.components.ChatHeader
 import com.locket.app.ui.components.ChatComposer
 import com.locket.app.ui.components.NewChatMessagePill
 import com.locket.app.ui.components.rememberUnseenChatMessage
+import com.locket.app.ui.components.startsChatTimeBlock
+import com.locket.app.ui.components.formatChatTimestamp
+import com.locket.app.ui.components.chatRowSpacing
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material.icons.outlined.Delete
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import com.locket.app.ui.components.ChatMessageContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
@@ -129,13 +141,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.WeekFields
-import java.util.Date
-import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private fun JsonObject.string(key: String): String? =
@@ -205,19 +214,6 @@ private fun JsonObject.rollcallTimestampMs(vararg keys: String): Long? {
     return null
 }
 
-private fun formatGroupTimestamp(createdAtMs: Long): String {
-    if (createdAtMs <= 0L) return ""
-    val zone = ZoneId.systemDefault()
-    val date = Instant.ofEpochMilli(createdAtMs).atZone(zone).toLocalDate()
-    val today = LocalDate.now(zone)
-    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(createdAtMs))
-    return when (date) {
-        today -> "Hôm nay, $time"
-        today.minusDays(1) -> "Hôm qua, $time"
-        else -> SimpleDateFormat("HH:mm d 'thg' M", Locale.getDefault()).format(Date(createdAtMs))
-    }
-}
-
 @Composable
 private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, emptyText: String) {
     if (loading) Spacer(Modifier.height(40.dp))
@@ -240,6 +236,7 @@ internal fun GroupsBrowseDialog(
     externalChatBack: Boolean = false,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val api = viewModel.apiClient
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -274,6 +271,7 @@ internal fun GroupsBrowseDialog(
     var message by remember(owner, id) { mutableStateOf("") }
     var revision by remember(owner) { mutableIntStateOf(0) }
     var busy by remember(owner) { mutableStateOf(false) }
+    var groupMenu by remember(owner, id) { mutableStateOf<Pair<JsonObject, Rect?>?>(null) }
     var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
     var sendRecovery by remember(owner, id) { mutableStateOf<LocketViewModel.GroupSendRecovery?>(null) }
     var leaveConfirm by remember(owner, id) { mutableStateOf(false) }
@@ -695,7 +693,10 @@ internal fun GroupsBrowseDialog(
                         )
                     }
 
-                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                    var messageViewportOrigin by remember(id) { mutableStateOf(Offset.Zero) }
+                    val messageZone = ZoneId.systemDefault()
+                    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()
+                        .onGloballyPositioned { messageViewportOrigin = it.boundsInRoot().topLeft }) {
                     LazyColumn(
                         state = messageListState,
                         modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -703,31 +704,32 @@ internal fun GroupsBrowseDialog(
                         contentPadding = PaddingValues(
                             top = if (screen == "draft") 10.dp else headerHeight.takeIf { it > 0.dp } ?: (statusInset + 84.dp),
                             bottom = 8.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        )
                     ) {
-                        itemsIndexed(records, key = { _, m -> m.string("id").orEmpty() }) { index, m ->
+                        itemsIndexed(records, key = { _, m -> m.string("id").orEmpty() },
+                            contentType = { _, m -> m.obj("content")?.string("type") == "text" }) { index, m ->
                             val senderUid = m.string("user_id")
                             val own = senderUid == owner
                             val system = m.obj("content")?.string("type") != "text"
                             val msgMs = normalizeGroupTimestampMs(m.long("created_at"))
                             val older = records.getOrNull(index + 1)
-                            val olderMs = normalizeGroupTimestampMs(older?.long("created_at"))
-                            val zone = ZoneId.systemDefault()
-                            val showTimestamp = msgMs > 0L && (
-                                older == null ||
-                                    olderMs <= 0L ||
-                                    (msgMs - olderMs) >= 15 * 60_000L ||
-                                    Instant.ofEpochMilli(msgMs).atZone(zone).toLocalDate() !=
-                                        Instant.ofEpochMilli(olderMs).atZone(zone).toLocalDate()
-                                )
+                            val showTimestamp = startsChatTimeBlock(msgMs,
+                                older?.let { normalizeGroupTimestampMs(it.long("created_at")) }, messageZone)
+                            val sameSender = !system && senderUid != null && older?.string("user_id") == senderUid &&
+                                older?.obj("content")?.string("type") == "text"
+                            var bubbleBounds by remember { mutableStateOf<Rect?>(null) }
+                            val bubbleModifier = Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() }
+                            val openMenu = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                groupMenu = m to bubbleBounds
+                            }
 
-                            Column(modifier = Modifier.fillMaxWidth().then(
-                                groupHeadMotion.modifierFor(m.string("id").orEmpty())
-                            )) {
+                            Column(modifier = Modifier.fillMaxWidth().then(groupHeadMotion.modifierFor(m.string("id").orEmpty()))
+                                .padding(top = if (older == null) 0.dp else chatRowSpacing(sameSender, showTimestamp))) {
                                 if (showTimestamp) {
                                     Text(
-                                        text = formatGroupTimestamp(msgMs),
+                                        text = formatChatTimestamp(msgMs),
                                         color = Color(0xFF8E8E93),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -756,7 +758,8 @@ internal fun GroupsBrowseDialog(
                                             text = text(m),
                                             own = true,
                                             background = Color(0xFFF2F0EF),
-                                            onLongClick = { deleteCandidate = m.string("id") }
+                                            modifier = bubbleModifier,
+                                            onLongClick = openMenu
                                         )
                                     }
                                 } else {
@@ -796,7 +799,9 @@ internal fun GroupsBrowseDialog(
                                             ChatMessageContent(
                                                 text = text(m),
                                                 own = false,
-                                                background = groupChatBubble
+                                                background = groupChatBubble,
+                                                modifier = bubbleModifier,
+                                                onLongClick = openMenu
                                             )
                                         }
                                     }
@@ -824,6 +829,34 @@ internal fun GroupsBrowseDialog(
                     if (screen != "draft") {
                         header(Modifier.align(Alignment.TopCenter)
                             .onSizeChanged { headerHeight = with(density) { it.height.toDp() } })
+                    }
+                    groupMenu?.let { (target, bounds) ->
+                        val ownMessage = target.string("user_id") == owner
+                        val messageId = target.string("id")
+                        val value = text(target)
+                        if (records.any { it.string("id") == messageId }) {
+                            ChatAnchoredMessageMenu(
+                                anchor = bounds?.translate(-messageViewportOrigin),
+                                isImage = false,
+                                tint = lerp(groupChatColor, Color.White, 0.19f),
+                                canCopy = value.isNotBlank(),
+                                canReact = false,
+                                selectedEmoji = null,
+                                onDismiss = { groupMenu = null },
+                                onCopy = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("Tin nhắn", value))
+                                    groupMenu = null
+                                },
+                                destructiveLabel = "Thu hồi",
+                                destructiveIcon = Icons.Outlined.Delete,
+                                onDestructiveAction = if (ownMessage && !messageId.isNullOrBlank()) {{
+                                    groupMenu = null
+                                    deleteCandidate = messageId
+                                }} else null,
+                                alignEnd = ownMessage
+                            )
+                        } else SideEffect { groupMenu = null }
                     }
                     }
 
@@ -1265,6 +1298,8 @@ internal fun GroupsBrowseDialog(
         )
     }
 
+    androidx.activity.compose.BackHandler(enabled = groupMenu != null && screen == "chat") { groupMenu = null }
+
     deleteCandidate?.let { messageId ->
         AlertDialog(
             onDismissRequest = { deleteCandidate = null },
@@ -1596,8 +1631,20 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
 
+    val dismissAlpha = remember { Animatable(1f) }
+    var closingCard by remember { mutableStateOf(false) }
+    val latestDismiss by rememberUpdatedState(onDismiss)
+    fun closeCard() {
+        if (uploading || closingCard) return
+        closingCard = true
+        scope.launch {
+            dismissAlpha.animateTo(0f, tween(LocketMicroMotion.POPUP_EXIT_MS))
+            latestDismiss()
+        }
+    }
+    val closeRequest by rememberUpdatedState<() -> Unit>({ closeCard() })
     Dialog(
-        onDismissRequest = { if (!uploading) onDismiss() },
+        onDismissRequest = closeRequest,
         properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false)
     ) {
         val entrance = rememberLocketPopupEntrance()
@@ -1606,7 +1653,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             onDispose { }
         }
-        val allowed by rememberUpdatedState(!uploading)
+        val allowed by rememberUpdatedState(!uploading && !closingCard)
         val dismiss by rememberUpdatedState(onDismiss)
         val dragScope = rememberCoroutineScope()
         var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -1631,17 +1678,17 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                 dragOffset = (dragOffset + delta).coerceIn(-cardHeight, closeDistance)
             }
             Canvas(Modifier.matchParentSize().pointerInput(Unit) {
-                detectTapGestures { if (allowed) dismiss() }
+                detectTapGestures { closeRequest() }
             }) {
                 val progress = (dragOffset / closeDistance).coerceIn(0f, 1f)
-                drawRect(Color.Black, alpha = 0.50f * (1f - progress))
+                drawRect(Color.Black, alpha = 0.50f * (1f - progress) * dismissAlpha.value)
             }
             Surface(
                 modifier = Modifier.width(cardWidth).height(dialogHeight)
                     .draggable(
                         state = drag,
                         orientation = Orientation.Vertical,
-                        enabled = !uploading,
+                        enabled = !uploading && !closingCard,
                         startDragImmediately = settling,
                         onDragStarted = { settleJob?.cancelAndJoin() },
                         onDragStopped = { velocity ->
@@ -1655,7 +1702,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                                             initialValue = dragOffset,
                                             targetValue = if (close) closeDistance else 0f,
                                             initialVelocity = velocity,
-                                            animationSpec = spring(dampingRatio = 0.90f, stiffness = 700f)
+                                            animationSpec = LocketSprings.SheetSettle
                                         ) { value, _ -> dragOffset = value }
                                         if (close && allowed) dismiss()
                                     } finally {
@@ -1667,6 +1714,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                     )
                     .graphicsLayer {
                         translationY = if (dragOffset >= 0f) dragOffset else -2.5f * sqrt(-dragOffset * resistance)
+                        alpha = dismissAlpha.value
                     }
                     .locketCenterPopupEntrance(entrance),
                 shape = RoundedCornerShape(28.dp),
@@ -1688,7 +1736,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                             Text(weekLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(enabled = !uploading, onClick = onDismiss,
+                        IconButton(enabled = !uploading && !closingCard, onClick = closeRequest,
                             modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
                             Icon(Icons.Default.Close, "Đóng Rollcall",
                                 tint = actionTint,
@@ -1795,7 +1843,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
             }
         }
     }
-    if (selectedPhotos.size == 2) {
+    if (selectedPhotos.size == 2 && !closingCard) {
         RollcallUploadPreview(
             photos = selectedPhotos,
             uploading = uploading,
@@ -2446,7 +2494,7 @@ private fun RollcallCommentsSheet(
                                         label = "rollcall-comment-timestamp"
                                     )
                                     // Keep identical measured bounds in both states; animate only drawing.
-                                    Text(formatGroupTimestamp(timestamp), fontSize = 11.sp,
+                                    Text(formatChatTimestamp(timestamp), fontSize = 11.sp,
                                         color = Color.White.copy(alpha = .48f),
                                         modifier = Modifier.padding(start = 10.dp, top = 4.dp)
                                             .graphicsLayer { alpha = timestampAlpha.value }

@@ -118,12 +118,20 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                     val intent = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         .apply { clipData = ClipData.newUri(context.contentResolver, filename, uri); target.pkg?.let { setPackage(it) } }
-                    if (target.pkg == null) context.startActivity(Intent.createChooser(intent, "Chia sẻ"))
-                    else try { context.startActivity(intent) }
-                    catch (_: android.content.ActivityNotFoundException) {
-                        intent.setPackage(null); context.startActivity(Intent.createChooser(intent, "Chia sẻ"))
+                    close {
+                        try {
+                            if (target.pkg == null) context.startActivity(Intent.createChooser(intent, "Chia sẻ"))
+                            else try { context.startActivity(intent) }
+                            catch (_: android.content.ActivityNotFoundException) {
+                                intent.setPackage(null)
+                                context.startActivity(Intent.createChooser(intent, "Chia sẻ"))
+                            }
+                        } catch (e: Exception) {
+                            com.locket.app.ui.components.reportFailure(e.localizedMessage ?: "Không mở được ứng dụng chia sẻ")
+                        } finally {
+                            onDismiss()
+                        }
                     }
-                    onDismiss()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { error = e.localizedMessage ?: "Không xử lý được khoảnh khắc" }

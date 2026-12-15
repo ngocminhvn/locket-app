@@ -4,8 +4,10 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// Capture profiles locally with a side-by-side package and no push registration.
+val profileCapture = providers.gradleProperty("locketProfileCapture").orNull == "true"
 // Both distribution channels enable FCM when a real Firebase config is supplied.
-val pushConfigured = file("google-services.json").isFile
+val pushConfigured = !profileCapture && file("google-services.json").isFile
 val pushDiagnostic = providers.environmentVariable("LOCKET_FCM_DIAGNOSTIC").orNull == "true"
 if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 
@@ -15,8 +17,9 @@ if (pushConfigured) apply(plugin = "com.google.gms.google-services")
 // rewrites only the FIS X-Android-Package header (--fis-package), so the
 // original sender still issues FCM tokens for this renamed package.
 // Set LOCKET_APPLICATION_ID=com.locket.Locket to build the original identity.
-val applicationIdOverride = providers.environmentVariable("LOCKET_APPLICATION_ID")
-    .orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "com.locket.app"
+val applicationIdOverride = if (profileCapture) "com.locket.app.profile" else
+    providers.environmentVariable("LOCKET_APPLICATION_ID")
+        .orNull?.trim()?.takeIf { it.isNotEmpty() } ?: "com.locket.app"
 
 // Push isolation: the server keeps one chat-notification token per account,
 // so only the published identities may register one. Side variants (any
@@ -60,6 +63,16 @@ android {
         }
         debug {
             isMinifyEnabled = false
+        }
+        if (profileCapture) {
+            create("profileCapture") {
+                initWith(getByName("release"))
+                isDebuggable = false
+                isMinifyEnabled = false
+                isShrinkResources = false
+                signingConfig = signingConfigs.getByName("debug")
+                matchingFallbacks += "release"
+            }
         }
     }
 
