@@ -25,6 +25,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.pager.HorizontalPager
@@ -44,6 +46,7 @@ import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
 import com.locket.app.ui.components.locketChatRoute
+import com.locket.app.ui.components.LOCKET_CHAT_ROUTE_MS
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
@@ -666,6 +669,10 @@ class MainActivity : ComponentActivity() {
                     }
                     key(isLoggedIn, gridOwner.uid, widgetRequest != null) {
                     val surfaceTransition = updateTransition(targetState = targetSurface, label = "main-overlay-route")
+                    val chatListShade = surfaceTransition.animateFloat(
+                        transitionSpec = { tween(LOCKET_CHAT_ROUTE_MS, easing = FastOutSlowInEasing) },
+                        label = "chat-list-parallax-shade"
+                    ) { route -> if (route == "direct" || route == "group") 0.14f else 0f }
                     surfaceTransition.AnimatedContent(
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
@@ -690,7 +697,13 @@ class MainActivity : ComponentActivity() {
                             isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
                         }
                     ) {
-                    Box(Modifier.fillMaxSize().background(if (surfaceRoute in listOf("direct", "group")) mainAmbient.middle else LocketBlack)) {
+                    Box(Modifier.fillMaxSize()
+                        .background(if (surfaceRoute in listOf("direct", "group")) mainAmbient.middle else LocketBlack)
+                        .then(if (surfaceRoute == "base") Modifier.drawWithContent {
+                            drawContent()
+                            val shade = chatListShade.value
+                            if (shade > 0f) drawRect(Color.Black.copy(alpha = shade))
+                        } else Modifier)) {
                     when {
                         // Authentication takes precedence over any retained overlay or tab.
                         !isLoggedIn -> {

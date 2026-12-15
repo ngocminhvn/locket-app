@@ -128,16 +128,17 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
     }
 }
 
-/** Opaque chat push/pop: never crossfade two full-screen surfaces over black. */
+/** Opaque chat push/pop, with a deeper parallax on the conversation list. */
+internal const val LOCKET_CHAT_ROUTE_MS = 260
 internal fun locketChatRoute(forward: Boolean): ContentTransform {
-    val duration = 240
+    val duration = LOCKET_CHAT_ROUTE_MS
     return if (forward) {
         (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
-            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 }).apply {
+            slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 3 }).apply {
             targetContentZIndex = 1f
         }
     } else {
-        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 5 } togetherWith
+        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -it / 3 } togetherWith
             slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
             targetContentZIndex = -1f
         }
