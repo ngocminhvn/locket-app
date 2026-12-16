@@ -321,7 +321,7 @@ fun ConversationsScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .navigationBarsPadding().padding(end = 20.dp, bottom = 11.dp)
+                .padding(end = 20.dp, bottom = 11.dp)
                 .size(54.dp)
         ) {
             Icon(

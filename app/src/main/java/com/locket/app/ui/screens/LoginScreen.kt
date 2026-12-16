@@ -10,9 +10,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +27,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -125,6 +132,7 @@ fun LoginScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -220,6 +228,11 @@ fun LoginScreen(
                             focusedContainerColor = LocketSearchBg,
                             unfocusedContainerColor = LocketSearchBg
                         ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(onNext = { if (!isLoading && emailInput.contains("@")) continueLogin() }),
                         singleLine = true
                     )
                 } else {
@@ -239,6 +252,11 @@ fun LoginScreen(
                             focusedContainerColor = LocketSearchBg,
                             unfocusedContainerColor = LocketSearchBg
                         ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(onNext = { if (!isLoading && phoneInput.length >= 9) continueLogin() }),
                         singleLine = true
                     )
                 }
@@ -263,11 +281,21 @@ fun LoginScreen(
             } else {
                 // Step 2: Password or OTP
                 if (!isPhoneMode) {
+                    var passwordVisible by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         value = passwordInput,
                         onValueChange = { passwordInput = it },
                         placeholder = { Text("Mật khẩu", color = LocketPlaceholderText, fontSize = 16.sp) },
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (passwordVisible) "Ẩn mật khẩu" else "Hiện mật khẩu",
+                                    tint = LocketTextDim
+                                )
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(58.dp),
@@ -280,12 +308,17 @@ fun LoginScreen(
                             focusedContainerColor = LocketSearchBg,
                             unfocusedContainerColor = LocketSearchBg
                         ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { if (!isLoading && passwordInput.isNotBlank()) continueLogin() }),
                         singleLine = true
                     )
                 } else {
                     OutlinedTextField(
                         value = otpInput,
-                        onValueChange = { otpInput = it },
+                        onValueChange = { otpInput = it.filter(Char::isDigit).take(6) },
                         placeholder = { Text("Mã xác thực gồm 6 số", color = LocketPlaceholderText, fontSize = 16.sp) },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -299,6 +332,11 @@ fun LoginScreen(
                             focusedContainerColor = LocketSearchBg,
                             unfocusedContainerColor = LocketSearchBg
                         ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { if (!isLoading && otpInput.length >= 6) continueLogin() }),
                         singleLine = true
                     )
                 }

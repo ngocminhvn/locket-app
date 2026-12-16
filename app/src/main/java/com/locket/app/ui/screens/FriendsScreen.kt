@@ -116,6 +116,7 @@ fun FriendsScreen(
     var searchError by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     var sendError by remember(currentUser.uid) { mutableStateOf<String?>(null) }
     val sending = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
+    val responding = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     val locallySent = remember(currentUser.uid) { mutableStateMapOf<String, Boolean>() }
     // Local pending state bridges the acknowledgement and the live outbox.
     LaunchedEffect(pendingIds) {
@@ -517,13 +518,18 @@ fun FriendsScreen(
                                     }
                                 }
 
+                                val respondingRequest = responding.containsKey(request.uid)
                                 Button(
+                                    enabled = !respondingRequest,
                                     onClick = {
+                                        responding[request.uid] = true
                                         viewModel.acceptFriendRequest(request.uid,
                                             onDone = {
+                                                responding.remove(request.uid)
                                                 Toast.makeText(context, "Đã kết bạn với ${request.displayName.ifBlank { request.uid }}", Toast.LENGTH_SHORT).show()
                                             },
                                             onError = { err ->
+                                                responding.remove(request.uid)
                                                 com.locket.app.ui.components.reportFailure("Lỗi chấp nhận: $err")
                                             }
                                         )
@@ -540,12 +546,16 @@ fun FriendsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
 
                                 IconButton(
+                                    enabled = !respondingRequest,
                                     onClick = {
+                                        responding[request.uid] = true
                                         viewModel.declineFriendRequest(request.uid,
                                             onDone = {
+                                                responding.remove(request.uid)
                                                 Toast.makeText(context, "Đã từ chối lời mời kết bạn", Toast.LENGTH_SHORT).show()
                                             },
                                             onError = { err ->
+                                                responding.remove(request.uid)
                                                 com.locket.app.ui.components.reportFailure("Lỗi từ chối: $err")
                                             }
                                         )
@@ -671,20 +681,26 @@ fun FriendsScreen(
                                     }
                                 }
 
+                                val sendingRec = sending.containsKey(rec.uid)
                                 Button(
                                     onClick = {
+                                        sending[rec.uid] = true
                                         scope.launch {
-                                            val res = viewModel.sendTrackedFriendRequest(rec.uid)
-                                            if (res.isSuccess) {
-                                                viewModel.dismissRecommendation(rec.uid)
-                                                if (outbox?.stale == true) outboxRefresh++
-                                                Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
+                                            try {
+                                                val res = viewModel.sendTrackedFriendRequest(rec.uid)
+                                                if (res.isSuccess) {
+                                                    viewModel.dismissRecommendation(rec.uid)
+                                                    if (outbox?.stale == true) outboxRefresh++
+                                                    Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    com.locket.app.ui.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
+                                                }
+                                            } finally {
+                                                sending.remove(rec.uid)
                                             }
                                         }
                                     },
-                                    enabled = rec.uid !in pendingIds,
+                                    enabled = rec.uid !in pendingIds && !sendingRec,
                                     colors = ButtonDefaults.buttonColors(containerColor = LocketYellow),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
