@@ -4,6 +4,7 @@ import com.locket.app.ui.components.rememberLocketSelection
 import com.locket.app.ui.components.locketSelectionPresence
 import com.locket.app.ui.components.locketSelectionBorder
 import com.locket.app.ui.components.LocketAnimatedScreenDialog
+import com.locket.app.ui.components.LocketVerticalModalBottomSheet
 
 import com.locket.app.ui.components.rememberLocketStateColor
 
@@ -189,7 +190,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
     var frame by remember { mutableIntStateOf(AppearancePrefs.frame(context)) }
     var theme by remember { mutableIntStateOf(AppearancePrefs.cameraTheme(context)) }
     val pager = rememberPagerState(initialPage = theme) { AppearancePrefs.themes.size }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    LocketVerticalModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = LocketSheetBg, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {

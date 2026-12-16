@@ -6,7 +6,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.ExperimentalMaterial3Api
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -367,5 +375,49 @@ internal fun rememberLocketSheetExit(sheetState: SheetState): (() -> Unit) -> Un
             }
         }
         exit
+    }
+}
+
+
+/** Keep the Material sheet's native vertical drag, settle, IME and scrim,
+ * but replace its predictive-back scaling with vertical-only motion.
+ * A cancelled back gesture restores the same full-width sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LocketVerticalModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    sheetState: SheetState,
+    containerColor: Color,
+    shape: Shape,
+    dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val progress = remember(sheetState) { Animatable(0f) }
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        modifier = Modifier.graphicsLayer {
+            translationY = size.height * 0.32f * progress.value
+        },
+        sheetState = sheetState,
+        containerColor = containerColor,
+        shape = shape,
+        dragHandle = dragHandle,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
+    ) {
+        PredictiveBackHandler(enabled = sheetState.isVisible) { events ->
+            try {
+                events.collect { event -> progress.snapTo(event.progress.coerceIn(0f, 1f)) }
+                sheetState.hide()
+                if (!sheetState.isVisible) dismiss()
+                else progress.animateTo(0f, LocketSprings.SheetSettle)
+            } catch (cancelled: CancellationException) {
+                withContext(NonCancellable) {
+                    progress.animateTo(0f, LocketSprings.SheetSettle)
+                }
+                throw cancelled
+            }
+        }
+        content()
     }
 }

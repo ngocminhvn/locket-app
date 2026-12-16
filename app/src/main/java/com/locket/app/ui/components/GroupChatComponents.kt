@@ -306,7 +306,7 @@ internal fun GroupMemberPickerSheet(
     val handleColor = ambientOverlayColor(ambientBase, Color(0xFF48484A), 0.24f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = rememberLocketSheetExit(sheetState)
-    ModalBottomSheet(
+    LocketVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = sheetBackground,
