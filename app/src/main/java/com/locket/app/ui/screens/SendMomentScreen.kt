@@ -261,6 +261,10 @@ internal fun rememberMomentReviewSlots(
     var rating by remember(bitmap) { mutableFloatStateOf(0f) }
     var reviewComment by remember(bitmap) { mutableStateOf("") }
     var reviewCommentOpen by remember(bitmap) { mutableStateOf(false) }
+    var pollQuestion by remember(bitmap) { mutableStateOf("") }
+    var pollLeft by remember(bitmap) { mutableStateOf("👍") }
+    var pollRight by remember(bitmap) { mutableStateOf("👎") }
+    var pollEditor by remember(bitmap) { mutableStateOf(false) }
     var zodiacOpen by remember(bitmap) { mutableStateOf(false) }
     var music by remember(bitmap) { mutableStateOf<CaptionMusic?>(null) }
     var musicPicker by remember(bitmap) { mutableStateOf(false) }
@@ -340,6 +344,7 @@ internal fun rememberMomentReviewSlots(
         buildList {
             addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
             if (isPalettePhoto) add(CaptionKind.COLOR_PALETTE)
+            add(CaptionKind.POLL)
             if (streak > 0) add(CaptionKind.STREAK)
             add(CaptionKind.PARTY)
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
@@ -367,6 +372,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
         CaptionKind.COLOR_PALETTE -> paletteColors?.getOrNull(2).orEmpty()
+        CaptionKind.POLL -> pollQuestion.ifBlank { "$pollLeft $pollRight" }
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
         CaptionKind.PARTY -> "🪩 Party Time!"
         CaptionKind.OOTD -> "🕶 OOTD"
@@ -399,7 +405,8 @@ internal fun rememberMomentReviewSlots(
             }
             CaptionKind.WEATHER -> weatherData?.overlay()
             CaptionKind.MUSIC -> music?.overlay()
-            CaptionKind.COLOR_PALETTE -> paletteColors?.takeIf { it.size >= 3 }?.let { colors ->
+            CaptionKind.POLL -> o.makePoll(pollQuestion, pollLeft, pollRight)
+            CaptionKind.COLOR_PALETTE -> paletteColors?.takeIf { it.size == 5 }?.let { colors ->
                 o.make("color_palette", colors[2], id = "caption:color_palette", maxLines = 1,
                     payload = com.google.gson.JsonObject().apply {
                         add("colors", com.google.gson.JsonArray().apply { colors.forEach { add(it) } })
@@ -512,6 +519,7 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.TEXT -> Unit
             CaptionKind.LOCATION, CaptionKind.WEATHER -> requestCaption(k)
             CaptionKind.MUSIC -> musicPicker = true
+            CaptionKind.POLL -> pollEditor = true
             else -> Unit
         }
     }
@@ -547,6 +555,7 @@ internal fun rememberMomentReviewSlots(
     BackHandler(enabled = true) {
         when {
             zoomActive -> photoZoom.release()
+            pollEditor -> pollEditor = false
             reviewCommentOpen -> reviewCommentOpen = false
             zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
@@ -558,7 +567,7 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
-    val paletteReady = kind != CaptionKind.COLOR_PALETTE || (paletteColors?.size ?: 0) >= 3
+    val paletteReady = kind != CaptionKind.COLOR_PALETTE || (paletteColors?.size ?: 0) == 5
     val canSend = paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
     val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
     // Tapping Send while the photo is still processing queues
@@ -579,7 +588,7 @@ internal fun rememberMomentReviewSlots(
             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
     }
     LaunchedEffect(pendingSend, kind, paletteColors) {
-        if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 3 } == true) {
+        if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 5 } == true) {
             pendingSend = false
         }
     }
@@ -656,7 +665,11 @@ internal fun rememberMomentReviewSlots(
                                 else -> "Thêm một tin nhắn"
                             }
                         }
-                        if (item == CaptionKind.REVIEW) {
+                        if (item == CaptionKind.POLL) {
+                            PollCaptionContent(pollQuestion, pollLeft to pollRight, null,
+                                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 36.dp)
+                                    .clickable(enabled = !isPosting, indication = null, interactionSource = null) { pollEditor = true })
+                        } else if (item == CaptionKind.REVIEW) {
                             ReviewCaptionEditor(
                                 rating = rating,
                                 comment = reviewComment,
@@ -677,7 +690,7 @@ internal fun rememberMomentReviewSlots(
                                 when (item) {
                                     CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
                                     CaptionKind.COLOR_PALETTE -> {
-                                        if (paletteColors?.size?.let { it < 3 } == true) { paletteColors = null; paletteRetry++ }
+                                        if (paletteColors?.size?.let { it < 5 } == true) { paletteColors = null; paletteRetry++ }
                                         else sheet = true
                                     }
                                     CaptionKind.LIBRARY_SELECTION -> customOpen = true
@@ -844,6 +857,7 @@ internal fun rememberMomentReviewSlots(
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { close { choose(CaptionKind.MUSIC) } }
                         if (isPalettePhoto) CaptionChip("Màu sắc") { close { choose(CaptionKind.COLOR_PALETTE) } }
+                        CaptionChip("Bình chọn") { close { choose(CaptionKind.POLL) } }
                         CaptionChip("Tùy chỉnh") { close { sheet = false; customOpen = true } }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -866,6 +880,28 @@ internal fun rememberMomentReviewSlots(
                             listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { close { choose(CaptionKind.MISS) } }
                     }
                     Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+
+    if (pollEditor) {
+        var question by remember { mutableStateOf(pollQuestion) }
+        var left by remember { mutableStateOf(pollLeft) }
+        var right by remember { mutableStateOf(pollRight) }
+        CaptionPickerSheet(onDismiss = { pollEditor = false }, compact = true) { close ->
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+                Text("Bình chọn", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(question, { question = it.take(200) }, label = { Text("Đặt câu hỏi…") },
+                    modifier = Modifier.fillMaxWidth(), maxLines = 2)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(left, { left = it.take(64) }, label = { Text("Emoji trái") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(right, { right = it.take(64) }, label = { Text("Emoji phải") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { close { pollEditor = false } }) { Text("Hủy") }
+                    TextButton(enabled = left.isNotBlank() && right.isNotBlank() && left.trim() != right.trim(),
+                        onClick = { close { pollQuestion = question.trim(); pollLeft = left.trim(); pollRight = right.trim(); pollEditor = false } }) { Text("Lưu") }
                 }
             }
         }

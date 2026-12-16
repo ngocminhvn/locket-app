@@ -18,9 +18,9 @@ internal class UploadCaption private constructor(val caption: String, val overla
                 "Loại overlay chưa được hỗ trợ"
             }
             if (type == "color_palette") {
-                require((CaptionOverlays.decode(overlay)?.colors?.size ?: 0) in 3..5) { "Bảng màu không hợp lệ" }
+                require((CaptionOverlays.decode(overlay)?.colors?.size ?: 0) == 5) { "Bảng màu không hợp lệ" }
             }
-            require(type != "poll") { "Tạo bình chọn chưa được bật" }
+            if (type == "poll") require(CaptionOverlays.pollOptions(overlay) != null) { "Bình chọn không hợp lệ" }
             if (type == "link") {
                 val payload = CaptionOverlays.obj(data, "payload")
                 require(LinkCaption.create(CaptionOverlays.string(data, "text"), CaptionOverlays.string(payload, "url")) != null) { "Liên kết không hợp lệ" }

@@ -177,7 +177,7 @@ fun HomeMomentScreen(
                     }
 
                     if (!pinching) MomentCaption(currentMoment, Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 20.dp))
+                        .padding(horizontal = 20.dp, vertical = 20.dp), pollViewModel = viewModel, pollEnabled = isActive)
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -586,19 +586,20 @@ internal fun OwnMomentActivityBar(
     ambientPalette: AmbientPalette? = null
 ) {
     val viewersByMoment by viewModel.momentViewers.collectAsStateWithLifecycle()
-    val cursors by viewModel.momentViewCursors.collectAsStateWithLifecycle()
     val errors by viewModel.momentViewErrors.collectAsStateWithLifecycle()
     val loading by viewModel.momentViewsLoading.collectAsStateWithLifecycle()
     val showViews by viewModel.showViewCount.collectAsStateWithLifecycle()
     var open by remember(moment.id) { mutableStateOf(false) }
     val viewers = viewersByMoment[moment.id]
     val account by viewModel.currentUser.collectAsStateWithLifecycle()
+    val mediaActive = LocalTabMediaActive.current
+    val seenKeys by viewModel.seenReactionKeys.collectAsStateWithLifecycle()
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var reactions by remember(account.uid, moment.id) { mutableStateOf<List<com.locket.app.api.LocketApiClient.MomentReaction>?>(null) }
     var reactionError by remember(account.uid, moment.id) { mutableStateOf(false) }
     var retryReaction by remember(account.uid, moment.id) { mutableStateOf(0) }
-    LaunchedEffect(account.uid, moment.id, showViews, retryReaction, lifecycle) {
-        if (showViews && !moment.isLocal && account.uid.isNotBlank() && moment.userUid == account.uid) {
+    LaunchedEffect(account.uid, moment.id, showViews, retryReaction, lifecycle, mediaActive) {
+        if (showViews && mediaActive && !moment.isLocal && account.uid.isNotBlank() && moment.userUid == account.uid) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 reactions = null
                 reactionError = false
@@ -610,15 +611,19 @@ internal fun OwnMomentActivityBar(
             }
         }
     }
+    LaunchedEffect(open, reactions, mediaActive, account.uid) {
+        if (open && mediaActive) viewModel.markActivityReactionsViewed(moment, reactions.orEmpty())
+    }
+    val unseen = reactions.orEmpty().any { !it.viewed && viewModel.reactionVersion(moment.id, it) !in seenKeys }
     val friends by viewModel.friends.collectAsStateWithLifecycle()
     val poll = remember(moment.id, moment.overlaysJson) { com.locket.app.model.CaptionOverlays.pollOptions(moment) }
     val pollVotes = remember(reactions, poll) {
         if (poll == null) emptyMap() else reactions.orEmpty().filter {
-            it.intensity == 0.0 && it.emoji in listOf(poll.first, poll.second)
+            it.emoji in listOf(poll.first, poll.second)
         }.distinctBy { it.uid }.associate { it.uid to it.emoji }
     }
     val reactionsByPerson = remember(reactions, poll) {
-        reactions.orEmpty().filterNot { poll != null && it.intensity == 0.0 && it.emoji in listOf(poll.first, poll.second) }.groupBy { it.uid }
+        reactions.orEmpty().filterNot { poll != null && it.emoji in listOf(poll.first, poll.second) }.groupBy { it.uid }
     }
     val people = remember(reactions, viewers, friends) {
         val known = (friends + viewers.orEmpty()).associateBy { it.uid }
@@ -635,7 +640,7 @@ internal fun OwnMomentActivityBar(
                 .clickable { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("✦", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp)
+                Text("✦", color = if (unseen) LocketYellow else Color.White.copy(alpha = 0.65f), fontSize = 18.sp)
                 Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
                 if (people.isNotEmpty()) {
@@ -685,20 +690,6 @@ internal fun OwnMomentActivityBar(
                             TextButton(onClick = { viewModel.refreshMomentViews(moment) }) { Text("Chưa tải được lượt xem · Thử lại") }
                         }
                         val listState = rememberLazyListState()
-                        val nearEnd by remember(listState, people.size) {
-                            derivedStateOf {
-                                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                                lastVisible >= 0 && lastVisible >= people.size - 2
-                            }
-                        }
-                        val nextCursor = cursors[moment.id]
-                        val isLoading = moment.id in loading
-                        val loadError = errors[moment.id]
-                        LaunchedEffect(moment.id, nextCursor, nearEnd, isLoading, loadError) {
-                            if (nextCursor != null && nearEnd && !isLoading && loadError == null) {
-                                viewModel.refreshMomentViews(moment, loadMore = true)
-                            }
-                        }
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 550.dp),
                             state = listState,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),

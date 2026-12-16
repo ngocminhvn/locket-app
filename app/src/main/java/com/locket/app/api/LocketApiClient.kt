@@ -100,7 +100,8 @@ class LocketApiClient(
         }
     }
 
-    data class MomentReaction(val uid: String, val emoji: String, val createdAt: Long, val intensity: Double?)
+    data class MomentReaction(val uid: String, val emoji: String, val createdAt: Long, val intensity: Double?,
+        val id: String, val seconds: Long?, val nanos: Int?, val viewed: Boolean)
 
     fun listenOwnMomentReactions(account: String, moment: Moment): kotlinx.coroutines.flow.Flow<List<MomentReaction>> = kotlinx.coroutines.flow.flow {
         check(account.isNotBlank() && account == getUid() && moment.userUid == account && !moment.isLocal &&
@@ -116,7 +117,7 @@ class LocketApiClient(
                 val id = doc.name.substringAfterLast('/')
                 val uid = fields["user"]?.stringValue.orEmpty()
                 val emoji = fields["string"]?.stringValue.orEmpty()
-                val timestamp = fields["created_at"]?.timestampValue
+                val timestamp = fields["created_at"]?.takeIf { it.valueTypeCase == com.google.firestore.v1.Value.ValueTypeCase.TIMESTAMP_VALUE }?.timestampValue
                 val created = (timestamp?.seconds ?: 0L) * 1000L + (timestamp?.nanos ?: 0) / 1_000_000L
                 val intensity = fields["intensity"]?.let { value ->
                     when (value.valueTypeCase) {
@@ -126,7 +127,9 @@ class LocketApiClient(
                     }
                 }
                 if (uid.isNotBlank() && emoji.isNotBlank() && emoji.length <= 64)
-                    records[id] = MomentReaction(uid, emoji, created, intensity)
+                    records[id] = MomentReaction(uid, emoji, created, intensity, id, timestamp?.seconds, timestamp?.nanos,
+                        fields["viewed_at"]?.valueTypeCase in setOf(com.google.firestore.v1.Value.ValueTypeCase.INTEGER_VALUE,
+                            com.google.firestore.v1.Value.ValueTypeCase.DOUBLE_VALUE, com.google.firestore.v1.Value.ValueTypeCase.TIMESTAMP_VALUE))
                 else records.remove(id)
             }
             ready = ready || event.ready
@@ -2077,17 +2080,20 @@ class LocketApiClient(
                 ?.takeIf { it in 0..999_999_999 } ?: 0) / 1_000_000)
     }
 
-    suspend fun reactToMoment(momentUid: String, ownerUid: String, reaction: String, intensity: Int = 1): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun reactToMoment(momentUid: String, ownerUid: String, reaction: String, intensity: Double = 1.0): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
+            val account = getUid()
+            check(!account.isNullOrBlank() && ownerUid.isNotBlank() && ownerUid != account &&
+                momentUid.length in 1..128 && reaction.isNotBlank() && reaction.length <= 64 &&
+                intensity.isFinite() && intensity in 0.0..1.0) { "Biểu cảm không hợp lệ" }
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("moment_uid", momentUid)
-                    addProperty("owner_uid", ownerUid)
                     addProperty("reaction", reaction)
                     addProperty("intensity", intensity)
                 })
             }
-            confirmDeletion("reactToMoment", payload, momentUid, "Lỗi gửi biểu cảm", DeleteConfirmation.Policy.MUTATION_ACK)
+            confirmDeletion("reactToMoment", payload, momentUid, "Lỗi gửi biểu cảm", DeleteConfirmation.Policy.MOMENT_MUTATION, account)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2102,6 +2108,26 @@ class LocketApiClient(
      * (bundle ~1247103; gate RC androidMarkMomentAsViewed — repo khong
      * doc RC nen bo qua gate). Dedupe + cap nam o ViewModel.
      */
+    suspend fun markReactionAsViewed(moment: Moment, reaction: MomentReaction, owner: String): Result<Boolean> = withContext(Dispatchers.IO) {
+        try {
+            check(owner.isNotBlank() && getUid() == owner && moment.userUid == owner && !moment.isLocal &&
+                moment.id.length in 1..128 && reaction.id.isNotBlank() && !reaction.viewed) { "Hoạt động không hợp lệ" }
+            val payload = JsonObject().apply {
+                add("data", JsonObject().apply {
+                    addProperty("moment_uid", moment.id)
+                    addProperty("reaction_uid", reaction.id)
+                    if (reaction.seconds != null && reaction.nanos != null) add("reaction_created_at", JsonObject().apply {
+                        addProperty("_seconds", reaction.seconds)
+                        addProperty("_nanoseconds", reaction.nanos)
+                    })
+                })
+            }
+            confirmDeletion("markReactionAsViewed", payload, reaction.id, "Chưa xác nhận đã xem biểu cảm",
+                DeleteConfirmation.Policy.MOMENT_MUTATION, owner)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
+    }
+
     suspend fun markMomentAsViewed(momentUid: String, owner: String): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val payload = JsonObject().apply {
@@ -2128,9 +2154,9 @@ class LocketApiClient(
      */
     // end_before is documented statically; preserve the raw viewed_at JSON.
     // Cursor wire format remains subject to live verification.
-    data class MomentViewsPage(val viewers: List<Friend>, val nextCursor: JsonElement?)
+    data class MomentViewsPage(val viewers: List<Friend>)
 
-    suspend fun getMomentViews(momentUid: String, endBefore: JsonElement? = null): Result<MomentViewsPage> = withContext(Dispatchers.IO) {
+    suspend fun getMomentViews(momentUid: String): Result<MomentViewsPage> = withContext(Dispatchers.IO) {
         try {
             val owner = getUid()
             check(!owner.isNullOrBlank() && momentUid.isNotBlank() && ensureFreshToken() && getUid() == owner) {
@@ -2139,7 +2165,6 @@ class LocketApiClient(
             val payload = JsonObject().apply {
                 add("data", JsonObject().apply {
                     addProperty("moment_uid", momentUid)
-                    if (endBefore != null) add("end_before", endBefore.deepCopy())
                 })
             }
             val bytes = callEndpointBytes("getMomentViews", payload.toString().toByteArray(Charsets.UTF_8),
@@ -2175,6 +2200,9 @@ class LocketApiClient(
                 else -> null
             }
             if (viewsArr == null) error("Máy chủ trả thiếu moment_views")
+            val count = listOfNotNull(nested, data, response).firstNotNullOfOrNull { it.get("count") }
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asString?.toIntOrNull()
+            check(count == viewsArr.size()) { "Số lượt xem không khớp dữ liệu máy chủ" }
             val viewers = viewsArr.map { entry ->
                 check(entry.isJsonObject) { "Dữ liệu lượt xem không hợp lệ" }
                 val row = entry.asJsonObject
@@ -2187,15 +2215,14 @@ class LocketApiClient(
                 check(uid.isNotBlank()) { "Máy chủ trả lượt xem thiếu UID" }
                 val name = listOf(optString(profile, "first_name"), optString(profile, "last_name"))
                     .filter { it.isNotBlank() }.joinToString(" ").ifBlank { optString(profile, "display_name") }
-                Friend(uid = uid, username = optString(profile, "username"), displayName = name,
-                    avatarUrl = optString(profile, "profile_picture_url"))
-            }.distinctBy { it.uid }
-            val last = viewsArr.lastOrNull()?.asJsonObject?.get("viewed_at")
-            val next = last?.takeIf { !it.isJsonNull && (it.isJsonObject ||
-                (it.isJsonPrimitive && (it.asJsonPrimitive.isNumber ||
-                    (it.asJsonPrimitive.isString && it.asString.isNotBlank())))) }
-            // Merge valid rows before stopping on a stalled cursor in the ViewModel.
-            Result.success(MomentViewsPage(viewers, next?.deepCopy()))
+                val timestamp = row.get("viewed_at")?.takeIf { it.isJsonObject }?.asJsonObject
+                Triple(Friend(uid = uid, username = optString(profile, "username"), displayName = name,
+                    avatarUrl = optString(profile, "profile_picture_url")),
+                    optString(timestamp, "_seconds").toLongOrNull() ?: 0L,
+                    optString(timestamp, "_nanoseconds").toIntOrNull() ?: 0)
+            }.sortedWith(compareByDescending<Triple<Friend, Long, Int>> { it.second }
+                .thenByDescending { it.third }.thenBy { it.first.uid }).map { it.first }.distinctBy { it.uid }
+            Result.success(MomentViewsPage(viewers))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2238,7 +2265,7 @@ class LocketApiClient(
                     addProperty("delete_globally", deleteGlobally)
                 })
             }
-            confirmDeletion("deleteMomentV2", payload, momentUid, "Máy chủ chưa xác nhận xóa khoảnh khắc", policy = DeleteConfirmation.Policy.MOMENT_UID, expectedOwner = ownerUid)
+            confirmDeletion("deleteMomentV2", payload, momentUid, "Máy chủ chưa xác nhận xóa khoảnh khắc", policy = DeleteConfirmation.Policy.MOMENT_MUTATION, expectedOwner = ownerUid)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -11,6 +11,7 @@ import com.locket.app.ui.components.locketCaptionPress
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -87,7 +88,8 @@ internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallback: String = moment.caption) {
+internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallback: String = moment.caption,
+    pollViewModel: com.locket.app.ui.LocketViewModel? = null, pollEnabled: Boolean = false) {
     val data = moment.overlay
     val spotifyUrl = remember(data) {
         data?.takeIf { it.kind == "music" }?.let { SpotifyCaptionSource.canonicalTrack(it.spotifyUrl) }
@@ -116,23 +118,40 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
     }
     val poll = remember(moment.id, moment.overlaysJson) { CaptionOverlays.pollOptions(moment) }
     if (poll != null) {
-        Column(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF685AF7)).padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val question = data?.text.orEmpty()
-            if (question.isNotBlank()) Text(question, color = Color(0xF0FFFFFF), fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(poll.first, poll.second).forEach { emoji ->
-                    Box(Modifier.clip(RoundedCornerShape(25.dp)).background(Color.White.copy(alpha = 0.18f))
-                        .padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                        Text(emoji, fontSize = 22.sp)
-                    }
+        if (pollViewModel != null) {
+            val account by pollViewModel.currentUser.collectAsStateWithLifecycle()
+            val votes by pollViewModel.pollVotes.collectAsStateWithLifecycle()
+            val cached = remember(account.uid, moment.id) { pollViewModel.cachedPollVote(account.uid, moment.id) }
+            val vote = votes[moment.id]
+            val enabled = pollEnabled && account.uid.isNotBlank() && moment.userUid.isNotBlank() &&
+                account.uid != moment.userUid && !moment.isLocal && vote?.pending != true
+            PollCaptionContent(data?.text.orEmpty(), poll, vote?.selected ?: cached, modifier,
+                onVote = if (enabled) { emoji -> pollViewModel.voteMoment(moment, emoji) } else null)
+        } else PollCaptionContent(data?.text.orEmpty(), poll, null, modifier)
+    } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action), credits)
+    if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
+}
+
+@Composable
+internal fun PollCaptionContent(question: String, options: Pair<String, String>, selected: String?,
+    modifier: Modifier = Modifier, onVote: ((String) -> Unit)? = null) {
+    Column(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
+        .background(Color(0xFF685AF7)).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (question.isNotBlank()) Text(question, color = Color(0xF0FFFFFF), fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(options.first, options.second).forEach { emoji ->
+                val press = remember { MutableInteractionSource() }
+                Box(Modifier.widthIn(min = 88.dp).height(35.dp).locketCaptionPress(press).clip(RoundedCornerShape(18.dp))
+                    .background(if (emoji == selected) Color.White else Color.White.copy(alpha = 0.18f))
+                    .then(if (onVote != null) Modifier.clickable(interactionSource = press, indication = null) { onVote(emoji) } else Modifier)
+                    .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(emoji, fontSize = 20.sp)
                 }
             }
         }
-    } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action), credits)
-    if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
+    }
 }
 
 @Composable

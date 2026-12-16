@@ -456,8 +456,6 @@ class LocketViewModel(
     val momentViewCounts: StateFlow<Map<String, Int>> = _momentViewCounts.asStateFlow()
     private val _momentViewers = MutableStateFlow<Map<String, List<Friend>>>(emptyMap())
     val momentViewers = _momentViewers.asStateFlow()
-    private val _momentViewCursors = MutableStateFlow<Map<String, com.google.gson.JsonElement>>(emptyMap())
-    val momentViewCursors = _momentViewCursors.asStateFlow()
     private val _momentViewErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val momentViewErrors = _momentViewErrors.asStateFlow()
     private val _momentViewsLoading = MutableStateFlow<Set<String>>(emptySet())
@@ -478,38 +476,35 @@ class LocketViewModel(
      * cho moment cua ban (server tra 401 "User does not have access to
      * this moment"). Loi thi giu gia tri cu (hoac rong -> an chip).
      */
-    fun refreshMomentViews(moment: Moment, loadMore: Boolean = false) {
+    private fun <T> boundedActivity(old: Map<String, T>, id: String, value: T): Map<String, T> =
+        LinkedHashMap(old).apply { remove(id); put(id, value); while (size > 64) remove(keys.first()) }
+
+    fun refreshMomentViews(moment: Moment) {
         val owner = sessionManager.currentUser.uid
-        if (owner.isBlank() || moment.userUid != owner || !activeAccount(owner) || moment.id in _momentViewsLoading.value) return
-        val cursor = if (loadMore) _momentViewCursors.value[moment.id] ?: return else null
+        if (owner.isBlank() || moment.userUid != owner || moment.isLocal || !activeAccount(owner) || moment.id in _momentViewsLoading.value) return
+        val generation = sessionManager.avatarGeneration
         _momentViewsLoading.update { it + moment.id }
         _momentViewErrors.update { it - moment.id }
         viewModelScope.launch {
             try {
-                apiClient.getMomentViews(moment.id, cursor).onSuccess { page ->
-                    if (!activeAccount(owner) || moment.id !in _momentViewsLoading.value) return@onSuccess
-                    val previous = if (loadMore) _momentViewers.value[moment.id].orEmpty() else emptyList()
+                val result = kotlinx.coroutines.withTimeoutOrNull(8_000L) { apiClient.getMomentViews(moment.id) }
+                    ?: Result.failure(IllegalStateException("Hết thời gian tải lượt xem"))
+                result.onSuccess { page ->
+                    if (!activeAccount(owner) || generation != sessionManager.avatarGeneration || moment.id !in _momentViewsLoading.value) return@onSuccess
+                    val previous = _momentViewers.value[moment.id].orEmpty().associateBy { it.uid }
                     val friendsByUid = _friends.value.associateBy { it.uid }
                     val resolved = page.viewers.map { viewer ->
                         val cached = friendsByUid[viewer.uid]
-                        if (cached != null) cached else viewer
+                        cached ?: previous[viewer.uid]?.takeIf { it.displayName.isNotBlank() || it.username.isNotBlank() } ?: viewer
                     }
-                    val merged = (previous + resolved).distinctBy { it.uid }
-                    _momentViewers.update { it + (moment.id to merged) }
-                    _momentViewCounts.update { it + (moment.id to merged.size) }
-                    val stalled = loadMore && page.viewers.isNotEmpty() &&
-                        (page.nextCursor == null || page.nextCursor == cursor || merged.size == previous.size)
-                    _momentViewCursors.update { cursors ->
-                        val next = page.nextCursor
-                        if (next != null && !stalled) cursors + (moment.id to next) else cursors - moment.id
-                    }
-                    if (stalled) _momentViewErrors.update { it + (moment.id to
-                        "Chưa xác nhận được toàn bộ lượt xem. Đã giữ các lượt xem tải được.") }
+                    val merged = resolved.distinctBy { it.uid }
+                    _momentViewers.update { boundedActivity(it, moment.id, merged) }
+                    _momentViewCounts.update { boundedActivity(it, moment.id, merged.size) }
                     // Resolve unknown users from the same authenticated profile API.
                     for (viewer in resolved.filter { it.displayName.isBlank() && it.username.isBlank() }) {
-                        if (!activeAccount(owner)) break
+                        if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
                         val profile = apiClient.fetchUserProfile(viewer.uid).getOrNull() ?: continue
-                        if (!activeAccount(owner)) break
+                        if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
                         _momentViewers.update { map ->
                             val current = map[moment.id] ?: return@update map
                             map + (moment.id to current.map {
@@ -519,10 +514,10 @@ class LocketViewModel(
                         }
                     }
                 }.onFailure { error ->
-                    if (activeAccount(owner)) _momentViewErrors.update { it + (moment.id to (error.message ?: "Không tải được hoạt động")) }
+                    if (activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewErrors.update { boundedActivity(it, moment.id, error.message ?: "Không tải được hoạt động") }
                 }
             } finally {
-                if (activeAccount(owner)) _momentViewsLoading.update { it - moment.id }
+                if (activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewsLoading.update { it - moment.id }
             }
         }
     }
@@ -2625,6 +2620,77 @@ class LocketViewModel(
         super.onCleared()
     }
 
+    data class PollVoteState(val selected: String?, val pending: Boolean = false)
+    private val _pollVotes = MutableStateFlow<Map<String, PollVoteState>>(emptyMap())
+    val pollVotes = _pollVotes.asStateFlow()
+    private val seenReactionVersions = LinkedHashSet<String>()
+    private val pendingReactionVersions = mutableSetOf<String>()
+    private val _seenReactionKeys = MutableStateFlow<Set<String>>(emptySet())
+    val seenReactionKeys = _seenReactionKeys.asStateFlow()
+
+    internal fun reactionVersion(momentId: String, reaction: LocketApiClient.MomentReaction): String =
+        "$momentId:${reaction.id}:${reaction.seconds}:${reaction.nanos}"
+
+    fun markActivityReactionsViewed(moment: Moment, reactions: List<LocketApiClient.MomentReaction>) {
+        val account = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
+        if (!activeAccount(account) || moment.userUid != account || moment.isLocal || !sendsMomentViewReceipts(account)) return
+        val senders = reactions.filterNot { it.viewed }.map { it.uid }.distinct().take(60).toSet()
+        val candidates = reactions.filter { !it.viewed && it.uid in senders }.filter {
+            val key = reactionVersion(moment.id, it)
+            key !in seenReactionVersions && pendingReactionVersions.add(key)
+        }
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            // Bounded sequential calls; no background polling or automatic replay.
+            for (reaction in candidates) {
+                val key = reactionVersion(moment.id, reaction)
+                try {
+                    if (!activeAccount(account) || generation != sessionManager.avatarGeneration || !sendsMomentViewReceipts(account)) break
+                    if (apiClient.markReactionAsViewed(moment, reaction, account).getOrDefault(false) &&
+                        activeAccount(account) && generation == sessionManager.avatarGeneration) {
+                        seenReactionVersions.add(key)
+                        while (seenReactionVersions.size > 2000) seenReactionVersions.remove(seenReactionVersions.first())
+                        _seenReactionKeys.value = seenReactionVersions.toSet()
+                    }
+                } finally {
+                    if (generation == sessionManager.avatarGeneration) pendingReactionVersions.remove(key)
+                }
+            }
+            if (generation == sessionManager.avatarGeneration) candidates.forEach { pendingReactionVersions.remove(reactionVersion(moment.id, it)) }
+        }
+    }
+
+    fun cachedPollVote(owner: String, momentId: String): String? =
+        if (activeAccount(owner)) sessionManager.readAux(owner, "poll-vote:" + android.net.Uri.encode(momentId)) else null
+
+    fun voteMoment(moment: Moment, emoji: String) {
+        val owner = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
+        val options = com.locket.app.model.CaptionOverlays.pollOptions(moment) ?: return
+        if (owner.isBlank() || !activeAccount(owner) || moment.isLocal || moment.userUid.isBlank() ||
+            moment.userUid == owner || emoji !in listOf(options.first, options.second)) return
+        val old = _pollVotes.value[moment.id] ?: PollVoteState(cachedPollVote(owner, moment.id))
+        if (old.pending || old.selected == emoji) return
+        _pollVotes.update { it + (moment.id to PollVoteState(emoji, true)) }
+        viewModelScope.launch {
+            try {
+                val result = apiClient.reactToMoment(moment.id, moment.userUid, emoji, 0.0)
+                if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return@launch
+                if (result.getOrDefault(false)) {
+                    sessionManager.writeAux(owner, "poll-vote:" + android.net.Uri.encode(moment.id), emoji)
+                    _pollVotes.update { boundedActivity(it, moment.id, PollVoteState(emoji)) }
+                } else {
+                    _pollVotes.update { boundedActivity(it, moment.id, old) }
+                    com.locket.app.ui.components.reportFailure("Máy chủ chưa xác nhận bình chọn")
+                }
+            } finally {
+                if (activeAccount(owner) && generation == sessionManager.avatarGeneration &&
+                    _pollVotes.value[moment.id]?.pending == true) _pollVotes.update { it + (moment.id to old) }
+            }
+        }
+    }
+
     fun reactToMoment(momentId: String, ownerUid: String, reaction: String) {
         val account = sessionManager.currentUser.uid
         viewModelScope.launch {
@@ -3173,9 +3239,10 @@ class LocketViewModel(
                 val urls = listOfNotNull(moment.thumbnailUrl, moment.videoUrl).filter { it.isNotBlank() }.toSet()
                 deletedMediaUrls.addAll(urls)
                 cancelPrefetch()
+                _pollVotes.update { it - moment.id }
+                sessionManager.writeAux(owner, "poll-vote:" + android.net.Uri.encode(moment.id), null)
                 _momentViewCounts.update { it - moment.id }
                 _momentViewers.update { it - moment.id }
-                _momentViewCursors.update { it - moment.id }
                 _momentViewErrors.update { it - moment.id }
                 _momentViewsLoading.update { it - moment.id }
                 var localError: String? = null
@@ -3755,9 +3822,12 @@ class LocketViewModel(
         viewedMomentUids.clear()
         momentViewsInFlight.clear()
         receiptAccount = null
+        _pollVotes.value = emptyMap()
+        seenReactionVersions.clear()
+        pendingReactionVersions.clear()
+        _seenReactionKeys.value = emptySet()
         _momentViewCounts.value = emptyMap()
         _momentViewers.value = emptyMap()
-        _momentViewCursors.value = emptyMap()
         _momentViewErrors.value = emptyMap()
         _momentViewsLoading.value = emptySet()
         lastConversationSync = 0L

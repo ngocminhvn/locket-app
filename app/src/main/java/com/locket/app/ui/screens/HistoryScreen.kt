@@ -1418,7 +1418,8 @@ fun MemoryDetailDialog(
                                 // The timestamp below the photo is metadata, not an overlay.
                                 if ((!zoomActive || !selected) &&
                                     (photo.overlay != null || photo.caption.isNotBlank())) {
-                                    MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp))
+                                    MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp),
+                                        pollViewModel = viewModel, pollEnabled = selected && mediaActive && !moving)
                                 }
                             }
                         }

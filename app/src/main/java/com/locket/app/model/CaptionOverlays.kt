@@ -150,11 +150,27 @@ object CaptionOverlays {
 
     internal fun pollOptions(moment: Moment): Pair<String, String>? {
         if (moment.overlay?.kind != "poll") return null
-        val payload = obj(obj(first(moment.overlaysJson), "data"), "payload")
+        return pollOptions(first(moment.overlaysJson))
+    }
+
+    internal fun pollOptions(overlay: JsonObject?): Pair<String, String>? {
+        val data = obj(overlay, "data")
+        if (string(data, "type") != "poll") return null
+        val payload = obj(data, "payload")
         val left = boundedText(payload, "left_emoji").takeIf { it.isNotBlank() && it.length <= 64 } ?: return null
         val right = boundedText(payload, "right_emoji").takeIf { it.isNotBlank() && it.length <= 64 } ?: return null
         return (left to right).takeIf { left != right }
     }
+
+    internal fun makePoll(question: String, left: String, right: String): JsonObject =
+        make("poll", question.trim(), colors = listOf("#685AF7", "#685AF7"),
+            textColor = "#FFFFFFF0", blur = null, maxLines = 2,
+            payload = JsonObject().apply {
+                addProperty("left_emoji", left)
+                addProperty("right_emoji", right)
+            }).apply {
+            addProperty("alt_text", if (question.isBlank()) "$left $right" else "${question.trim()} … $left $right")
+        }
 
     fun label(moment: Moment): String {
         val overlay = moment.overlay ?: return moment.caption

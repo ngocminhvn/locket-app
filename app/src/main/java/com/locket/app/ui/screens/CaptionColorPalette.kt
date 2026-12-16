@@ -2,42 +2,107 @@ package com.locket.app.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import androidx.core.graphics.ColorUtils
 import java.util.Locale
+import kotlin.math.*
 
-/** Bounded quantizer on the exact cropped upload preview, never on the UI thread.
- * This approximates the reference Lab clustering; its private scoring constants
- * are not known. Every emitted color comes from an actual sampled pixel bin.
- */
+private data class PalettePoint(val rgb: Int, val weight: Int, val lab: DoubleArray)
+private fun linear(v: Int): Double { val x = v / 255.0; return if (x <= 0.04045) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4) }
+private fun srgb(v: Double): Int = ((if (v <= 0.0031308) v * 12.92 else 1.055 * v.pow(1.0 / 2.4) - 0.055) * 255).roundToInt().coerceIn(0, 255)
+private fun lab(rgb: Int): DoubleArray {
+    val r = linear(rgb shr 16 and 255); val g = linear(rgb shr 8 and 255); val b = linear(rgb and 255)
+    val l = Math.cbrt(.4122214708*r + .5363325363*g + .0514459929*b)
+    val m = Math.cbrt(.2119034982*r + .6806995451*g + .1073969566*b)
+    val s = Math.cbrt(.0883024619*r + .2817188376*g + .6299787005*b)
+    return doubleArrayOf(.2104542553*l + .7936177850*m - .0040720468*s,
+        1.9779984951*l - 2.4285922050*m + .4505937099*s,
+        .0259040371*l + .7827717662*m - .8086757660*s)
+}
+private fun distance(a: DoubleArray, b: DoubleArray): Double =
+    (a[0]-b[0]).let { it*it } + (a[1]-b[1]).let { it*it } + (a[2]-b[2]).let { it*it }
+private fun luminance(rgb: Int) = .299*(rgb shr 16 and 255) + .587*(rgb shr 8 and 255) + .114*(rgb and 255)
+private fun hue(rgb: Int): FloatArray = FloatArray(3).also { Color.colorToHSV(rgb or 0xff000000.toInt(), it) }
+private fun hueGroup(h: Float): Int = when { h < 20 || h >= 345 -> 0; h < 50 -> 1; h < 85 -> 2; h < 170 -> 3; h < 280 -> 4; else -> 5 }
+
+/** Reference-inspired Oklab Lloyd clustering, deliberately capped at a 96x96 sample to
+ * bound mobile work. No additional bitmap or network I/O, always returns five actual
+ * colour representatives when any opaque-enough pixels exist. */
 internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
     if (bitmap.isRecycled || bitmap.width < 1 || bitmap.height < 1) return emptyList()
     return try {
         val side = minOf(bitmap.width, bitmap.height)
-        val left = (bitmap.width - side) / 2
-        val top = (bitmap.height - side) / 2
-        val bins = linkedMapOf<Int, IntArray>()
-        for (y in 0 until 32) for (x in 0 until 32) {
-            val pixel = bitmap.getPixel(left + ((x + 0.5) * side / 32).toInt().coerceAtMost(side - 1),
-                top + ((y + 0.5) * side / 32).toInt().coerceAtMost(side - 1))
-            if (Color.alpha(pixel) < 128) continue
-            val red = Color.red(pixel)
-            val green = Color.green(pixel)
-            val blue = Color.blue(pixel)
-            val key = ((red shr 4) shl 8) or ((green shr 4) shl 4) or (blue shr 4)
-            val bin = bins.getOrPut(key) { IntArray(4) }
-            bin[0]++; bin[1] += red; bin[2] += green; bin[3] += blue
+        val left = (bitmap.width-side)/2; val top = (bitmap.height-side)/2
+        val n = minOf(96, side)
+        val histogram = linkedMapOf<Int, Int>()
+        for (y in 0 until n) for (x in 0 until n) {
+            val pixel = bitmap.getPixel(left + ((x+.5)*side/n).toInt().coerceAtMost(side-1),
+                top + ((y+.5)*side/n).toInt().coerceAtMost(side-1))
+            if (Color.alpha(pixel) < 13) continue
+            val rgb = pixel and 0xffffff
+            histogram[rgb] = (histogram[rgb] ?: 0) + 1
         }
-        val result = mutableListOf<Int>()
-        val labs = mutableListOf<DoubleArray>()
-        for (bin in bins.values.sortedByDescending { it[0] }) {
-            val color = Color.rgb(bin[1] / bin[0], bin[2] / bin[0], bin[3] / bin[0])
-            val lab = DoubleArray(3)
-            ColorUtils.colorToLAB(color, lab)
-            if (labs.any { ColorUtils.distanceEuclidean(it, lab) < 12.0 }) continue
-            result.add(color); labs.add(lab)
-            if (result.size == 5) break
+        if (histogram.isEmpty()) return emptyList()
+        val points = histogram.entries.map { PalettePoint(it.key, it.value, lab(it.key)) }
+        val k = minOf(24, points.size)
+        val seeds = mutableListOf(points.maxBy { it.weight }.lab.copyOf())
+        val nearest = DoubleArray(points.size) { Double.MAX_VALUE }
+        while (seeds.size < k) {
+            val latest = seeds.last()
+            for (i in points.indices) nearest[i] = minOf(nearest[i], distance(points[i].lab, latest))
+            val next = points.indices.maxBy { nearest[it] }
+            seeds.add(points[next].lab.copyOf())
         }
-        result.map { String.format(Locale.ROOT, "#%06X", it and 0xFFFFFF) }
+        val assignments = IntArray(points.size)
+        repeat(10) {
+            val sums = Array(k) { DoubleArray(4) }
+            for (i in points.indices) {
+                val point = points[i]
+                var best = 0; var bestDistance = Double.MAX_VALUE
+                for (c in seeds.indices) {
+                    val d = distance(point.lab, seeds[c])
+                    if (d < bestDistance) { bestDistance = d; best = c }
+                }
+                assignments[i] = best
+                val sum = sums[best]
+                sum[0] += point.lab[0]*point.weight; sum[1] += point.lab[1]*point.weight
+                sum[2] += point.lab[2]*point.weight; sum[3] += point.weight
+            }
+            for (c in seeds.indices) if (sums[c][3] > 0) seeds[c] = DoubleArray(3) { sums[c][it]/sums[c][3] }
+        }
+        val rgbSums = Array(k) { DoubleArray(4) }
+        for (i in points.indices) {
+            val point = points[i]; val sum = rgbSums[assignments[i]]; val w = point.weight
+            sum[0] += linear(point.rgb shr 16 and 255)*w; sum[1] += linear(point.rgb shr 8 and 255)*w
+            sum[2] += linear(point.rgb and 255)*w; sum[3] += w
+        }
+        val candidates = rgbSums.filter { it[3] > 0 }.map { sum ->
+            PalettePoint((srgb(sum[0]/sum[3]) shl 16) or (srgb(sum[1]/sum[3]) shl 8) or srgb(sum[2]/sum[3]), sum[3].toInt(), doubleArrayOf())
+        }.sortedByDescending { it.weight }.map { it.copy(lab = lab(it.rgb)) }
+        val merged = mutableListOf<PalettePoint>()
+        for (point in candidates) {
+            val i = merged.indexOfFirst { distance(it.lab, point.lab) < .03*.03 }
+            if (i < 0) merged.add(point)
+            else {
+                val old = merged[i]; val w = old.weight + point.weight
+                fun mix(shift: Int) = srgb((linear(old.rgb shr shift and 255)*old.weight + linear(point.rgb shr shift and 255)*point.weight)/w)
+                val rgb = (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+                merged[i] = PalettePoint(rgb,w,lab(rgb))
+            }
+        }
+        val pool = merged.filter { luminance(it.rgb) >= 60 }.ifEmpty { merged }.toMutableList()
+        val picked = mutableListOf<PalettePoint>()
+        val total = points.sumOf { it.weight }.toDouble()
+        while (pool.isNotEmpty() && picked.size < 5) {
+            val next = pool.maxBy { candidate ->
+                val diversity = if (picked.isEmpty()) 0.0 else sqrt(picked.minOf { distance(it.lab,candidate.lab) })
+                .2*candidate.weight/total + .8*minOf(1.0,diversity/.5)
+            }
+            picked.add(next); pool.remove(next)
+        }
+        val result = picked.sortedWith(compareBy<PalettePoint> { hue(it.rgb)[1] < .08f }
+            .thenBy { hueGroup(hue(it.rgb)[0]) }.thenBy { luminance(it.rgb) }
+            .thenBy { hue(it.rgb)[0] }.thenBy { it.rgb }).map { String.format(Locale.ROOT,"#%06X",it.rgb) }.toMutableList()
+        while (result.isNotEmpty() && result.size < 5) result.add(result.last())
+        result
     } catch (_: IllegalArgumentException) { emptyList() }
       catch (_: IllegalStateException) { emptyList() }
 }

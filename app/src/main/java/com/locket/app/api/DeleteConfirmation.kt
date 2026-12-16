@@ -6,7 +6,7 @@ import com.google.gson.JsonObject
 /** Endpoint-specific acknowledgement rules. Transport must already be HTTP 2xx. */
 internal object DeleteConfirmation {
     enum class Policy {
-        MOMENT_UID, STATUS_200, STATUS_2XX, REMOVE_FRIEND, MUTATION_ACK, FRIEND_REQUEST_ACK
+        MOMENT_UID, MOMENT_MUTATION, STATUS_200, STATUS_2XX, REMOVE_FRIEND, MUTATION_ACK, FRIEND_REQUEST_ACK
     }
 
     fun confirms(root: JsonElement?, expectedId: String, policy: Policy): Boolean {
@@ -22,9 +22,11 @@ internal object DeleteConfirmation {
         val dataObject = response.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
         if (policy == Policy.MUTATION_ACK && dataObject?.let(::hasError) == true) return false
         return when (policy) {
-            Policy.MOMENT_UID -> {
+            Policy.MOMENT_UID, Policy.MOMENT_MUTATION -> {
                 val data = response.get("data")
-                data?.isJsonArray == true &&
+                (policy != Policy.MOMENT_MUTATION || layers.all { layer ->
+                    !layer.has("errors") && (!layer.has("status") || status(layer) == 200)
+                }) && data?.isJsonArray == true &&
                     data.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString } &&
                     data.asJsonArray.any { it.asString == expectedId }
             }
