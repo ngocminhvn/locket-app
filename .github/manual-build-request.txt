@@ -1,2 +1,2 @@
-Build Dev: automatic Camera2 EGL square recording with safe fallback
-Source: 6def3bd8faef9e2cc982ed9bbd1606d21c95f7d4
+Build Dev: memory direction and shared selection motion
+Source: 66d28b43dc125e634694f1dfd3e44046d48c07d3
