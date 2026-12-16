@@ -570,7 +570,14 @@ class LocketApiClient(
     // chua live-verify: xem ghi chu tung ham)
     // ==========================================
 
-    data class AccountDetails(val email: String?, val phone: String?, val birthdayMdd: Int?)
+    data class AccountDetails(
+        val email: String?,
+        val phone: String?,
+        val birthdayMdd: Int?,
+        // Firebase Auth accounts:lookup "createdAt": epoch milliseconds when
+        // the account was created. Null when the response omits it.
+        val joinedAtMs: Long? = null
+    )
 
     suspend fun fetchAccountDetails(): Result<AccountDetails> = withContext(Dispatchers.IO) {
         try {
@@ -591,6 +598,7 @@ class LocketApiClient(
                     ?: error("Không tìm thấy tài khoản")
             }
             check(optString(account, "localId") == uid) { "Tài khoản không khớp" }
+            val joinedAtMs = optString(account, "createdAt").toLongOrNull()?.takeIf { it > 0 }
             var birthday: Int? = null
             var phone = optString(account, "phoneNumber").ifBlank { null }
             var email = optString(account, "email").ifBlank { null }
@@ -604,7 +612,7 @@ class LocketApiClient(
                     if (email == null) email = extractString(fields, "email").ifBlank { null }
                 }
             }
-            Result.success(AccountDetails(email, phone, birthday))
+            Result.success(AccountDetails(email, phone, birthday, joinedAtMs))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
     }

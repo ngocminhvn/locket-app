@@ -24,7 +24,9 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.api.LocketApiClient
 import com.locket.app.ui.LocketViewModel
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.MonthDay
+import java.time.ZoneId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
@@ -74,6 +76,10 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
         runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
     }?.let { "${it.dayOfMonth}/${it.monthValue}" }
     GeneralRow(Icons.Default.Cake, "Ngày sinh", shown(birthdayLabel)) { open("birthday") }
+    val joinedLabel = details?.joinedAtMs?.let { ms ->
+        runCatching { Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
+    }?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" }
+    GeneralRow(Icons.Default.HowToReg, "Tham gia từ", shown(joinedLabel))
     if (readError != null) {
         com.locket.app.ui.components.FailureDetails(readError.orEmpty(), onRetry = if (loading) null else {{ scope.launch { refresh() }; Unit }})
     }
@@ -144,7 +150,7 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
 }
 
 @Composable
-private fun GeneralRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
+private fun GeneralRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: (() -> Unit)? = null) {
     ProfileSettingsRow(
         icon = { Icon(icon, null, tint = Color(0xFFCCCCCC), modifier = Modifier.size(24.dp)) },
         title = title, subtitle = subtitle, onClick = onClick

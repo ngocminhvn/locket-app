@@ -3279,7 +3279,9 @@ class LocketViewModel(
             LocketApiClient.AccountDetails(
                 if (obj.isNull("email")) null else obj.getString("email"),
                 if (obj.isNull("phone")) null else obj.getString("phone"),
-                if (obj.isNull("birthday")) null else obj.getInt("birthday"))
+                if (obj.isNull("birthday")) null else obj.getInt("birthday"),
+                if (!obj.has("joinedAt") || obj.isNull("joinedAt")) null
+                else obj.getLong("joinedAt").takeIf { it > 0 })
         }.getOrNull()
     }
 
@@ -3288,6 +3290,7 @@ class LocketViewModel(
             put("email", value.email ?: org.json.JSONObject.NULL)
             put("phone", value.phone ?: org.json.JSONObject.NULL)
             put("birthday", value.birthdayMdd ?: org.json.JSONObject.NULL)
+            put("joinedAt", value.joinedAtMs ?: org.json.JSONObject.NULL)
             put("fetchedAt", System.currentTimeMillis())
         }.toString())
     }
