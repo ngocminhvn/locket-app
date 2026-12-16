@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 12
+    const val RENDER_VERSION = 13
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -66,7 +66,7 @@ internal object WidgetCaptionRenderer {
             CaptionSymbol.SLEET -> "🌨"
             null -> if (data?.iconKind == "emoji") symbol else ""
         }
-        val label = if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
@@ -95,7 +95,7 @@ internal object WidgetCaptionRenderer {
             .setIncludePad(false)
             // Compact baseline spacing for long plain captions; retain the existing review layout.
             .setLineSpacing(if (wraps && !review) -2f else 0f, 1f)
-            .setMaxLines(if (review) 1 else data?.maxLines ?: 4)
+            .setMaxLines(if (review || type == "poll") 1 else data?.maxLines ?: 4)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build() else null
         val multiline = (textLayout?.lineCount ?: 0) > 1

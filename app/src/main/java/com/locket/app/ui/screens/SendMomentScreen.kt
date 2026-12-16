@@ -332,9 +332,14 @@ internal fun rememberMomentReviewSlots(
     val time = remember(captureDate) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(captureDate) }
     val hour = remember(captureDate) { java.util.Calendar.getInstance().apply { this.time = captureDate }.let { it.get(java.util.Calendar.HOUR_OF_DAY) + it.get(java.util.Calendar.MINUTE) / 60f } }
     val hasSelection = pickedPreset != null || pickedCustom != null
-    val general = remember(streak, hour) {
+    val isPalettePhoto = videoFile == null && !videoPreparing
+    val paletteSource = previewBitmap.takeIf { isPalettePhoto && cropReady }
+    var paletteColors by remember(paletteSource) { mutableStateOf<List<String>?>(null) }
+    var paletteRetry by remember(paletteSource) { mutableIntStateOf(0) }
+    val general = remember(streak, hour, isPalettePhoto) {
         buildList {
             addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
+            if (isPalettePhoto) add(CaptionKind.COLOR_PALETTE)
             if (streak > 0) add(CaptionKind.STREAK)
             add(CaptionKind.PARTY)
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
@@ -347,6 +352,11 @@ internal fun rememberMomentReviewSlots(
     }
     val pager = rememberPagerState(pageCount = { pages.size })
     val kind = pages[pager.currentPage.coerceIn(pages.indices)]
+    LaunchedEffect(kind, paletteSource, paletteRetry) {
+        val source = paletteSource ?: return@LaunchedEffect
+        if (kind != CaptionKind.COLOR_PALETTE || paletteColors != null) return@LaunchedEffect
+        paletteColors = withContext(Dispatchers.Default) { extractCaptionColors(source) }
+    }
 
     fun value(k: CaptionKind): String = when (k) {
         CaptionKind.TEXT -> text.trim()
@@ -356,6 +366,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.WEATHER -> weather.trim()
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
+        CaptionKind.COLOR_PALETTE -> paletteColors?.getOrNull(2).orEmpty()
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
         CaptionKind.PARTY -> "🪩 Party Time!"
         CaptionKind.OOTD -> "🕶 OOTD"
@@ -388,6 +399,12 @@ internal fun rememberMomentReviewSlots(
             }
             CaptionKind.WEATHER -> weatherData?.overlay()
             CaptionKind.MUSIC -> music?.overlay()
+            CaptionKind.COLOR_PALETTE -> paletteColors?.takeIf { it.size >= 3 }?.let { colors ->
+                o.make("color_palette", colors[2], id = "caption:color_palette", maxLines = 1,
+                    payload = com.google.gson.JsonObject().apply {
+                        add("colors", com.google.gson.JsonArray().apply { colors.forEach { add(it) } })
+                    })
+            }
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
             CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf(LOCKET_STREAK_HEX, LOCKET_STREAK_HEX),
@@ -541,7 +558,8 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
-    val canSend = !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val paletteReady = kind != CaptionKind.COLOR_PALETTE || (paletteColors?.size ?: 0) >= 3
+    val canSend = paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
     val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
     // Tapping Send while the photo is still processing queues
     // the send instead of doing nothing: it fires the moment
@@ -550,6 +568,7 @@ internal fun rememberMomentReviewSlots(
     // discards the queue with this composition.
     var pendingSend by remember(bitmap) { mutableStateOf(false) }
     fun performSend() {
+        if (!paletteReady) return
         val recipients = when {
             streakRecovery -> emptyList()
             selfOnly || selectedGroupId != null -> emptyList()
@@ -628,6 +647,7 @@ internal fun rememberMomentReviewSlots(
                                 CaptionKind.WEATHER -> "Lấy thời tiết"
                                 CaptionKind.REVIEW -> "Chọn đánh giá"
                                 CaptionKind.MUSIC -> "Chọn bài hát"
+                                CaptionKind.COLOR_PALETTE -> if (paletteColors == null) "Đang lấy màu…" else "Không đủ màu · Thử lại"
                                 else -> "Thêm một tin nhắn"
                             }
                         }
@@ -651,6 +671,10 @@ internal fun rememberMomentReviewSlots(
                             val tap = {
                                 when (item) {
                                     CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
+                                    CaptionKind.COLOR_PALETTE -> {
+                                        if (paletteColors?.size?.let { it < 3 } == true) { paletteColors = null; paletteRetry++ }
+                                        else sheet = true
+                                    }
                                     CaptionKind.LIBRARY_SELECTION -> customOpen = true
                                     else -> sheet = true
                                 }
@@ -814,6 +838,7 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { close { choose(CaptionKind.MUSIC) } }
+                        if (isPalettePhoto) CaptionChip("Màu sắc") { close { choose(CaptionKind.COLOR_PALETTE) } }
                         CaptionChip("Tùy chỉnh") { close { sheet = false; customOpen = true } }
                     }
                     Spacer(Modifier.height(14.dp))

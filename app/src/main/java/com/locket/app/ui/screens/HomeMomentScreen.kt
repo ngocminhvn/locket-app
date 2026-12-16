@@ -587,7 +587,23 @@ internal fun OwnMomentActivityBar(
             }
         }
     }
-    val emojis = reactions.orEmpty().map { it.emoji }.distinct().take(3)
+    val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val poll = remember(moment.id, moment.overlaysJson) { com.locket.app.model.CaptionOverlays.pollOptions(moment) }
+    val pollVotes = remember(reactions, poll) {
+        if (poll == null) emptyMap() else reactions.orEmpty().filter {
+            it.intensity == 0.0 && it.emoji in listOf(poll.first, poll.second)
+        }.distinctBy { it.uid }.associate { it.uid to it.emoji }
+    }
+    val reactionsByPerson = remember(reactions, poll) {
+        reactions.orEmpty().filterNot { poll != null && it.intensity == 0.0 && it.emoji in listOf(poll.first, poll.second) }.groupBy { it.uid }
+    }
+    val people = remember(reactions, viewers, friends) {
+        val known = (friends + viewers.orEmpty()).associateBy { it.uid }
+        (reactions.orEmpty().map { it.uid } + viewers.orEmpty().map { it.uid }).distinct().map { uid ->
+            known[uid] ?: Friend(uid = uid, username = "", displayName = "")
+        }
+    }
+    val emojis = reactionsByPerson.values.flatten().sortedByDescending { it.createdAt }.map { it.emoji }.distinct().take(if (pollVotes.isEmpty()) 3 else 2)
     val knownEmpty = reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
         !reactionError && errors[moment.id] == null && moment.id !in loading
     if (showViews && !moment.isLocal) {
@@ -599,12 +615,12 @@ internal fun OwnMomentActivityBar(
                 Text("✦", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp)
                 Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
-                if (!viewers.isNullOrEmpty()) {
+                if (people.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
-                        viewers.take(3).forEach { ViewerAvatar(it, 32.dp) }
-                        if (viewers.size > 3) Box(Modifier.size(32.dp).clip(CircleShape)
+                        people.take(3).forEach { ViewerAvatar(it, 32.dp) }
+                        if (people.size > 3) Box(Modifier.size(32.dp).clip(CircleShape)
                             .background(Color(0xFF595350)), contentAlignment = Alignment.Center) {
-                            Text("+${viewers.size - 3}", color = Color.White, fontSize = 11.sp)
+                            Text("+${people.size - 3}", color = Color.White, fontSize = 11.sp)
                         }
                     }
                 }
@@ -629,19 +645,24 @@ internal fun OwnMomentActivityBar(
                     if (reactionError) TextButton(onClick = { retryReaction++ }) { Text("Không tải được biểu cảm · Thử lại") }
                     else if (reactions == null) Text("Đang tải biểu cảm…", color = Color.White.copy(alpha = 0.65f))
                     else if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 24.sp, modifier = Modifier.padding(bottom = 12.dp))
-                    if (viewers == null && moment.id in loading) {
+                    if (poll != null && reactions != null && !reactionError) {
+                        val prefix = if ((reactions?.size ?: 0) >= 100) "≥" else ""
+                        Text("${poll.first} $prefix${pollVotes.values.count { it == poll.first }}   ${poll.second} $prefix${pollVotes.values.count { it == poll.second }}",
+                            color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(bottom = 12.dp))
+                    }
+                    if (viewers == null && moment.id in loading && people.isEmpty()) {
                         Spacer(Modifier.height(88.dp))
-                    } else if (viewers == null) {
+                    } else if (viewers == null && people.isEmpty()) {
                         com.locket.app.ui.components.FailureDetails(errors[moment.id] ?: "Chưa tải được hoạt động", color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.padding(16.dp), onRetry = { viewModel.refreshMomentViews(moment) })
-                    } else if (viewers.isEmpty()) {
+                    } else if (people.isEmpty()) {
                         Text("Chưa có lượt xem", color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(24.dp))
                     } else {
                         val listState = rememberLazyListState()
-                        val nearEnd by remember(listState, viewers.size) {
+                        val nearEnd by remember(listState, people.size) {
                             derivedStateOf {
                                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                                lastVisible >= 0 && lastVisible >= viewers.size - 2
+                                lastVisible >= 0 && lastVisible >= people.size - 2
                             }
                         }
                         val nextCursor = cursors[moment.id]
@@ -656,7 +677,7 @@ internal fun OwnMomentActivityBar(
                             state = listState,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 6.dp),
                             verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            items(viewers, key = { it.uid }) { viewer ->
+                            items(people, key = { it.uid }) { viewer ->
                                 Row(
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(150),
@@ -670,7 +691,11 @@ internal fun OwnMomentActivityBar(
                                     Column(Modifier.weight(1f)) {
                                         Text(viewer.displayName.trim().substringBefore(' ').ifBlank { viewer.username.ifBlank { viewer.uid } },
                                             color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                        Text("Đã xem! ✨", color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp)
+                                        val sent = reactionsByPerson[viewer.uid].orEmpty().map { it.emoji }.distinct().take(3)
+                                        val vote = pollVotes[viewer.uid]
+                                        val detail = listOfNotNull(vote?.let { "Bình chọn $it" }, sent.takeIf { it.isNotEmpty() }?.joinToString(" "),
+                                            "Đã xem! ✨".takeIf { viewers.orEmpty().any { it.uid == viewer.uid } }).joinToString(" · ")
+                                        if (detail.isNotBlank()) Text(detail, color = Color.White.copy(alpha = 0.65f), fontSize = 14.sp)
                                     }
                                 }
                             }

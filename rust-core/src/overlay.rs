@@ -205,6 +205,7 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
             | "status"
             | "link"
             | "color_palette"
+            | "poll"
     ) {
         return None;
     }
@@ -383,6 +384,7 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
             | "status"
             | "link"
             | "color_palette"
+            | "poll"
     ) {
         return None;
     }

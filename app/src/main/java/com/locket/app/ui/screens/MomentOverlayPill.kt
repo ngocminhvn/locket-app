@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.remember
 import com.locket.app.model.CaptionOverlay
+import com.locket.app.model.CaptionOverlays
 import com.locket.app.model.CaptionSymbol
 import com.locket.app.model.captionSymbol
 import com.locket.app.model.Moment
@@ -102,7 +103,24 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
         else if (targetUrl != null) runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     } else Modifier
-    if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
+    val poll = remember(moment.id, moment.overlaysJson) { CaptionOverlays.pollOptions(moment) }
+    if (poll != null) {
+        Column(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF685AF7)).padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val question = data?.text.orEmpty()
+            if (question.isNotBlank()) Text(question, color = Color(0xF0FFFFFF), fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(poll.first, poll.second).forEach { emoji ->
+                    Box(Modifier.clip(RoundedCornerShape(25.dp)).background(Color.White.copy(alpha = 0.18f))
+                        .padding(horizontal = 18.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(emoji, fontSize = 22.sp)
+                    }
+                }
+            }
+        }
+    } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
     if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
 }
 

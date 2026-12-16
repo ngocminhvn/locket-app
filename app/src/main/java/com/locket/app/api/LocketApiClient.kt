@@ -100,7 +100,7 @@ class LocketApiClient(
         }
     }
 
-    data class MomentReaction(val uid: String, val emoji: String, val createdAt: Long)
+    data class MomentReaction(val uid: String, val emoji: String, val createdAt: Long, val intensity: Double?)
 
     fun listenOwnMomentReactions(account: String, moment: Moment): kotlinx.coroutines.flow.Flow<List<MomentReaction>> = kotlinx.coroutines.flow.flow {
         check(account.isNotBlank() && account == getUid() && moment.userUid == account && !moment.isLocal &&
@@ -116,9 +116,17 @@ class LocketApiClient(
                 val id = doc.name.substringAfterLast('/')
                 val uid = fields["user"]?.stringValue.orEmpty()
                 val emoji = fields["string"]?.stringValue.orEmpty()
-                val created = fields["created_at"]?.timestampValue?.seconds ?: 0L
+                val timestamp = fields["created_at"]?.timestampValue
+                val created = (timestamp?.seconds ?: 0L) * 1000L + (timestamp?.nanos ?: 0) / 1_000_000L
+                val intensity = fields["intensity"]?.let { value ->
+                    when (value.valueTypeCase) {
+                        com.google.firestore.v1.Value.ValueTypeCase.DOUBLE_VALUE -> value.doubleValue
+                        com.google.firestore.v1.Value.ValueTypeCase.INTEGER_VALUE -> value.integerValue.toDouble()
+                        else -> null
+                    }
+                }
                 if (uid.isNotBlank() && emoji.isNotBlank() && emoji.length <= 64)
-                    records[id] = MomentReaction(uid, emoji, created)
+                    records[id] = MomentReaction(uid, emoji, created, intensity)
                 else records.remove(id)
             }
             ready = ready || event.ready

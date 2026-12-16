@@ -43,7 +43,7 @@ object CaptionOverlays {
 
     private val supported = setOf(
         "standard", "review", "weather", "time", "location", "streak", "static_content",
-        "music", "star_sign", "status", "link", "color_palette"
+        "music", "star_sign", "status", "link", "color_palette", "poll"
     )
     private val cache = object : LinkedHashMap<String, CaptionOverlay?>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<String, CaptionOverlay?>) = size > 128
@@ -148,8 +148,18 @@ object CaptionOverlays {
         return if (hex.length == 6) value or 0xff000000.toInt() else Integer.rotateRight(value, 8)
     }
 
+    internal fun pollOptions(moment: Moment): Pair<String, String>? {
+        if (moment.overlay?.kind != "poll") return null
+        val payload = obj(obj(first(moment.overlaysJson), "data"), "payload")
+        val left = boundedText(payload, "left_emoji").takeIf { it.isNotBlank() && it.length <= 64 } ?: return null
+        val right = boundedText(payload, "right_emoji").takeIf { it.isNotBlank() && it.length <= 64 } ?: return null
+        return (left to right).takeIf { left != right }
+    }
+
     fun label(moment: Moment): String {
         val overlay = moment.overlay ?: return moment.caption
+        val poll = pollOptions(moment)
+        if (poll != null) return listOf(overlay.text, "${poll.first} / ${poll.second}").filter { it.isNotBlank() }.joinToString(" ")
         val text = overlay.text.ifBlank { overlay.altText }
         val icon = overlay.iconData.takeIf { overlay.iconKind == "emoji" }.orEmpty()
         return when {
