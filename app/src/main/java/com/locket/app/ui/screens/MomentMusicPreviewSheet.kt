@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.locket.app.model.CaptionOverlays
 import com.locket.app.model.Moment
 import com.locket.app.ui.components.MediaAsyncImage
+import com.locket.app.ui.components.rememberLocketSheetExit
 import kotlinx.coroutines.delay
 
 private fun validMusicUrl(raw: String, providerHost: String? = null): String? {
@@ -61,7 +62,9 @@ internal fun MomentMusicPreviewSheet(moment: Moment, onDismiss: () -> Unit) {
         onDispose { lifecycle.removeObserver(observer) }
     }
     var playRequested by remember(moment.id) { mutableStateOf(true) }
+    var position by remember(moment.id) { mutableLongStateOf(0L) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketSheetExit(sheetState)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -70,14 +73,18 @@ internal fun MomentMusicPreviewSheet(moment: Moment, onDismiss: () -> Unit) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             if (artist.isNotBlank()) Text(artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (preview != null && resumed) {
-                PreviewPlayer(preview, playRequested, { playRequested = it })
+                PreviewPlayer(preview, playRequested, position, { playRequested = it }, { position = it })
             } else if (preview == null) Text("Không có bản nghe thử", color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (provider != null) Button(
                 onClick = {
                     playRequested = false
-                    onDismiss()
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider))) }
-                        .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
+                    close {
+                        onDismiss()
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider))) }
+                                .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
+                        }
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = if (spotify != null) Color(0xFF1ED760) else Color(0xFFFA233B), contentColor = Color.Black),
                 modifier = Modifier.fillMaxWidth()
@@ -87,13 +94,14 @@ internal fun MomentMusicPreviewSheet(moment: Moment, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PreviewPlayer(url: String, requested: Boolean, onRequested: (Boolean) -> Unit) {
+private fun PreviewPlayer(url: String, requested: Boolean, position: Long, onRequested: (Boolean) -> Unit, onPosition: (Long) -> Unit) {
     val context = LocalContext.current
     val player = remember(url) { ExoPlayer.Builder(context.applicationContext).build() }
     var state by remember(player) { mutableIntStateOf(Player.STATE_IDLE) }
     var failed by remember(player) { mutableStateOf(false) }
     var progress by remember(player) { mutableFloatStateOf(0f) }
     val latestRequested by rememberUpdatedState(onRequested)
+    val latestPosition by rememberUpdatedState(onPosition)
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -101,12 +109,16 @@ private fun PreviewPlayer(url: String, requested: Boolean, onRequested: (Boolean
                 if (playbackState == Player.STATE_ENDED) { player.seekTo(0); player.pause(); latestRequested(false) }
             }
             override fun onPlayerError(error: PlaybackException) { failed = true; latestRequested(false) }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) latestRequested(false)
+            }
         }
         player.addListener(listener)
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         player.setMediaItem(MediaItem.fromUri(url))
+        player.seekTo(position.coerceAtLeast(0L))
         player.prepare()
-        onDispose { player.removeListener(listener); player.release() }
+        onDispose { latestPosition(player.currentPosition); player.removeListener(listener); player.release() }
     }
     LaunchedEffect(player, requested) { player.playWhenReady = requested }
     LaunchedEffect(player, state, failed) {
@@ -118,7 +130,9 @@ private fun PreviewPlayer(url: String, requested: Boolean, onRequested: (Boolean
     LaunchedEffect(player, requested) {
         while (requested) {
             val duration = player.duration
-            progress = if (duration > 0) (player.currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            val current = player.currentPosition
+            latestPosition(current)
+            progress = if (duration > 0) (current.toFloat() / duration).coerceIn(0f, 1f) else 0f
             delay(150)
         }
     }

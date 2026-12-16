@@ -656,8 +656,11 @@ internal fun OwnMomentActivityBar(
                         com.locket.app.ui.components.FailureDetails(errors[moment.id] ?: "Chưa tải được hoạt động", color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.padding(16.dp), onRetry = { viewModel.refreshMomentViews(moment) })
                     } else if (people.isEmpty()) {
-                        Text("Chưa có lượt xem", color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(24.dp))
+                        Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Chưa có lượt xem", color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(24.dp))
                     } else {
+                        if (viewers == null && moment.id !in loading) {
+                            TextButton(onClick = { viewModel.refreshMomentViews(moment) }) { Text("Chưa tải được lượt xem · Thử lại") }
+                        }
                         val listState = rememberLazyListState()
                         val nearEnd by remember(listState, people.size) {
                             derivedStateOf {

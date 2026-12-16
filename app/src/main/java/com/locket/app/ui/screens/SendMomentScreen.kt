@@ -578,6 +578,11 @@ internal fun rememberMomentReviewSlots(
         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
             com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
     }
+    LaunchedEffect(pendingSend, kind, paletteColors) {
+        if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 3 } == true) {
+            pendingSend = false
+        }
+    }
     LaunchedEffect(pendingSend, canSend, editingText) {
         if (pendingSend && canSend && !editingText) {
             pendingSend = false

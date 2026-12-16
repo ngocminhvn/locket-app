@@ -445,17 +445,31 @@ object LocketWidgetUpdater {
             val partial = !forceRender && active() && rendered != null && priorDisplayed != null &&
                 session.readAux(owner, renderKey) != null &&
                 session.readAux(owner, structuralKey) == structural
+            var firstArtwork: Bitmap? = null
             val (views, output, avatarResolved) = buildViews(context, rendered, scale, side, avatarSource,
                 if (rendered == null) 0 else newCount, bitmap.takeIf { rendered != null },
-                avatarNetwork, id, account, composite.takeIf { rendered != null }, partial)
+                avatarNetwork, id, account, composite.takeIf { rendered != null }, partial,
+                onFirstArtwork = { initialViews, initialArtwork ->
+                    val item = rendered
+                    if (item != null && active() && stillCurrent(id, selection) && item.id !in deletedIds(session, owner)) {
+                        if (partial) manager.partiallyUpdateAppWidget(id, initialViews)
+                        else manager.updateAppWidget(id, initialViews)
+                        session.writeAux(owner, "widget_displayed_moment:$id", gson.toJson(item))
+                        session.writeAux(owner, renderKey, "$signature|avatar-pending")
+                        session.writeAux(owner, structuralKey, structural)
+                        firstArtwork = initialArtwork
+                    }
+                })
             if (!stillCurrent(id, selection)) continue
             if (rendered != null && rendered.id in deletedIds(session, owner)) {
                 clearRenderedCache(context, id)
                 if (network) success = false
                 continue
             }
-            if (partial) manager.partiallyUpdateAppWidget(id, views)
-            else manager.updateAppWidget(id, views)
+            if (firstArtwork == null || output !== firstArtwork) {
+                if (partial || firstArtwork != null) manager.partiallyUpdateAppWidget(id, views)
+                else manager.updateAppWidget(id, views)
+            }
             // Only the first miss of this render earns a network refresh;
             // a pending render that misses again stays quiet.
             if (!avatarResolved && priorRenderKey != "$signature|avatar-pending") avatarMiss = true
@@ -492,7 +506,8 @@ object LocketWidgetUpdater {
     private suspend fun buildViews(
         context: Context, latest: Moment?, scale: Float, width: Int, avatarSource: AvatarProfiles.Source,
         newCount: Int, bitmap: Bitmap?, avatarNetwork: Boolean, widgetId: Int, account: AvatarProfiles.Account?,
-        cachedArtwork: Bitmap? = null, partial: Boolean = false
+        cachedArtwork: Bitmap? = null, partial: Boolean = false,
+        onFirstArtwork: ((RemoteViews, Bitmap) -> Unit)? = null
     ): Triple<RemoteViews, Bitmap?, Boolean> {
         val owner = account?.uid.orEmpty()
         val views = RemoteViews(context.packageName, R.layout.widget_locket)
@@ -587,72 +602,96 @@ object LocketWidgetUpdater {
             AvatarImages.request(context, account, latest.userUid, avatarSource,
                 AvatarImages.bucketPx(avatarDp, density), avatarNetwork)
         } else null
-        val avatarResult = request?.let {
-            // Optional artwork may fall back to initials; do not wait for a
-            // slow avatar URL before publishing the actual moment.
-            try {
-                kotlinx.coroutines.withTimeoutOrNull(1_500L) { context.imageLoader.execute(it) }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { null }
-        }
-        val realAvatar = AvatarImages.bitmap(avatarResult)
-        val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(
-            latest.userName, (avatarDp * density).toInt(), widget = true
-        )
-        // A framed photo already has the desired footer spacing. Without the ring,
-        // bring the footer closer to the rounded edge without clipping the avatar.
         val inset = (if (frame == 0) 7f else 10f) * scale
         val gapDp = 6f * scale
         val overlay = latest.overlay
         val iconUrl = overlay?.iconData.orEmpty().takeIf { overlay?.iconKind == "image" && it.startsWith("https://") }.orEmpty()
         val backgroundUrl = overlay?.backgroundImage.orEmpty()
-        val (captionIcon, captionBackground) = coroutineScope {
-            val icon = async { kotlinx.coroutines.withTimeoutOrNull(2_000L) { loadBitmap(context, iconUrl, 64, avatarNetwork) } }
-            val background = async { kotlinx.coroutines.withTimeoutOrNull(2_000L) { loadBitmap(context, backgroundUrl, 512, avatarNetwork) } }
-            icon.await() to background.await()
+
+        fun renderArtwork(realAvatar: Bitmap?, captionIcon: Bitmap?, captionBackground: Bitmap?): Bitmap {
+            val avatar = realAvatar ?: com.locket.app.model.AvatarFallback.bitmap(
+                latest.userName, (avatarDp * density).toInt(), widget = true
+            )
+            val caption = WidgetCaptionRenderer.render(context, latest,
+                (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
+                photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
+                bottom = inset, avatarSize = avatarDp,
+                captionIcon = captionIcon, captionBackground = captionBackground)
+            val footer = buildFooter(context, avatar, caption, scale)
+            val photo = checkNotNull(bitmap)
+            val physical = (width * density).coerceAtLeast(1f)
+            val outputSize = physical.toInt().coerceIn(128, 896)
+            val output = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888)
+            output.density = context.resources.displayMetrics.densityDpi
+            val canvas = android.graphics.Canvas(output)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            val cropSide = minOf(photo.width, photo.height)
+            val left = (photo.width - cropSide) / 2
+            val top = (photo.height - cropSide) / 2
+            val destination = android.graphics.RectF(0f, 0f, outputSize.toFloat(), outputSize.toFloat())
+            canvas.drawBitmap(photo, android.graphics.Rect(left, top, left + cropSide, top + cropSide), destination, paint)
+            val ratio = outputSize / physical
+            if (footer != null) {
+                val padding = inset * density * ratio
+                val w = footer.width * ratio
+                val h = footer.height * ratio
+                canvas.drawBitmap(footer, null, android.graphics.RectF(padding, outputSize - padding - h,
+                    padding + w, outputSize - padding), paint)
+            }
+            if (frame != 0) {
+                val radius = (context.getDrawable(R.drawable.widget_background) as? android.graphics.drawable.GradientDrawable)
+                    ?.cornerRadius ?: (24f * density)
+                val ring = WidgetFrameRenderer.render(frame, physical, radius, WidgetFrameRenderer.settings(context), photo)
+                canvas.drawBitmap(ring, null, destination, paint)
+            }
+            if (newCount > 0) {
+                val badge = buildCountBadge(context, newCount, scale)
+                val padding = 8f * scale * density * ratio
+                val w = badge.width * ratio
+                canvas.drawBitmap(badge, null, android.graphics.RectF(outputSize - padding - w, padding,
+                    outputSize - padding, padding + w), paint)
+            }
+            bindArtwork(output)
+            return output
         }
-        val caption = WidgetCaptionRenderer.render(context, latest,
-            (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
-            photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
-            bottom = inset, avatarSize = avatarDp,
-            captionIcon = captionIcon, captionBackground = captionBackground)
-        val footer = buildFooter(context, avatar, caption, scale)
-        val photo = checkNotNull(bitmap)
-        val physical = (width * density).coerceAtLeast(1f)
-        val outputSize = physical.toInt().coerceIn(128, 896)
-        val output = Bitmap.createBitmap(outputSize, outputSize, Bitmap.Config.ARGB_8888)
-        output.density = context.resources.displayMetrics.densityDpi
-        val canvas = android.graphics.Canvas(output)
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-        val cropSide = minOf(photo.width, photo.height)
-        val left = (photo.width - cropSide) / 2
-        val top = (photo.height - cropSide) / 2
-        val destination = android.graphics.RectF(0f, 0f, outputSize.toFloat(), outputSize.toFloat())
-        canvas.drawBitmap(photo, android.graphics.Rect(left, top, left + cropSide, top + cropSide), destination, paint)
-        val ratio = outputSize / physical
-        if (footer != null) {
-            val padding = inset * density * ratio
-            val w = footer.width * ratio
-            val h = footer.height * ratio
-            canvas.drawBitmap(footer, null, android.graphics.RectF(padding, outputSize - padding - h,
-                padding + w, outputSize - padding), paint)
+        return coroutineScope {
+            val avatarJob = async {
+                val result = request?.let {
+                    try { context.imageLoader.execute(it) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { null }
+                }
+                AvatarImages.bitmap(result)
+            }
+            val iconJob = async { loadBitmap(context, iconUrl, 64, avatarNetwork) }
+            val backgroundJob = async { loadBitmap(context, backgroundUrl, 512, avatarNetwork) }
+            suspend fun snapshot() = Triple(
+                if (avatarJob.isCompleted) avatarJob.await() else null,
+                if (iconJob.isCompleted) iconJob.await() else null,
+                if (backgroundJob.isCompleted) backgroundJob.await() else null
+            )
+            suspend fun waitForArtwork(timeout: Long) {
+                kotlinx.coroutines.withTimeoutOrNull(timeout) {
+                    avatarJob.await(); iconJob.await(); backgroundJob.await()
+                }
+            }
+            waitForArtwork(2_000L)
+            val initial = snapshot()
+            var final = initial
+            var output = renderArtwork(initial.first, initial.second, initial.third)
+            if (avatarNetwork && onFirstArtwork != null &&
+                (!avatarJob.isCompleted || !iconJob.isCompleted || !backgroundJob.isCompleted)) {
+                onFirstArtwork(views, output)
+                waitForArtwork(5_000L)
+                final = snapshot()
+                if (final != initial) output = renderArtwork(final.first, final.second, final.third)
+            }
+            // Cancel only after the final snapshot; timeout of await does not
+            // cancel the asset jobs themselves, so the second pass reuses I/O.
+            avatarJob.cancel(); iconJob.cancel(); backgroundJob.cancel()
+            Triple(views, output, (final.first != null || avatarSource.url.isBlank()) &&
+                (iconUrl.isBlank() || final.second != null) && (backgroundUrl.isBlank() || final.third != null))
         }
-        if (frame != 0) {
-            val radius = (context.getDrawable(R.drawable.widget_background) as? android.graphics.drawable.GradientDrawable)
-                ?.cornerRadius ?: (24f * density)
-            val ring = WidgetFrameRenderer.render(frame, physical, radius, WidgetFrameRenderer.settings(context), photo)
-            canvas.drawBitmap(ring, null, destination, paint)
-        }
-        if (newCount > 0) {
-            val badge = buildCountBadge(context, newCount, scale)
-            val padding = 8f * scale * density * ratio
-            val w = badge.width * ratio
-            canvas.drawBitmap(badge, null, android.graphics.RectF(outputSize - padding - w, padding,
-                outputSize - padding, padding + w), paint)
-        }
-        bindArtwork(output)
-        return Triple(views, output, (realAvatar != null || avatarSource.url.isBlank()) &&
-            (iconUrl.isBlank() || captionIcon != null) && (backgroundUrl.isBlank() || captionBackground != null))
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {
