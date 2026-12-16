@@ -488,7 +488,7 @@ internal class Camera2Engine(
             }
             // Only switch paths before the recorder actually starts. GPU mode
             // is automatically eligible for ordinary rear SDR capture.
-            val gpuEligible = !frontCamera && !mirrorVideo && !gpuSquareRejected &&
+            val gpuEligible = EXPERIMENTAL_SQUARE_RECORDING && !frontCamera && !mirrorVideo && !gpuSquareRejected &&
                 (frontCamera to 2) !in rejectedSquareModes &&
                 gpuInputSize != null && !highQualityStill && extensionSpec == null &&
                 runCatching { supportsSquareAvc(fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30) }.getOrDefault(false)
@@ -533,7 +533,10 @@ internal class Camera2Engine(
                         rec.setAudioEncodingBitRate(128_000)
                         rec.setAudioSamplingRate(44_100)
                     }
-                    rec.setOrientationHint(jpegOrientation())
+                    // Standard recorder receives sensor-native frames. Apply display
+                    // orientation once in MP4 metadata; Media3 handles final crop/mirror.
+                    val orientationHint = jpegOrientation()
+                    rec.setOrientationHint(orientationHint)
                     rec.setMaxDuration(MomentVideoLimits.MAX_DURATION_MS.toInt())
                     rec.setMaxFileSize(MomentVideoLimits.MAX_BYTES)
                     rec.setOnInfoListener { _, what, _ ->
@@ -580,7 +583,7 @@ internal class Camera2Engine(
                                         stopRecording(error = true)
                                     }
                                 }, 2000L)
-                                Log.d(TAG, "Recording started: ${size.width}x${size.height}, mode=$mode")
+                                Log.d(TAG, "Recording started: ${size.width}x${size.height}, mode=$mode, front=$frontCamera, orientation=$orientationHint, fps=$recordFps")
                                 val started = recordStarted
                                 recordStarted = null
                                 if (started != null) textureView.post { if (!closed.get() && recordingActive) started() }
@@ -596,9 +599,11 @@ internal class Camera2Engine(
                     failed("recorder-prepare")
                 }
             }
-            // Selfie mirroring still requires a pixel transform, so keep the
-            // established path for mirrored recordings.
-            attempt(if (directSquareAvailable && !mirrorVideo && (frontCamera to 1) !in rejectedSquareModes) 1 else if (gpuEligible) 2 else 0)
+            // Stability baseline: only the standard path until direct HAL/EGL
+            // output geometry and rotation are verified on real devices.
+            attempt(if (!EXPERIMENTAL_SQUARE_RECORDING) 0
+                else if (directSquareAvailable && !mirrorVideo && (frontCamera to 1) !in rejectedSquareModes) 1
+                else if (gpuEligible) 2 else 0)
         }
     }
 
@@ -766,7 +771,7 @@ internal class Camera2Engine(
                 val previewAspect = recordingPreviewSize.width.toDouble() / recordingPreviewSize.height
                 val square = Size(720, 720)
                 val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
-                directSquareAvailable = !highQualityStill && extensionSpec == null &&
+                directSquareAvailable = EXPERIMENTAL_SQUARE_RECORDING && !highQualityStill && extensionSpec == null &&
                     photoPreviewSize == recordingPreviewSize &&
                     previewAspect >= 1.0 && previewAspect <= sensorAspect + 0.001 &&
                     videoOptions.orEmpty().contains(square) &&
@@ -777,7 +782,7 @@ internal class Camera2Engine(
                     }.getOrDefault(false)
                 // Choose a bounded same-aspect PRIVATE source for EGL so
                 // the center crop matches the existing viewfinder geometry.
-                gpuInputSize = if (!highQualityStill && extensionSpec == null &&
+                gpuInputSize = if (EXPERIMENTAL_SQUARE_RECORDING && !highQualityStill && extensionSpec == null &&
                     photoPreviewSize == recordingPreviewSize) {
                     previewOptions.orEmpty().filter { size ->
                         minOf(size.width, size.height) >= 720 &&
@@ -1225,6 +1230,9 @@ internal class Camera2Engine(
 
     private companion object {
         const val TAG = "LocketCamera2"
+        // Do not enable until preview/output orientation, crop, mirror and
+        // recording session transitions are verified on physical devices.
+        const val EXPERIMENTAL_SQUARE_RECORDING = false
         val rejectedSquareModes = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Boolean, Int>>()
     }
 }
