@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSelection
+import com.locket.app.ui.components.locketSelectionPresence
 import com.locket.app.ui.components.rememberLocketSheetExit
 import com.locket.app.ui.theme.*
 
@@ -138,8 +140,14 @@ private fun FilterFriendRow(friend: Friend?, selected: Boolean, avatarBackground
         Spacer(Modifier.width(12.dp))
         Text(friend?.displayName?.ifBlank { friend.username } ?: "Tất cả bạn bè", color = Color.White,
             modifier = Modifier.weight(1f), style = profileTextStyle(16.sp, 20.sp, FontWeight.Bold), maxLines = 1)
-        Icon(if (selected) Icons.Default.Check else Icons.Default.ChevronRight, null,
-            tint = if (selected) LocketYellow else Color.LightGray)
+        val check = rememberLocketSelection(selected)
+        val chevron = rememberLocketSelection(!selected)
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.ChevronRight, null, tint = Color.LightGray,
+                modifier = Modifier.locketSelectionPresence(chevron))
+            Icon(Icons.Default.Check, null, tint = LocketYellow,
+                modifier = Modifier.locketSelectionPresence(check))
+        }
     }
 }
 

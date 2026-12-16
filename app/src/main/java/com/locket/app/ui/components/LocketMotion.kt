@@ -1,5 +1,11 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -103,6 +109,7 @@ internal fun Modifier.locketCaptionPress(interaction: MutableInteractionSource):
 // deliberately unchanged; Android's Compose motion duration scale applies.
 internal object LocketMicroMotion {
     const val STATE_MS = 120
+    const val SELECTION_MS = 140
     const val ENTER_MS = 140
     const val PLACEMENT_MS = 180
     const val POPUP_ENTER_MS = 200
@@ -117,6 +124,49 @@ internal object LocketMicroMotion {
 @Composable
 internal fun rememberLocketStateColor(target: Color): State<Color> =
     animateColorAsState(target, tween(LocketMicroMotion.STATE_MS), label = "locket-state-color")
+
+/** Selection animations keep layout and input bounds stable. */
+@Composable
+internal fun rememberLocketSelection(selected: Boolean): State<Float> =
+    animateFloatAsState(if (selected) 1f else 0f,
+        tween(LocketMicroMotion.SELECTION_MS), label = "locket-selection")
+
+internal fun Modifier.locketSelectionScale(progress: State<Float>, from: Float, to: Float): Modifier =
+    graphicsLayer {
+        val scale = from + (to - from) * progress.value
+        scaleX = scale
+        scaleY = scale
+    }
+
+internal fun Modifier.locketSelectionPresence(progress: State<Float>): Modifier =
+    graphicsLayer {
+        val fraction = progress.value
+        alpha = fraction
+        scaleX = 0.8f + 0.2f * fraction
+        scaleY = scaleX
+    }
+
+internal fun Modifier.locketSelectionRing(progress: State<Float>, color: Color, width: Dp): Modifier =
+    drawBehind {
+        val fraction = progress.value
+        if (fraction > 0f) {
+            val stroke = width.toPx()
+            val radius = size.minDimension / 2f - stroke / 2f
+            if (radius > 0f) drawCircle(color, radius = radius, alpha = fraction, style = Stroke(stroke))
+        }
+    }
+
+@Composable
+internal fun Modifier.locketSelectionBorder(
+    selected: Boolean, shape: Shape, selectedColor: Color, normalColor: Color,
+    selectedWidth: Dp, normalWidth: Dp
+): Modifier {
+    val width by animateDpAsState(if (selected) selectedWidth else normalWidth,
+        tween(LocketMicroMotion.SELECTION_MS), label = "locket-selection-width")
+    val color by rememberLocketStateColor(if (selected) selectedColor else normalColor)
+    // A transparent hairline is used at the zero-width endpoint.
+    return border(width, color, shape)
+}
 
 @Composable
 internal fun rememberLocketEntrance(): State<Float> {

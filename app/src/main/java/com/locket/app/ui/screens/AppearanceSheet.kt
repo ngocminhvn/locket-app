@@ -1,5 +1,8 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSelection
+import com.locket.app.ui.components.locketSelectionPresence
+import com.locket.app.ui.components.locketSelectionBorder
 import com.locket.app.ui.components.LocketAnimatedScreenDialog
 
 import com.locket.app.ui.components.rememberLocketStateColor
@@ -328,11 +331,13 @@ private fun AppearanceTitle(title: String, subtitle: String) {
 }
 @Composable
 private fun AppearanceCheck(selected: Boolean) {
+    val progress = rememberLocketSelection(selected)
     val fill by rememberLocketStateColor(if (selected) LocketYellow else Color.Transparent)
     val ring by rememberLocketStateColor(if (selected) LocketYellow else Color(0xFF555555))
     Box(Modifier.size(28.dp).clip(CircleShape).background(fill)
         .border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
-        if (selected) Icon(Icons.Default.Check, "Đang sử dụng", tint = Color.Black, modifier = Modifier.size(20.dp))
+        Icon(Icons.Default.Check, if (selected) "Đang sử dụng" else null, tint = Color.Black,
+            modifier = Modifier.size(20.dp).locketSelectionPresence(progress))
     }
 }
 
@@ -436,7 +441,7 @@ private fun FrameColorOptions(selected: Int, onSelect: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WidgetFrameRenderer.swatches.forEach { color ->
             Box(Modifier.size(30.dp).clip(CircleShape).background(Color(color))
-                .border(if (color == selected) 3.dp else 1.dp, Color.White, CircleShape)
+                .locketSelectionBorder(color == selected, CircleShape, Color.White, Color.White, 3.dp, 1.dp)
                 .clickable { onSelect(color) })
         }
     }

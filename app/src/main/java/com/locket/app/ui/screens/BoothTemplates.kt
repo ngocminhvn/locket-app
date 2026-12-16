@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketSelectionBorder
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -328,8 +329,8 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                 modifier = Modifier.width(80.dp).clickable { onSelect(null) }) {
                 Box(Modifier.size(80.dp).clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .border(if (selected == null) 2.dp else 1.dp,
-                        if (selected == null) com.locket.app.ui.theme.LocketYellow else MaterialTheme.colorScheme.outlineVariant, shape),
+                    .locketSelectionBorder(selected == null, shape,
+                        com.locket.app.ui.theme.LocketYellow, MaterialTheme.colorScheme.outlineVariant, 2.dp, 1.dp),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Block, contentDescription = "Không dùng khung", modifier = Modifier.size(30.dp))
                 }
@@ -372,8 +373,8 @@ private fun BoothFrameItem(
     Box(Modifier.size(80.dp).clip(shape)
         .background(MaterialTheme.colorScheme.surfaceVariant)
         .then(if (ready) Modifier.clickable(onClick = onSelect) else Modifier)
-        .border(if (selected && ready) 2.dp else 1.dp,
-            if (selected && ready) com.locket.app.ui.theme.LocketYellow else MaterialTheme.colorScheme.outlineVariant, shape),
+        .locketSelectionBorder(selected && ready, shape,
+            com.locket.app.ui.theme.LocketYellow, MaterialTheme.colorScheme.outlineVariant, 2.dp, 1.dp),
         contentAlignment = Alignment.Center) {
         if (source != null) {
             AsyncImage(model = remember(context, source) {

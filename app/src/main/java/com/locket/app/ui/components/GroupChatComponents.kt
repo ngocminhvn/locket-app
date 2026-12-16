@@ -2,7 +2,6 @@ package com.locket.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,9 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -226,45 +222,23 @@ internal fun GroupMemberGridItem(
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val ringProgress = animateFloatAsState(
-            if (selected && ringOnly) 1f else 0f, tween(140), label = "member-selection"
-        )
-        Box(modifier = Modifier.size(88.dp).then(if (ringOnly) Modifier.drawBehind {
-            val progress = ringProgress.value
-            if (progress > 0f) {
-                val stroke = 3.dp.toPx()
-                drawCircle(LocketYellow, radius = size.minDimension / 2f - stroke / 2f,
-                    alpha = progress, style = Stroke(stroke))
-            }
-        } else Modifier)) {
-            val avatarModifier = if (ringOnly) {
-                Modifier.fillMaxSize().graphicsLayer {
-                    val scale = 1f - (8f / 88f) * ringProgress.value
-                    scaleX = scale
-                    scaleY = scale
-                }.clip(CircleShape)
-            } else if (selected) {
-                Modifier
-                    .fillMaxSize()
-                    .border(3.dp, LocketYellow, CircleShape)
-                    .padding(4.dp)
-                    .clip(CircleShape)
-            } else {
-                Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-            }
+        val ringProgress = rememberLocketSelection(selected)
+        Box(modifier = Modifier.size(88.dp).locketSelectionRing(ringProgress, LocketYellow, 3.dp)) {
+            val avatarModifier = Modifier.fillMaxSize()
+                .locketSelectionScale(ringProgress, 1f, 80f / 88f)
+                .clip(CircleShape)
             AvatarAsyncImage(
                 model = avatarUrl,
                 contentDescription = null,
                 modifier = avatarModifier,
                 name = name, uid = uid, displayDp = 88f
             )
-            if (selected && !ringOnly) {
+            if (!ringOnly) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .size(24.dp)
+                        .locketSelectionPresence(ringProgress)
                         .border(2.dp, selectionBorderColor, CircleShape)
                         .background(LocketYellow, CircleShape),
                     contentAlignment = Alignment.Center
@@ -422,7 +396,7 @@ internal fun GroupMemberPickerSheet(
                         tween(120), label = "picker-button-background"
                     )
                     val animatedContent by animateColorAsState(
-                        if (confirmEnabled) Color.Black else Color(0xFF8E8E93),
+                        if (confirmEnabled) Color.Black else if (composeChatStyle) Color(0xFF8E8E93) else Color(0xFF6E6E73),
                         tween(120), label = "picker-button-content"
                     )
                     Button(
@@ -440,10 +414,10 @@ internal fun GroupMemberPickerSheet(
                             .height(54.dp),
                         shape = RoundedCornerShape(28.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (composeChatStyle) animatedBackground else LocketYellow,
-                            contentColor = if (composeChatStyle) animatedContent else Color.Black,
-                            disabledContainerColor = if (composeChatStyle) animatedBackground else disabledBackground,
-                            disabledContentColor = if (composeChatStyle) animatedContent else Color(0xFF6E6E73)
+                            containerColor = animatedBackground,
+                            contentColor = animatedContent,
+                            disabledContainerColor = animatedBackground,
+                            disabledContentColor = animatedContent
                         )
                     ) {
                         if (composeChatStyle) {

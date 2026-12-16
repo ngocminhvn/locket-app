@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.rememberLocketSelection
+import com.locket.app.ui.components.locketSelectionScale
+import com.locket.app.ui.components.locketSelectionBorder
+import com.locket.app.ui.components.rememberLocketStateColor
 import com.locket.app.ui.theme.*
 
 import android.graphics.BitmapFactory
@@ -1060,22 +1064,26 @@ private fun RecipientAvatar(
     val shortName = if (all || groupContent != null) name else name.trim().substringBefore(' ')
     // Warm, pale selection highlight and neutral translucent surfaces like the reference.
     val selectionColor = Color(0xFFFFDF8B)
+    val progress = rememberLocketSelection(selected)
+    val labelColor by rememberLocketStateColor(if (selected) selectionColor else Color.White.copy(alpha = 0.44f))
+    val surfaceColor by rememberLocketStateColor(Color.White.copy(alpha = if (selected) 0.25f else 0.12f))
     Column(Modifier.width(itemWidth).semantics { contentDescription = name }.clickable(enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(if (selected) 44.dp else 35.dp)
-                .border(if (selected) 2.5.dp else 1.5.dp,
-                    if (selected) selectionColor else Color.White.copy(alpha = 0.20f), CircleShape)
-                .padding(if (selected) 4.dp else 3.dp)
-                .clip(CircleShape).background(Color.White.copy(alpha = if (selected) 0.25f else 0.12f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp)
+                .locketSelectionScale(progress, 35f / 44f, 1f)
+                .locketSelectionBorder(selected, CircleShape, selectionColor,
+                    Color.White.copy(alpha = 0.20f), 2.5.dp, 1.9.dp)
+                .padding(4.dp)
+                .clip(CircleShape).background(surfaceColor), contentAlignment = Alignment.Center) {
                 if (groupContent != null) groupContent()
                 else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName, uid = uid)
                 else Icon(Icons.Default.People, null, tint = Color.White,
-                    modifier = Modifier.size(if (selected) 18.dp else 16.dp))
+                    modifier = Modifier.size(18.dp))
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(shortName, color = if (selected) selectionColor else Color.White.copy(alpha = 0.44f), fontSize = 16.sp,
+        Text(shortName, color = labelColor, fontSize = 16.sp,
             autoSize = if (all || name == "Tôi") compactLabelSize(16.sp) else null,
             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 4.dp))
