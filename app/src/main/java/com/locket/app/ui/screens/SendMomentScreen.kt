@@ -686,7 +686,7 @@ internal fun rememberMomentReviewSlots(
                             )
                         } else {
                             val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
-                            val tap = {
+                            val tap: () -> Unit = {
                                 when (item) {
                                     CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
                                     CaptionKind.COLOR_PALETTE -> {
