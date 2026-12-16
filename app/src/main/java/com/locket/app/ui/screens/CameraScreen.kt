@@ -32,6 +32,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
@@ -52,6 +55,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -228,6 +232,7 @@ fun CameraScreen(
     var hasFlash by remember { mutableStateOf(false) }
     var flashMode by remember { mutableStateOf(ImageCapture.FLASH_MODE_OFF) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoMode by remember { mutableStateOf(false) }
     var videoSession by remember { mutableStateOf(false) }
     var boundVideoSession by remember { mutableStateOf(false) }
     var videoStreamReady by remember { mutableStateOf(false) }
@@ -2304,11 +2309,59 @@ fun CameraScreen(
             }
 
             // Identical measured slots in both modes; never replace weighted children on IME transitions.
-            Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.weight(1.25f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (review != null) {
-                    Box(Modifier.graphicsLayer { alpha = reviewControlsAlpha() }
+                    Box(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = reviewControlsAlpha() }
                         .then(if (editingCaption) Modifier.clearAndSetSemantics {} else Modifier)) {
                         review.indicators()
+                    }
+                } else if (creativeMode == CreativeCaptureMode.NORMAL) {
+                    val modeProgress by animateFloatAsState(
+                        if (videoMode) 1f else 0f,
+                        tween(400, easing = CubicBezierEasing(0.34f, 1.23f, 0.64f, 1f)),
+                        label = "camera mode selector"
+                    )
+                    val selectorEnabled = chromeReady && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer {
+                                alpha = ((1f - reviewChromeProgress / 0.35f).coerceIn(0f, 1f)) *
+                                    (if (isRecording) 0.3f else 1f)
+                            }
+                            .size(width = 74.dp, height = 36.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.3f))
+                            .clickable(enabled = selectorEnabled) { videoMode = !videoMode }
+                    ) {
+                        Box(
+                            Modifier
+                                .graphicsLayer { translationX = 38.dp.toPx() * modeProgress }
+                                .size(36.dp)
+                                .shadow(2.dp, CircleShape, clip = false)
+                                .background(Color.White, CircleShape)
+                        )
+                        Row(
+                            Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.PhotoCamera,
+                                    contentDescription = "Chụp ảnh",
+                                    tint = if (!videoMode) Color.Black else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(2.dp))
+                            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Videocam,
+                                    contentDescription = "Quay video",
+                                    tint = if (videoMode) Color.Black else Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2404,10 +2457,19 @@ fun CameraScreen(
                         .size(98.dp)
                         .locketHeaderTransition(chromeProgress)
                         .semantics {
-                            contentDescription = "Chụp ảnh, giữ để quay video"
-                            onClick { if (review == null && chromeReady) { tapShutter(); true } else false }
+                            contentDescription = if (videoMode) "Quay video" else "Chụp ảnh"
+                            onClick {
+                                if (review == null && chromeReady) {
+                                    if (videoMode) {
+                                        if (isRecording || holdingShutter) endHold() else beginHold()
+                                    } else {
+                                        tapShutter()
+                                    }
+                                    true
+                                } else false
+                            }
                         }
-                        .then(if (review == null && chromeReady) Modifier.pointerInput(Unit) {
+                        .then(if (review == null && chromeReady) Modifier.pointerInput(videoMode) {
                             var held = false
                             detectTapGestures(
                                 onPress = {
@@ -2420,8 +2482,14 @@ fun CameraScreen(
                                         if (held) endHold()
                                     }
                                 },
-                                onLongPress = { held = true; beginHold() },
-                                onTap = { tapShutter() }
+                                onLongPress = if (videoMode) { { held = true; beginHold() } } else null,
+                                onTap = {
+                                    if (videoMode) {
+                                        if (isRecording || holdingShutter) endHold() else beginHold()
+                                    } else {
+                                        tapShutter()
+                                    }
+                                }
                             )
                         } else Modifier),
                     contentAlignment = Alignment.Center
