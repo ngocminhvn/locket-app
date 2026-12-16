@@ -598,6 +598,20 @@ mod tests {
     }
 
     #[test]
+    fn palette_is_bounded_and_identical_in_both_decoders() {
+        let overlays = json!([{"overlay_type": "caption", "data": {
+            "type": "color_palette", "text": "#123456",
+            "payload": {"colors": ["invalid", "#123456", "#abcdef", "#000000",
+                "#ffffff", "#888888", "#222222"]}
+        }}]);
+        let raw = serde_json::value::RawValue::from_string(overlays.to_string()).unwrap();
+        let (_, dom) = decode(Some(&overlays));
+        let (_, typed) = decode_raw(Some(&raw));
+        assert_eq!(dom, typed);
+        assert_eq!(dom.unwrap().colors, vec![0xff12_3456, 0xffab_cdef, 0xff00_0000, 0xffff_ffff, 0xff88_8888]);
+    }
+
+    #[test]
     fn valid_url_rejects_userinfo_and_bad_schemes() {
         assert_eq!(valid_url("https://user@example.com"), "");
         assert_eq!(valid_url("ftp://example.com"), "");

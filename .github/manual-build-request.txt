@@ -1,2 +1,2 @@
-Build Dev: interruptible motion, Camera2 review, and social loading
-Base: 5cb3fb622c325367d8a29ce52d67e82379a869c9
+Build Dev: Android 2.4.1 caption motion, preview, activity and widget artwork
+Base: f7c114e3ec9769faecf05efbeeac9fcccc6e52c3
