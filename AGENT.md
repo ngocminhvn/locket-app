@@ -133,6 +133,16 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 - Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, uppercase initials without changing the displayed name or losing diacritics, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
 - Do not hardcode personal names or sample records into production UI.
 
+### Press feedback and ripple regression guard
+
+- Never allow a default rectangular ripple, pressed-state overlay or focus/hover highlight to spill outside the visible shape of a custom control. In particular, a circular icon/avatar with a separate text label must never flash a rectangular background over the entire Column or Row.
+- Keep the existing layout, dimensions, spacing, typography, colors, selected borders and full touch target (including the label). Do not move the click handler to the smaller icon just to hide a ripple.
+- For composite icon/label controls, share a remembered MutableInteractionSource between the outer clickable/selectable (indication = null) and the visible inner surface. Reuse Modifier.locketPressScale(interaction) from LocketMotion.kt for restrained 100% → 96% → 100% draw-layer feedback. Preserve existing selection animations and avoid stacking duplicate press animations.
+- If ripple is appropriate for a visibly shaped control, clip to its actual CircleShape or rounded shape before clickable/selectable/combinedClickable; clipping a child does not constrain its parent's indication. Keep intentional list-row feedback and existing Liquid Glass gestures/material unchanged. Never disable ripple globally.
+- Preserve accessibility roles, selected/enabled semantics, click labels, keyboard/focus accessibility, long-press callbacks, and scroll/gesture cancellation. Do not replace semantic click modifiers with raw pointer handlers merely to suppress ripple.
+- Review every new or modified clickable, combinedClickable, selectable, toggleable, or custom press indication for modifier ordering and matching visible bounds. Regression examples: CameraCircleOption (filters, adjustments, effects, timer), recipient avatars, share actions, appearance previews, camera gallery/flip/history, Photobooth, chat bubbles and camera engine options.
+- On device, verify tap, held press, release, drag cancellation, label taps and disabled/selected states. No rectangular flash, clipped content, changed idle appearance or smaller hit target. A source review or successful build alone does not prove this visual regression is resolved.
+
 ## 8. Cache, realtime, background work and widgets
 
 - Render cached account-scoped data first; reconcile with network results using stable IDs and incremental updates. Keep existing paging, indexes and Room migrations intact.
