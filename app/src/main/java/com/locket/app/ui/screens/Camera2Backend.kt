@@ -822,10 +822,12 @@ internal class Camera2Engine(
             return
         }
         val revision = ++sessionRevision
-        runCatching { session?.close() }
+        val previous = session
         session = null
         try {
             if (previewSize != bufferSize) {
+                // A different buffer geometry cannot reuse the old output.
+                runCatching { previous?.close() }
                 val texture = checkNotNull(textureView.surfaceTexture)
                 previewSize = bufferSize
                 texture.setDefaultBufferSize(bufferSize.width, bufferSize.height)
@@ -833,6 +835,8 @@ internal class Camera2Engine(
                     if (!closed.get()) configureTransform(textureView.width, textureView.height)
                 }
             }
+            // For unchanged preview outputs, let CameraDevice replace the
+            // previous session itself so HAL can reuse the stream configuration.
             @Suppress("DEPRECATION")
             dev.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(configured: CameraCaptureSession) {
@@ -849,6 +853,7 @@ internal class Camera2Engine(
                 }
             }, handler)
         } catch (e: Exception) {
+            runCatching { previous?.close() }
             Log.w(TAG, "Camera2 session create failed", e)
             onConfigured(false)
         }
@@ -924,10 +929,18 @@ internal class Camera2Engine(
                 CaptureRequest.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
             else CaptureRequest.CONTROL_AE_MODE_ON)
         builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
+        // The same automatic antibanding policy for both templates avoids
+        // a template-specific switch in exposure under artificial lighting.
+        if (chars?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES)
+                ?.contains(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO) == true) {
+            builder.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO)
+        }
         // Native low-light boost requires an advertised FPS range capped at 30.
         (boostRange ?: targetRange)?.let { builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-        if (caps().exposureRange != null) {
-            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureIndex)
+        val compensationRange = chars?.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
+        if (compensationRange != null && compensationRange.upper > compensationRange.lower) {
+            builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
+                exposureIndex.coerceIn(compensationRange.lower, compensationRange.upper))
         }
         if (Build.VERSION.SDK_INT >= 30) {
             val zoomRange = chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
@@ -970,9 +983,11 @@ internal class Camera2Engine(
             ?.toList().orEmpty()
         if (ranges.isEmpty()) return null
         return if (recording) {
-            ranges.firstOrNull { it.lower == 30 && it.upper == 30 }
-                ?: ranges.filter { it.upper == 30 }.maxByOrNull { it.lower }
-                ?: ranges.filter { it.upper < 30 }.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+            // Prefer the widest supported variable range capped at 30.
+            // This lets AE lengthen exposure in dim scenes rather than
+            // forcing the sensor to jump to a fixed 30 fps exposure.
+            ranges.filter { it.upper == 30 }.minByOrNull { it.lower }
+                ?: ranges.filter { it.upper < 30 }.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenByDescending { it.lower })
                 ?: ranges.minWithOrNull(compareBy<Range<Int>> { abs(it.upper - 30) }.thenByDescending { it.lower })
         } else {
             adaptivePhotoPreviewFps(ranges)

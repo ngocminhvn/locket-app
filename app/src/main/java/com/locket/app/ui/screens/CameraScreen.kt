@@ -1194,10 +1194,9 @@ fun CameraScreen(
                 val thumbnail = withContext(Dispatchers.IO) {
                     val retriever = MediaMetadataRetriever()
                     try {
-                        check(resultFile.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
+                        // prepareSquareMomentVideo already validates dimensions,
+                        // duration and byte limit. Here only decode the thumbnail.
                         retriever.setDataSource(resultFile.absolutePath)
-                        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                        check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây" }
                         retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     } finally { retriever.release() }
                 }

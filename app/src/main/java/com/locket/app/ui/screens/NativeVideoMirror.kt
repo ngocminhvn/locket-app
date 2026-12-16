@@ -17,6 +17,8 @@ import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EncoderSelector
+import androidx.media3.transformer.EncoderUtil
 import androidx.media3.transformer.VideoEncoderSettings
 import com.locket.app.model.MomentVideoLimits
 import androidx.media3.transformer.EditedMediaItem
@@ -54,12 +56,20 @@ internal suspend fun prepareSquareMomentVideo(context: Context, source: File, mi
                     val transformer = Transformer.Builder(context.applicationContext)
                         .setVideoMimeType(if (input.hdrTransfer != null) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
                         .apply {
+                            val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
+                                // Prefer hardware but retain software alternatives
+                                // for devices lacking a compatible hardware encoder.
+                                .setVideoEncoderSelector(EncoderSelector { mime ->
+                                    com.google.common.collect.ImmutableList.copyOf(
+                                        EncoderSelector.DEFAULT.selectEncoderInfos(mime)
+                                            .sortedByDescending { EncoderUtil.isHardwareAccelerated(it, mime) }
+                                    )
+                                })
                             if (input.hdrTransfer == null && input.durationMs > 2_500L) {
-                                setEncoderFactory(DefaultEncoderFactory.Builder(context.applicationContext)
-                                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder()
-                                        .setBitrate(4_000_000).build())
-                                    .build())
+                                encoderFactory.setRequestedVideoEncoderSettings(
+                                    VideoEncoderSettings.Builder().setBitrate(4_000_000).build())
                             }
+                            setEncoderFactory(encoderFactory.build())
                         }
                         .addListener(object : Transformer.Listener {
                             override fun onCompleted(composition: Composition, exportResult: ExportResult) {
