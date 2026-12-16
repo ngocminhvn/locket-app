@@ -25,7 +25,9 @@ internal data class MusicSearchHit(
     val previewUrl: String? = null,
     val appleMusicUrl: String? = null
 ) {
-    constructor(music: CaptionMusic) : this(music.spotifyUrl, music.title, music.artist, music.spotifyUrl, music.artwork)
+    constructor(music: CaptionMusic) : this(music.selectionKey, music.title, music.artist,
+        music.spotifyUrl.takeIf { it.isNotBlank() }, music.artwork,
+        previewUrl = music.previewUrl, appleMusicUrl = music.appleMusicUrl)
 
     fun linkedMusic(): CaptionMusic? =
         if (spotifyUrl == null && appleMusicUrl == null) null

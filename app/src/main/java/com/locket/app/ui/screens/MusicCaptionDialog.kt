@@ -47,6 +47,7 @@ internal data class CaptionMusic(
     val appleMusicUrl: String? = null,
     val isrc: String? = null
 ) {
+    val selectionKey get() = spotifyUrl.ifBlank { appleMusicUrl.orEmpty() }
     val label get() = "$title $artist".trim()
     fun overlay() = CaptionOverlays.make("music", label, blur = "ultra_thin",
         icon = artwork?.let { CaptionOverlays.icon("image", it).apply { addProperty("source", "url") } },
@@ -279,7 +280,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playback by SpotifyNowPlaying.state.collectAsStateWithLifecycle()
-    val recent = remember { RecentCaptionMusic.read(context) }
+    val recent = remember { RecentCaptionMusic.read(context).distinctBy { it.selectionKey } }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MusicSearchHit>()) }
     var searching by remember { mutableStateOf(false) }
@@ -306,7 +307,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
 
     fun pick(music: CaptionMusic) {
         if (selectedUrl != null) return
-        selectedUrl = music.spotifyUrl
+        selectedUrl = music.selectionKey
         scope.launch {
             try {
                 // Fill missing artwork/artist/preview from oEmbed, then iTunes;
@@ -336,7 +337,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
         try {
             delay(550L)
             MusicCaptionCatalog.search(normalized) { hits ->
-                results = (local + hits).distinctBy { it.spotifyUrl ?: it.key }
+                results = (local + hits).distinctBy { it.spotifyUrl?.takeIf { url -> url.isNotBlank() } ?: it.appleMusicUrl ?: it.key }.distinctBy { it.key }
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { searchError = e.message ?: "Không tìm được bài hát" }
@@ -377,7 +378,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
                     }
                     if (recent.isNotEmpty()) {
                         item { Text("Đã chọn gần đây", color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp)) }
-                        items(recent.filterNot { it.spotifyUrl == live?.music?.spotifyUrl }, key = { it.spotifyUrl }) { song ->
+                        items(recent.filterNot { it.selectionKey == live?.music?.selectionKey }, key = { "recent:${it.selectionKey}" }) { song ->
                             MusicPickerRow(song, null, selectedUrl, !isBusy, onClick = { pick(song) })
                         }
                     }
@@ -435,7 +436,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
 private fun MusicPickerRow(music: CaptionMusic, coverHint: String?, selectedUrl: String?, enabled: Boolean,
     subtitle: String? = null, onClick: () -> Unit) {
     MusicPickerRow(music.title, music.artist, music.artwork ?: coverHint,
-        selectedUrl == music.spotifyUrl, enabled, subtitle, canSelect = true, onClick = onClick)
+        selectedUrl == music.selectionKey, enabled, subtitle, canSelect = true, onClick = onClick)
 }
 
 @Composable

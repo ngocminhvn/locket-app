@@ -305,6 +305,7 @@ internal fun GroupsBrowseDialog(
     var memberMenuUid by remember(owner, id) { mutableStateOf<String?>(null) }
     var showEmojiSheet by remember { mutableStateOf(false) }
     var mutePending by remember(owner, id) { mutableStateOf(false) }
+    var pendingMuted by remember(owner, id) { mutableStateOf<Boolean?>(null) }
     var cursor by remember(owner, id) { mutableStateOf(cachedChat?.cursor) }
     val messageLoadLock = remember(owner, id) { kotlinx.coroutines.sync.Mutex() }
     var messageLoad by remember(owner, id) {
@@ -413,6 +414,7 @@ internal fun GroupsBrowseDialog(
     fun changeMute(active: String, next: Boolean) {
         if (busy || mutePending || id != active || screen != "info") return
         mutePending = true
+        pendingMuted = next
         busy = true
         scope.launch {
             try {
@@ -436,6 +438,7 @@ internal fun GroupsBrowseDialog(
                 }
                 revision++
             } finally {
+                pendingMuted = null
                 mutePending = false
                 busy = false
             }
@@ -1022,7 +1025,7 @@ internal fun GroupsBrowseDialog(
         val infoSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val closeInfo = rememberLocketSheetExit(infoSheetState)
         val serverMuted = group.bool("muted") ?: false
-        val isMuted = serverMuted
+        val isMuted = pendingMuted ?: serverMuted
         // Use the very same resolved route tint as the group conversation,
         // not the retained Home/Moment avatar palette behind the chat route.
         val sheetBackground = groupChatColor.copy(alpha = 1f)
@@ -1224,10 +1227,6 @@ internal fun GroupsBrowseDialog(
                                     uncheckedBorderColor = Color.Transparent
                                 )
                             )
-                        }
-                        if (mutePending) {
-                            Text("Đang cập nhật…", color = sheetMuted, fontSize = 12.sp,
-                                modifier = Modifier.padding(start = 38.dp, bottom = 6.dp))
                         }
                         Row(
                             modifier = Modifier
