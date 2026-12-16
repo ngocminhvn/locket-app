@@ -19,6 +19,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -88,6 +94,28 @@ internal fun Modifier.locketHeaderTransition(progress: () -> Float): Modifier = 
     scaleY = scaleX
 }
 
+/** Blend the existing camera and feed header surfaces in the draw phase. */
+private fun Modifier.homeHeaderSurface(
+    feedFraction: () -> Float,
+    ambientColor: () -> Color?
+): Modifier = clip(CircleShape).drawBehind {
+    val fraction = feedFraction().coerceIn(0f, 1f)
+    val feedTint = momentChromeTint(ambientColor(), Color.White.copy(alpha = 0.10f), lift = 0.075f)
+    drawRect(lerp(Color(0xFF292823), feedTint, fraction))
+    val stroke = 0.8.dp.toPx()
+    if (fraction < 1f && size.width > stroke && size.height > stroke) {
+        val inset = stroke / 2f
+        val radius = (minOf(size.width, size.height) / 2f - inset).coerceAtLeast(0f)
+        drawRoundRect(
+            color = Color(0xFF45433D).copy(alpha = 1f - fraction),
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - stroke, size.height - stroke),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(stroke)
+        )
+    }
+}
+
 /** Standalone back action; the caller owns its position and navigation. */
 @Composable
 fun LocketBackButton(
@@ -109,12 +137,15 @@ private fun LocketLeadingAction(
     containerProgress: () -> Float,
     iconProgress: () -> Float,
     ambientBase: Color? = null,
+    homeFeedFraction: (() -> Float)? = null,
+    homeAmbientColor: () -> Color? = { ambientBase },
     icon: @Composable () -> Unit
 ) {
     Box(
         modifier = Modifier.size(46.dp)
             .locketHeaderTransition(containerProgress)
-            .then(if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
+            .then(if (homeFeedFraction != null) Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
+                else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
                 else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -142,7 +173,10 @@ fun LocketTopBar(
     leadingIconProgress: () -> Float = { 1f },
     showLeadingAction: Boolean = true,
     plainTitle: Boolean = false,
-    ambientBase: Color? = null
+    ambientBase: Color? = null,
+    titleContentProgress: () -> Float = { 1f },
+    homeFeedFraction: (() -> Float)? = null,
+    homeAmbientColor: () -> Color? = { ambientBase }
 ) {
     Row(
         modifier = Modifier
@@ -164,7 +198,8 @@ fun LocketTopBar(
                 ambientBase = ambientBase
             )
         } else {
-            LocketLeadingAction(onSpeakerClick, adaptiveBackground, leadingContainerProgress, leadingIconProgress, ambientBase) {
+            LocketLeadingAction(onSpeakerClick, adaptiveBackground, leadingContainerProgress, leadingIconProgress, ambientBase,
+                homeFeedFraction, homeAmbientColor) {
                 ReferenceIcon(ReferenceGlyph.Horn, "Rollcall", Color.White, Modifier.fillMaxSize())
             }
         }
@@ -176,6 +211,7 @@ fun LocketTopBar(
                 .height(46.dp)
                 .locketHeaderTransition(transitionProgress)
                 .then(if (plainTitle) Modifier.clip(CircleShape)
+                    else if (homeFeedFraction != null) Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
                     else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
                     else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
                 .clickable(onClick = onTitleClick)
@@ -184,7 +220,7 @@ fun LocketTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!showDropdownArrow) {
-                ReferenceIcon(ReferenceGlyph.People, null, Color.White, Modifier.size(24.dp))
+                ReferenceIcon(ReferenceGlyph.People, null, Color.White, Modifier.size(24.dp).locketIconFadeThrough(titleContentProgress))
             }
             Text(
                 text = title,
@@ -194,7 +230,7 @@ fun LocketTopBar(
                 autoSize = compactLabelSize(if (plainTitle) 21.sp else 18.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false).locketIconFadeThrough(titleContentProgress)
             )
             if (showDropdownArrow) {
                 val rotation = animateFloatAsState(
@@ -209,7 +245,10 @@ fun LocketTopBar(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation.value }
+                    modifier = Modifier.size(20.dp).graphicsLayer {
+                        rotationZ = rotation.value
+                        alpha = titleContentProgress().coerceIn(0f, 1f)
+                    }
                 )
             }
         }

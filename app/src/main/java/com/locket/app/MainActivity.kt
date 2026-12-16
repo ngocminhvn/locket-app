@@ -1063,7 +1063,10 @@ class MainActivity : ComponentActivity() {
                                             adaptiveBackground = feedChrome,
                                             ambientBase = mainAmbient.top,
                                             showAvatar = false,
-                                            transitionProgress = { headerProgress() * if (isGrid) 1f else homeVerticalProgress() },
+                                            transitionProgress = headerProgress,
+                                            titleContentProgress = { if (isGrid) 1f else 0.65f + 0.35f * homeVerticalProgress() },
+                                            homeFeedFraction = if (isGrid) null else { { homeChromeMotion.feedFraction?.invoke() ?: if (feedChrome) 1f else 0f } },
+                                            homeAmbientColor = { homeChromeMotion.palette?.invoke()?.top ?: mainAmbient.top },
                                             leadingContainerProgress = headerProgress,
                                             leadingIconProgress = { 1f }
                                         )

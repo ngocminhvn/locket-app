@@ -248,11 +248,13 @@ internal fun HomePagerScreen(
         if (motion != null) {
             motion.palette = ambientReader
             motion.progress = chromeReader
+            motion.feedFraction = { feedProgress }
         }
         onDispose {
             if (motion != null && motion.palette === ambientReader) {
                 motion.palette = null
                 motion.progress = null
+                motion.feedFraction = null
             }
         }
     }
@@ -538,7 +540,10 @@ internal fun HomePagerScreen(
                 ambientBase = chromePalette.top,
                 onAvatarClick = onOpenProfile,
                 showAvatar = !sharedProfileAvatar,
-                transitionProgress = { verticalChromeProgress },
+                transitionProgress = { 1f },
+                titleContentProgress = { 0.65f + 0.35f * verticalChromeProgress },
+                homeFeedFraction = { feedProgress },
+                homeAmbientColor = { backgroundPalette.top },
                 leadingContainerProgress = { 1f },
                 leadingIconProgress = { 1f }
             )

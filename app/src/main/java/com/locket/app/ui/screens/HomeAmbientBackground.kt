@@ -54,6 +54,7 @@ internal data class AmbientPalette(val top: Color, val middle: Color, val bottom
 internal class HomeChromeMotion {
     var palette by mutableStateOf<(() -> AmbientPalette)?>(null)
     var progress by mutableStateOf<(() -> Float)?>(null)
+    var feedFraction by mutableStateOf<(() -> Float)?>(null)
 }
 
 internal fun Modifier.ambientBackground(palette: () -> AmbientPalette): Modifier = drawWithCache {
