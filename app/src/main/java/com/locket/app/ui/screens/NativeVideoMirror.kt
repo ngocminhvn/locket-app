@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import kotlin.math.abs
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -98,6 +99,9 @@ internal suspend fun prepareSquareMomentVideo(context: Context, source: File, mi
             check(result.width == outputSide && result.height == outputSide) {
                 "Không tạo được video vuông đúng kích thước"
             }
+            check(abs(result.durationMs - input.durationMs) <= 500L && (!input.hasAudio || result.hasAudio)) {
+                "Video sau xử lý bị mất âm thanh hoặc sai thời lượng"
+            }
             check(input.hdrTransfer == null || result.hdrTransfer == input.hdrTransfer) {
                 "Thiết bị không giữ được HDR khi xử lý video"
             }
@@ -109,7 +113,7 @@ internal suspend fun prepareSquareMomentVideo(context: Context, source: File, mi
     }
 }
 
-private data class VideoGeometry(val width: Int, val height: Int, val durationMs: Long, val hdrTransfer: Int?)
+private data class VideoGeometry(val width: Int, val height: Int, val durationMs: Long, val hdrTransfer: Int?, val hasAudio: Boolean)
 
 /** Validate actual MP4 metadata, including HDR transfer on its video track. */
 private fun readVideoGeometry(file: File): VideoGeometry {
@@ -122,10 +126,12 @@ private fun readVideoGeometry(file: File): VideoGeometry {
         val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
         check(width > 0 && height > 0 && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video không hợp lệ hoặc quá 20 giây" }
         val extractor = MediaExtractor()
+        var hasAudio = false
         val hdr = try {
             extractor.setDataSource(file.absolutePath)
-            (0 until extractor.trackCount).asSequence().map { extractor.getTrackFormat(it) }
-                .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+            val tracks = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+            hasAudio = tracks.any { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            tracks.firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
                 ?.let { format ->
                     if (format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
                         format.getInteger(MediaFormat.KEY_COLOR_TRANSFER).takeIf {
@@ -134,6 +140,6 @@ private fun readVideoGeometry(file: File): VideoGeometry {
                     } else null
                 }
         } finally { extractor.release() }
-        return VideoGeometry(width, height, duration, hdr)
+        return VideoGeometry(width, height, duration, hdr, hasAudio)
     } finally { retriever.release() }
 }

@@ -2,6 +2,8 @@ package com.locket.app.ui
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -36,6 +38,22 @@ internal object AdaptiveVideoEncoding {
         } finally { reader.release() }
     }.getOrNull()
 
+    // The SDR upload compressor forces AVC. Do not apply it to HDR or to a
+    // file whose video track could not be inspected.
+    private fun canCompressSdr(file: File): Boolean = runCatching {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val video = (0 until extractor.trackCount).asSequence()
+                .map { extractor.getTrackFormat(it) }
+                .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+                ?: return@runCatching false
+            val transfer = if (video.containsKey(MediaFormat.KEY_COLOR_TRANSFER))
+                video.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
+            transfer != MediaFormat.COLOR_TRANSFER_HLG && transfer != MediaFormat.COLOR_TRANSFER_ST2084
+        } finally { extractor.release() }
+    }.getOrDefault(false)
+
     // The durable source decision precedes any network request. A retry must
     // never replace the bytes of a file bound to a resumable session.
     suspend fun prepare(context: Context, original: File, enabled: Boolean): File = withContext(Dispatchers.IO) {
@@ -45,7 +63,7 @@ internal object AdaptiveVideoEncoding {
         if (selected.isFile && selected.length() > 0) return@withContext selected
         if (marker.exists() || File(original.parentFile, "video-session.json").exists()) return@withContext original
         partial.delete()
-        val ms = if (enabled) duration(original) else null
+        val ms = if (enabled && canCompressSdr(original)) duration(original) else null
         val bitrate = if (enabled && ms != null) VideoUploadPolicy.bitrate(original.length(), ms) else null
         if (bitrate != null && ms != null) {
             try {
