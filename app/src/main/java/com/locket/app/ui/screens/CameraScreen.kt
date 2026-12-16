@@ -245,6 +245,7 @@ fun CameraScreen(
     var videoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var camera2Recording by remember { mutableStateOf(false) }
+    var discardCamera2Recording by remember { mutableStateOf(false) }
     val isRecording = recording != null || camera2Recording
     var recordingStartedAt by remember { mutableLongStateOf(0L) }
     var recordingElapsedMs by remember { mutableLongStateOf(0L) }
@@ -307,7 +308,8 @@ fun CameraScreen(
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))
     }
     val cameraCovered = pauseCamera || rollcallOpen || pendingPickerOpen || !cameraLifecycleStarted
-    val cameraPaused = cameraCovered || capturedBitmap != null
+    // Keep the recorder session alive while its pending review frame is visible.
+    val cameraPaused = cameraCovered || (capturedBitmap != null && !camera2Recording)
     LaunchedEffect(returnFrame, lensFlipFrame, videoStreamReady, cameraPaused, cameraError) {
         val snapshot = lensFlipFrame ?: return@LaunchedEffect
         if (cameraPaused || (returnFrame != null && returnFrame !== snapshot)) {
@@ -382,6 +384,8 @@ fun CameraScreen(
     }
 
     fun clearCapture(lastFrame: Bitmap? = null) {
+        if (camera2Recording && videoReviewPending) discardCamera2Recording = true
+        recordingEndFrame = null
         videoPreparationJob?.cancel()
         videoPreparationJob = null
         videoReviewPending = false
@@ -1294,6 +1298,7 @@ fun CameraScreen(
             }
             val file = File.createTempFile("locket-video-", ".mp4", context.cacheDir)
             val mirrorVideo = frontCamera && cameraPreferences.mirror
+            discardCamera2Recording = false
             camera2Recording = true
             recordingElapsedMs = 0L
             recordingStartedAt = 0L
@@ -1310,12 +1315,18 @@ fun CameraScreen(
                 onFinalize = { error ->
                     recordingStartedAt = 0L
                     camera2Recording = false
-                    if (!screenActive || error != null) {
+                    val discarded = discardCamera2Recording
+                    discardCamera2Recording = false
+                    if (!screenActive || discarded || error != null) {
                         recordingEndFrame = null
                         file.delete()
                         holdingShutter = false
+                        if (videoReviewPending) {
+                            videoReviewPending = false
+                            capturedBitmap = null
+                        }
                         if (screenActive) restorePhotoSession()
-                        if (screenActive && error != "cancelled") {
+                        if (screenActive && !discarded && error != null && error != "cancelled") {
                             com.locket.app.ui.components.reportFailure("Không thể quay video")
                         }
                     } else {
@@ -1614,8 +1625,13 @@ fun CameraScreen(
             }
         }
         if (activeRecording != null) activeRecording.stop()
-        else if (camera2Recording) camera2Engine?.stopRecording()
-        else if (!processingVideo) restorePhotoSession()
+        else if (camera2Recording) {
+            camera2Engine?.stopRecording()
+            recordingEndFrame?.takeUnless { discardCamera2Recording }?.let { frame ->
+                videoReviewPending = true
+                capturedBitmap = frame
+            }
+        } else if (!processingVideo) restorePhotoSession()
     })
 
     // Import through the system picker. Full library access is only for the

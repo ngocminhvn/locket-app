@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +68,10 @@ fun ConversationsScreen(
     val cachedGroupRows by viewModel.groupRows.collectAsStateWithLifecycle()
     val unreadGroups by viewModel.unreadGroupIds.collectAsStateWithLifecycle()
     val groupRows = cachedGroupRows.orEmpty()
+    val friendsLoad by viewModel.friendsLoad.collectAsStateWithLifecycle()
+    val conversationsLoad by viewModel.conversationsLoad.collectAsStateWithLifecycle()
+    val groupsLoad by viewModel.groupsLoad.collectAsStateWithLifecycle()
+    val refreshScope = rememberCoroutineScope()
     val groupProfiles = rememberGroupMemberProfiles(viewModel, currentUser.uid, friends, groupRows, active = canLoad)
     val showNewChatDialog = sharedNewChatOpen ?: localNewChatOpen
     fun setNewChatOpen(open: Boolean) {
@@ -79,6 +84,10 @@ fun ConversationsScreen(
             if (onOpenGroupChat != null) onOpenGroupChat(notificationGroupId) else selectedGroupId = notificationGroupId
             onNotificationGroupConsumed()
         }
+    }
+
+    LaunchedEffect(currentUser.uid, canLoad) {
+        if (canLoad && cachedGroupRows == null) viewModel.requestGroupRefresh()
     }
 
     // Render the shared conversation cache. Message history is loaded only on open.
@@ -185,11 +194,22 @@ fun ConversationsScreen(
                         .padding(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    LocketEmptyState(
-                        icon = Icons.Default.ChatBubbleOutline,
-                        title = "Chưa có cuộc trò chuyện",
-                        subtitle = "Thêm bạn bè để bắt đầu nhắn tin trên Locket."
-                    )
+                    val states = listOf(friendsLoad, conversationsLoad, groupsLoad)
+                    when {
+                        LocketViewModel.SocialLoad.Failed in states -> TextButton(onClick = {
+                            if (friendsLoad == LocketViewModel.SocialLoad.Failed) viewModel.refreshFriendsScreen(force = true)
+                            if (groupsLoad == LocketViewModel.SocialLoad.Failed) viewModel.requestGroupRefresh()
+                            if (conversationsLoad == LocketViewModel.SocialLoad.Failed) {
+                                refreshScope.launch { viewModel.refreshConversations() }
+                            }
+                        }) { Text("Không tải được cuộc trò chuyện · Thử lại") }
+                        LocketViewModel.SocialLoad.Loading in states -> CircularProgressIndicator(Modifier.size(28.dp))
+                        else -> LocketEmptyState(
+                            icon = Icons.Default.ChatBubbleOutline,
+                            title = "Chưa có cuộc trò chuyện",
+                            subtitle = "Thêm bạn bè để bắt đầu nhắn tin trên Locket."
+                        )
+                    }
                 }
             } else {
             LazyColumn(

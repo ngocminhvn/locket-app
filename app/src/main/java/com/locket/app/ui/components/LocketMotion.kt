@@ -31,9 +31,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.core.Animatable
@@ -69,7 +66,7 @@ import kotlin.math.roundToInt
 internal fun locketPagerFling(state: PagerState) = PagerDefaults.flingBehavior(
     state = state,
     pagerSnapDistance = PagerSnapDistance.atMost(1),
-    snapAnimationSpec = tween<Float>(durationMillis = 210, easing = FastOutSlowInEasing),
+    snapAnimationSpec = LocketSprings.PagerSettle,
     snapPositionalThreshold = 0.40f
 )
 
@@ -106,6 +103,8 @@ internal object LocketSprings {
     val ControlAlpha = locketSpring(responseMs = 300f, damping = 0.85f)
     val PressRelease = locketSpring(responseMs = 220f, damping = 1f)
     val CaptionPress = spring<Float>(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
+    val PagerSettle = spring<Float>(dampingRatio = 0.83f, stiffness = 438.649f)
+    val RouteSettle = locketSpring(responseMs = 270f, damping = 1f)
     val SheetSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 700f)
 }
 
@@ -279,15 +278,14 @@ internal fun LocketAnimatedScreenDialog(
     val latestDismiss by rememberUpdatedState(onDismiss)
     val latestIntercept by rememberUpdatedState(interceptDismiss)
     var closing by remember { mutableStateOf(false) }
-    val duration = if (vertical) LocketMicroMotion.ROUTE_VERTICAL_MS else LocketMicroMotion.ROUTE_HORIZONTAL_MS
     LaunchedEffect(progress) {
-        progress.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, LocketSprings.RouteSettle)
     }
     val close: () -> Unit = {
         if (!closing && !latestIntercept()) {
             closing = true
             scope.launch {
-                progress.animateTo(0f, tween(duration, easing = FastOutSlowInEasing))
+                progress.animateTo(0f, LocketSprings.RouteSettle)
                 latestDismiss()
             }
         }
@@ -305,14 +303,6 @@ internal fun LocketAnimatedScreenDialog(
             else alpha = fraction
         }) {
             content(close, progress.asState())
-            val blocked by remember(progress) { derivedStateOf { progress.value < 1f } }
-            if (closing || blocked) {
-                Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                    }
-                })
-            }
         }
     }
 }

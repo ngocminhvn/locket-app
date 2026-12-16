@@ -95,6 +95,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.locket.app.model.Friend
+import com.locket.app.model.Moment
 import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.RollcallUploadJob
 import com.locket.app.ui.rollcallDiskPrefetchUrls
@@ -223,6 +224,29 @@ private fun SocialStatus(loading: Boolean, error: String?, empty: Boolean, empty
     else if (empty) Text(emptyText)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupMessageBubble(
+    moment: Moment?,
+    text: String,
+    own: Boolean,
+    background: Color,
+    modifier: Modifier,
+    onLongClick: () -> Unit
+) {
+    if (moment == null || moment.thumbnailUrl.isBlank()) {
+        ChatMessageContent(text, own, background, modifier, onLongClick)
+        return
+    }
+    MediaAsyncImage(
+        moment.thumbnailUrl,
+        moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
+        modifier.size(160.dp).clip(RoundedCornerShape(22.dp)).background(background)
+            .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick),
+        contentScale = ContentScale.Crop
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun GroupsBrowseDialog(
@@ -283,6 +307,10 @@ internal fun GroupsBrowseDialog(
     var mutePending by remember(owner, id) { mutableStateOf(false) }
     var cursor by remember(owner, id) { mutableStateOf(cachedChat?.cursor) }
     val messageLoadLock = remember(owner, id) { kotlinx.coroutines.sync.Mutex() }
+    var messageLoad by remember(owner, id) {
+        mutableStateOf(if (cachedChat != null) LocketViewModel.SocialLoad.Ready else LocketViewModel.SocialLoad.Loading)
+    }
+    val momentIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
 
     val groupHead = records.firstOrNull()
     val messageListState = key(owner, id) { rememberLazyListState() }
@@ -452,6 +480,7 @@ internal fun GroupsBrowseDialog(
 
     suspend fun loadMessages(active: String, before: Long? = null) = messageLoadLock.withLock {
         if (!routeActive || id != active) return@withLock
+        if (before == null && records.isEmpty()) messageLoad = LocketViewModel.SocialLoad.Loading
         val args = JsonObject().apply {
             addProperty("group_id", active); addProperty("limit", 50)
             before?.let { addProperty("before_timestamp", it) }
@@ -463,8 +492,21 @@ internal fun GroupsBrowseDialog(
         }
         api.groupCall("getGroupMessages", args, owner).onSuccess { data ->
             if (id != active) return@onSuccess
-            if (data.get("messages")?.isJsonArray != true) { groupFailure("Phản hồi tin nhắn không hợp lệ") { revision++ }; return@onSuccess }
-            val incoming = data.rows("messages")
+            if (data.get("messages")?.isJsonArray != true) {
+                if (before == null) messageLoad = LocketViewModel.SocialLoad.Failed
+                groupFailure("Phản hồi tin nhắn không hợp lệ") { revision++ }
+                return@onSuccess
+            }
+            val incoming = data.rows("messages").mapNotNull { row ->
+                val identifier = row.string("id") ?: row.string("message_id") ?: return@mapNotNull null
+                if (row.string("id") == identifier) row
+                else row.deepCopy().apply { addProperty("id", identifier) }
+            }
+            if (incoming.size != data.getAsJsonArray("messages").size()) {
+                if (before == null) messageLoad = LocketViewModel.SocialLoad.Failed
+                groupFailure("Tin nhắn nhóm thiếu mã định danh") { revision++ }
+                return@onSuccess
+            }
             viewModel.reconcileGroupSends(owner, active, incoming)
             if (id != active || viewModel.currentUser.value.uid != owner) return@onSuccess
             val removed = data.get("removed_message_ids")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { e -> e.isJsonPrimitive }?.asString }?.toSet().orEmpty()
@@ -472,7 +514,13 @@ internal fun GroupsBrowseDialog(
                 .distinctBy { it.string("id") }.sortedByDescending { it.long("created_at") ?: 0L }
             if (before != null || cursor == null) cursor = data.long("before_timestamp")?.takeIf { before == null || it < before }
             viewModel.rememberGroupChat(owner, active, records, cursor)
-        }.onFailure { if (id == active) groupFailure(it.message) { revision++ } }
+            if (before == null) messageLoad = LocketViewModel.SocialLoad.Ready
+        }.onFailure {
+            if (id == active) {
+                if (before == null) messageLoad = LocketViewModel.SocialLoad.Failed
+                groupFailure(it.message) { revision++ }
+            }
+        }
     }
 
     val needsGroupUpdates = !startCreate || id != null
@@ -491,7 +539,10 @@ internal fun GroupsBrowseDialog(
             if (active != null && groups.none { it.string("id") == active }) {
                 if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
             } else if (active != null) loadMessages(active)
-        }.onFailure { groupFailure(it.message) { revision++ } }
+        }.onFailure {
+            if (opening != null && id == opening) messageLoad = LocketViewModel.SocialLoad.Failed
+            groupFailure(it.message) { revision++ }
+        }
     }
 
     // One foreground group socket is shared with the conversation list and camera.
@@ -713,13 +764,25 @@ internal fun GroupsBrowseDialog(
                             contentType = { _, m -> m.obj("content")?.string("type") == "text" }) { index, m ->
                             val senderUid = m.string("user_id")
                             val own = senderUid == owner
-                            val system = m.obj("content")?.string("type") != "text"
+                            val content = m.obj("content")
+                            val momentId = content?.string("moment_id")
+                            val moment = momentId?.let { momentIndex[it] }
+                            val system = content?.string("type") != "text" && momentId == null
+                            val messageText = text(m).ifBlank { if (momentId != null) "Khoảnh khắc" else "" }
                             val msgMs = normalizeGroupTimestampMs(m.long("created_at"))
                             val older = records.getOrNull(index + 1)
                             val showTimestamp = startsChatTimeBlock(msgMs,
                                 older?.let { normalizeGroupTimestampMs(it.long("created_at")) }, messageZone)
-                            val sameSender = !system && senderUid != null && older?.string("user_id") == senderUid &&
-                                older?.obj("content")?.string("type") == "text"
+                            fun isSameSender(row: JsonObject?): Boolean =
+                                !system && senderUid != null && row?.string("user_id") == senderUid &&
+                                    row?.obj("content")?.let { content ->
+                                        content.string("type") == "text" || !content.string("moment_id").isNullOrBlank()
+                                    } == true
+                            val sameSender = isSameSender(older) && !showTimestamp
+                            val newer = records.getOrNull(index - 1)
+                            val endsSenderRun = !isSameSender(newer) || startsChatTimeBlock(
+                                normalizeGroupTimestampMs(newer?.long("created_at")), msgMs, messageZone
+                            )
                             var bubbleBounds by remember { mutableStateOf<Rect?>(null) }
                             val bubbleModifier = Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() }
                             val openMenu = {
@@ -757,12 +820,9 @@ internal fun GroupsBrowseDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.End
                                     ) {
-                                        ChatMessageContent(
-                                            text = text(m),
-                                            own = true,
-                                            background = LocketChatSent,
-                                            modifier = bubbleModifier,
-                                            onLongClick = openMenu
+                                        GroupMessageBubble(
+                                            moment, messageText, true,
+                                            LocketChatSent, bubbleModifier, openMenu
                                         )
                                     }
                                 } else {
@@ -773,7 +833,7 @@ internal fun GroupsBrowseDialog(
                                     ) {
                                         val senderFriend = names[senderUid]
                                         val senderName = name(senderUid)
-                                        Box(
+                                        if (endsSenderRun) Box(
                                             modifier = Modifier
                                                 .size(32.dp)
                                                 .clip(CircleShape)
@@ -788,10 +848,10 @@ internal fun GroupsBrowseDialog(
                                                     name = senderName, uid = senderUid.orEmpty()
                                                 )
                                             }
-                                        }
+                                        } else Spacer(Modifier.size(32.dp))
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Column(modifier = Modifier.widthIn(max = 260.dp)) {
-                                            Text(
+                                            if (!sameSender) Text(
                                                 text = senderName,
                                                 color = Color(0xFF9E9E9E),
                                                 fontSize = 12.sp,
@@ -799,12 +859,9 @@ internal fun GroupsBrowseDialog(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
                                             )
-                                            ChatMessageContent(
-                                                text = text(m),
-                                                own = false,
-                                                background = groupChatBubble,
-                                                modifier = bubbleModifier,
-                                                onLongClick = openMenu
+                                            GroupMessageBubble(
+                                                moment, messageText, false,
+                                                groupChatBubble, bubbleModifier, openMenu
                                             )
                                         }
                                     }
@@ -826,6 +883,17 @@ internal fun GroupsBrowseDialog(
                             }
                         }
                     }
+                    if (screen == "chat" && records.isEmpty()) {
+                        Box(Modifier.align(Alignment.Center).padding(horizontal = 16.dp)) {
+                            when (messageLoad) {
+                                LocketViewModel.SocialLoad.Loading -> CircularProgressIndicator(Modifier.size(28.dp))
+                                LocketViewModel.SocialLoad.Failed -> TextButton(onClick = { revision++ }) {
+                                    Text("Không tải được tin nhắn · Thử lại")
+                                }
+                                LocketViewModel.SocialLoad.Ready -> Text("Chưa có tin nhắn", color = LocketTextDim)
+                            }
+                        }
+                    }
                     if (hasUnseenMessage) {
                         NewChatMessagePill(messageListState, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
                     }
@@ -836,11 +904,11 @@ internal fun GroupsBrowseDialog(
                     groupMenu?.let { (target, bounds) ->
                         val ownMessage = target.string("user_id") == owner
                         val messageId = target.string("id")
-                        val value = text(target)
+                        val value = target.obj("content")?.string("content").orEmpty()
                         if (records.any { it.string("id") == messageId }) {
                             ChatAnchoredMessageMenu(
                                 anchor = bounds?.translate(-messageViewportOrigin),
-                                isImage = false,
+                                isImage = target.obj("content")?.string("moment_id")?.let { momentIndex[it] } != null,
                                 tint = lerp(groupChatColor, Color.White, 0.19f),
                                 canCopy = value.isNotBlank(),
                                 canReact = false,

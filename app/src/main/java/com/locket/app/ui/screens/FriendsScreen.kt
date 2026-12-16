@@ -56,6 +56,7 @@ fun FriendsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val friendsLoad by viewModel.friendsLoad.collectAsStateWithLifecycle()
     val incomingRequests by viewModel.incomingFriendRequests.collectAsStateWithLifecycle()
     val recommendations by viewModel.friendRecommendations.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
@@ -734,7 +735,7 @@ fun FriendsScreen(
                     }
                 }
                 Text(
-                    text = "Bạn bè (${friends.size})",
+                    text = if (friends.isEmpty() && friendsLoad != LocketViewModel.SocialLoad.Ready) "Bạn bè" else "Bạn bè (${friends.size})",
                     color = Color.White,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
@@ -745,11 +746,17 @@ fun FriendsScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        LocketEmptyState(
-                            icon = Icons.Default.PeopleOutline,
-                            title = "Chưa có bạn bè",
-                            subtitle = "Tìm bạn bè bằng tên hoặc chia sẻ liên kết mời."
-                        )
+                        when (friendsLoad) {
+                            LocketViewModel.SocialLoad.Loading -> CircularProgressIndicator(Modifier.size(28.dp))
+                            LocketViewModel.SocialLoad.Failed -> TextButton(
+                                onClick = { viewModel.refreshFriendsScreen(force = true) }
+                            ) { Text("Không tải được bạn bè · Thử lại") }
+                            LocketViewModel.SocialLoad.Ready -> LocketEmptyState(
+                                icon = Icons.Default.PeopleOutline,
+                                title = "Chưa có bạn bè",
+                                subtitle = "Tìm bạn bè bằng tên hoặc chia sẻ liên kết mời."
+                            )
+                        }
                     }
                 } else {
                 LazyColumn(

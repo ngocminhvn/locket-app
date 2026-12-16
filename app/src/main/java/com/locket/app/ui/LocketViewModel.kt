@@ -962,6 +962,15 @@ class LocketViewModel(
         if (friend == null) moments else index.byOwner(friend.uid)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, _moments.value)
 
+    internal enum class SocialLoad { Loading, Ready, Failed }
+
+    private val _friendsLoad = MutableStateFlow(SocialLoad.Loading)
+    internal val friendsLoad = _friendsLoad.asStateFlow()
+    private val _conversationsLoad = MutableStateFlow(SocialLoad.Loading)
+    internal val conversationsLoad = _conversationsLoad.asStateFlow()
+    private val _groupsLoad = MutableStateFlow(SocialLoad.Loading)
+    internal val groupsLoad = _groupsLoad.asStateFlow()
+
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
 
@@ -1055,6 +1064,9 @@ class LocketViewModel(
         if (account.isBlank() || !activeAccount(account)) {
             return@withLock Result.failure(IllegalStateException("Phiên đăng nhập đã thay đổi"))
         }
+        if (_groupsLoad.value == SocialLoad.Failed && _groupRows.value.isNullOrEmpty()) {
+            _groupsLoad.value = SocialLoad.Loading
+        }
         val args = JsonObject().apply {
             add("current_group_ids", JsonArray())
             addProperty("last_fetched_at", 0)
@@ -1079,9 +1091,10 @@ class LocketViewModel(
                 _unreadGroupIds.value = groupUnreadIds(account, rows)
                 sessionManager.writeAux(account, "groups", auxGson.toJson(rows))
             }
+            _groupsLoad.value = SocialLoad.Ready
         }.onFailure {
-            // Keep the last successful snapshot. On a first-load failure only,
-            // allow the camera to continue sending to individual recipients.
+            _groupsLoad.value = SocialLoad.Failed
+            // The individual recipient picker remains usable on a group outage.
             if (_groupRows.value == null) _groupRows.value = emptyList()
         }
     }
@@ -1726,7 +1739,17 @@ class LocketViewModel(
                     resolved[friend.uid]?.let { friend.copy(avatarUrl = it.second) } ?: friend
                 })
             }
-        } else apiClient.fetchFriends(account, _friends.value).onSuccess { publishFriends(account, it) }
+        } else {
+            if (_friendsLoad.value == SocialLoad.Failed && _friends.value.isEmpty()) {
+                _friendsLoad.value = SocialLoad.Loading
+            }
+            apiClient.fetchFriends(account, _friends.value).onSuccess {
+                publishFriends(account, it)
+                if (activeAccount(account)) _friendsLoad.value = SocialLoad.Ready
+            }.onFailure {
+                if (activeAccount(account)) _friendsLoad.value = SocialLoad.Failed
+            }
+        }
     }
 
     private fun startSocialListeners() {
@@ -1755,7 +1778,11 @@ class LocketViewModel(
                                 } ?: existing[uid] ?: Friend(uid, uid, uid)
                             }
                             publishFriends(account, updated.values.toList())
-                            if (delta.ready) { retry = 1_000L; friendsLive = true }
+                            if (delta.ready && activeAccount(account)) {
+                                retry = 1_000L
+                                friendsLive = true
+                                _friendsLoad.value = SocialLoad.Ready
+                            }
                         }
                     }
                 } catch (e: CancellationException) { throw e }
@@ -1852,7 +1879,11 @@ class LocketViewModel(
                                     }
                                 }
                             }
-                            if (delta.ready) { retry = 1_000L; conversationsLive = true }
+                            if (delta.ready && activeAccount(account)) {
+                                retry = 1_000L
+                                conversationsLive = true
+                                _conversationsLoad.value = SocialLoad.Ready
+                            }
                         }
                     }
                 } catch (e: CancellationException) { throw e }
@@ -1936,7 +1967,13 @@ class LocketViewModel(
             if (!force && conversationsLive) return@withLock
             if (!force && lastConversationSync != 0L && now() - lastConversationSync < 30_000L) return@withLock
             apiClient.seedUserNames(_friends.value)
-            val live = apiClient.fetchConversations(account, resolveNames = false).getOrNull() ?: return@withLock
+            if (_conversationsLoad.value == SocialLoad.Failed && _conversations.value.isEmpty()) {
+                _conversationsLoad.value = SocialLoad.Loading
+            }
+            val live = apiClient.fetchConversations(account, resolveNames = false).getOrElse {
+                if (activeAccount(account)) _conversationsLoad.value = SocialLoad.Failed
+                return@withLock
+            }
             if (!activeAccount(account)) return@withLock
             val cached = (_conversations.value.map { it.friend } + _friends.value).associateBy { it.uid }
             val resolved = live.map { c ->
@@ -1946,6 +1983,7 @@ class LocketViewModel(
                 cache.saveConversations(resolved)
                 if (activeAccount(account)) _conversations.value = resolved.map { applyDirectReadWatermark(account, it) }
             }
+            if (activeAccount(account)) _conversationsLoad.value = SocialLoad.Ready
             lastConversationSync = now()
             val missing = resolved.filter { it.friend.displayName.isBlank() || it.friend.displayName == it.friend.uid }.map { it.friend.uid }
             if (missing.isNotEmpty()) viewModelScope.launch {
@@ -2997,12 +3035,12 @@ class LocketViewModel(
     private var friendsScreenRefresh: Pair<AvatarProfiles.Account, Long>? = null
     private var friendsScreenRefreshJob: Job? = null
 
-    fun refreshFriendsScreen() {
+    fun refreshFriendsScreen(force: Boolean = false) {
         val account = LocketApplication.instance.avatarProfiles.account() ?: return
         if (!activeAccount(account.uid)) return
         val previous = friendsScreenRefresh
         if (previous != null && previous.first == account &&
-            (friendsScreenRefreshJob?.isActive == true || now() - previous.second < 30_000L)) return
+            (friendsScreenRefreshJob?.isActive == true || (!force && now() - previous.second < 30_000L))) return
         friendsScreenRefreshJob?.cancel()
         friendsScreenRefresh = account to now()
         friendsScreenRefreshJob = viewModelScope.launch {
@@ -3692,6 +3730,9 @@ class LocketViewModel(
         inboxListenJob?.cancel(); inboxListenJob = null
         groupListenJob?.cancel(); groupListenJob = null
         _groupRows.value = null
+        _groupsLoad.value = SocialLoad.Loading
+        _conversationsLoad.value = SocialLoad.Loading
+        _friendsLoad.value = SocialLoad.Loading
         groupChatRam.clear()
         _unreadGroupIds.value = emptySet()
         _groupMemberProfiles.value = emptyMap()

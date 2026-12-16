@@ -1,2 +1,2 @@
-Build Dev: original Locket static UI palette
-Base: e60aa4cc1617280209382c20c3799e40c843e3c3
+Build Dev: interruptible motion, Camera2 review, and social loading
+Base: 5cb3fb622c325367d8a29ce52d67e82379a869c9

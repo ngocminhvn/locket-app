@@ -49,6 +49,7 @@ import com.locket.app.ui.components.locketHorizontalRoute
 import com.locket.app.ui.components.locketChatGestureFinishMs
 import com.locket.app.ui.components.locketChatRouteDurationMs
 import com.locket.app.ui.components.LocketChatRouteEasing
+import com.locket.app.ui.components.LocketSprings
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
 import androidx.compose.foundation.layout.Row
@@ -805,7 +806,7 @@ class MainActivity : ComponentActivity() {
                             // Synchronous from the tap frame, before the effect runs.
                             val chatMoving = chatAnimating || chatRoute != retainedChatRoute
                             val baseInteractive =
-                                targetSurface == "base" && chatRoute == "none" && !chatMoving
+                                targetSurface == "base" && chatRoute == "none"
                             // Register before the detail's own handlers so message
                             // menus and group subpages still have back priority.
                             PredictiveBackHandler(enabled = chatRoute != "none" && chatSettled && !chatMoving) { events ->
@@ -873,7 +874,9 @@ class MainActivity : ComponentActivity() {
                                     chatSettled = false
                                     // Finish a committed gesture from its current position;
                                     // button/legacy Back retains the normal route timing.
-                                    if (chatProgress.value < 1f) {
+                                    if (!baseCovered) {
+                                        chatProgress.animateTo(0f, LocketSprings.RouteSettle)
+                                    } else if (chatProgress.value < 1f) {
                                         chatProgress.animateTo(
                                             0f,
                                             tween(
@@ -1168,13 +1171,6 @@ class MainActivity : ComponentActivity() {
                             }
                                 },
                                 overlay = {
-                            if (gridTransition.running) {
-                                Box(Modifier.fillMaxSize().pointerInput(gridTransition) {
-                                    awaitPointerEventScope {
-                                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                                    }
-                                })
-                            }
                             if (headerPage == 1) {
                                 val filterFriends = remember(friends, profile) {
                                     val own = profile.takeIf { it.uid.isNotBlank() }?.let {
@@ -1300,6 +1296,7 @@ class MainActivity : ComponentActivity() {
                                                             viewModel = viewModel,
                                                             gridState = homeGridState,
                                                             onMomentClick = { index, id ->
+                                                                gridTransition.finish()
                                                                 gridTransition.begin(id, MomentSurface.Feed)
                                                                 lastViewedMomentId = id
                                                                 widgetTargetId = null
@@ -1400,16 +1397,6 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
-                            // Prevent a second Back or tap from jumping to camera during a pop.
-                            BackHandler(enabled = chatMoving) { }
-                            if (chatMoving) {
-                                Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                            .changes.forEach { it.consume() }
-                                    }
-                                })
-                            }
                             BackHandler(enabled = gridTransition.running && baseInteractive) { gridTransition.finish() }
                             LaunchedEffect(lifecycleState, gridTransition) {
                                 if (!lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) gridTransition.finish()
@@ -1432,15 +1419,6 @@ class MainActivity : ComponentActivity() {
 
                             }
                         }
-                    }
-                    // Block rapid taps on either route while the transition is running.
-                    if (surfaceRoute != targetSurface || surfaceTransition.currentState != surfaceTransition.targetState) {
-                        Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                                    .changes.forEach { it.consume() }
-                            }
-                        })
                     }
                     }
                     }
