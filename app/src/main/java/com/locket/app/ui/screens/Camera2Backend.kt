@@ -26,6 +26,9 @@ import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.ExifInterface
 import android.media.ImageReader
 import android.media.MediaRecorder
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -111,6 +114,7 @@ internal class Camera2Engine(
     private var videoSize = Size(1280, 720)
     private var photoPreviewSize = previewSize
     private var recordingPreviewSize = videoSize
+    private var directSquareAvailable = false
     private var activeArray: Rect? = null
     @Volatile private var exposureIndex = 0
     private var sessionRevision = 0
@@ -447,6 +451,7 @@ internal class Camera2Engine(
     fun startRecording(
         file: File,
         audioEnabled: Boolean,
+        mirrorVideo: Boolean,
         onStarted: () -> Unit,
         onFinalize: (String?) -> Unit
     ) {
@@ -462,72 +467,94 @@ internal class Camera2Engine(
                 finishRecording("cancelled")
                 return@post
             }
-            try {
-                val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(appContext) else @Suppress("DEPRECATION") MediaRecorder()
-                recorder = rec
-                if (audioEnabled) {
-                    rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            // Only try direct square before recording actually starts. A
+            // rejected prepare/session/start retries the existing rectangular
+            // route once, never silently drops a clip already being recorded.
+            fun attempt(direct: Boolean) {
+                if (closed.get() || gen != generation || recordFinalize == null) return
+                val size = if (direct) Size(720, 720) else videoSize
+                fun failed(reason: String) {
+                    if (direct && !closed.get() && gen == generation && recordFinalize != null) {
+                        directSquareAvailable = false // avoid retrying a rejected mode on this lens opening
+                        recordingActive = false
+                        runCatching { session?.stopRepeating() }
+                        runCatching { session?.close() }
+                        session = null
+                        runCatching { recorder?.reset() }
+                        runCatching { recorder?.release() }
+                        recorder = null
+                        file.delete()
+                        Log.w(TAG, "Direct square recording unavailable ($reason); retrying standard recording")
+                        attempt(false)
+                    } else finishRecording(reason)
                 }
-                rec.setVideoSource(MediaRecorder.VideoSource.SURFACE)
-                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                rec.setOutputFile(file.absolutePath)
-                rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-                rec.setVideoSize(videoSize.width, videoSize.height)
-                // Use the same advertised recording range as the capture request.
-                // Keep 30 fps as the ceiling; slower cameras must not be configured
-                // with a nominal encoder rate higher than their selected AE range.
-                val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
-                rec.setVideoFrameRate(recordFps)
-                rec.setVideoEncodingBitRate(videoBitRate(recordFps))
-                if (audioEnabled) {
-                    rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    rec.setAudioEncodingBitRate(128_000)
-                    rec.setAudioSamplingRate(44_100)
-                }
-                rec.setOrientationHint(jpegOrientation())
-                rec.setMaxDuration(MomentVideoLimits.MAX_DURATION_MS.toInt())
-                rec.setMaxFileSize(MomentVideoLimits.MAX_BYTES)
-                rec.setOnInfoListener { _, what, _ ->
-                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
-                        what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED
-                    ) stopRecording(limitReached = true)
-                }
-                rec.setOnErrorListener { _, _, _ -> stopRecording(error = true) }
-                rec.prepare()
-                // Recording needs only two streams; a third high-resolution
-                // JPEG output can exceed the device's stream combination budget.
-                val surfaces = listOfNotNull(previewSurface, rec.surface)
-                createSession(surfaces, gen, recordingPreviewSize) { configured ->
-                    if (!configured) {
-                        finishRecording("session-configuration")
-                        return@createSession
+                try {
+                    val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(appContext) else @Suppress("DEPRECATION") MediaRecorder()
+                    recorder = rec
+                    if (audioEnabled) rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                    rec.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                    rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    rec.setOutputFile(file.absolutePath)
+                    rec.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                    rec.setVideoSize(size.width, size.height)
+                    val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
+                    rec.setVideoFrameRate(recordFps)
+                    // A direct output does not get the usual 4 Mbps SDR export.
+                    rec.setVideoEncodingBitRate(if (direct) 4_000_000 else videoBitRate(recordFps))
+                    if (audioEnabled) {
+                        rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                        rec.setAudioEncodingBitRate(128_000)
+                        rec.setAudioSamplingRate(44_100)
                     }
-                    handler?.post {
-                        if (closed.get() || gen != generation || recorder !== rec) {
-                            return@post
+                    rec.setOrientationHint(jpegOrientation())
+                    rec.setMaxDuration(MomentVideoLimits.MAX_DURATION_MS.toInt())
+                    rec.setMaxFileSize(MomentVideoLimits.MAX_BYTES)
+                    rec.setOnInfoListener { _, what, _ ->
+                        if (recorder === rec && recordingActive &&
+                            (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ||
+                                what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED)
+                        ) stopRecording(limitReached = true)
+                    }
+                    rec.setOnErrorListener { _, _, _ ->
+                        if (recorder === rec && recordingActive) stopRecording(error = true)
+                    }
+                    rec.prepare()
+                    val surfaces = listOfNotNull(previewSurface, rec.surface)
+                    createSession(surfaces, gen, recordingPreviewSize) { configured ->
+                        if (closed.get() || gen != generation || recorder !== rec || recordFinalize == null) return@createSession
+                        if (!configured) {
+                            failed("session-configuration")
+                            return@createSession
                         }
-                        try {
-                            recordingActive = true
-                            val builder = checkNotNull(device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
-                            builder.addTarget(checkNotNull(previewSurface))
-                            builder.addTarget(rec.surface)
-                            applyCommon(builder, recording = true)
-                            checkNotNull(session).setRepeatingRequest(builder.build(), null, handler)
-                            rec.start()
-                            val started = recordStarted
-                            recordStarted = null
-                            if (started != null) textureView.post { if (!closed.get() && recordingActive) started() }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Camera2 recorder start failed", e)
-                            recordingActive = false
-                            finishRecording("recorder-start")
+                        handler?.post {
+                            if (closed.get() || gen != generation || recorder !== rec || recordFinalize == null) return@post
+                            try {
+                                val builder = checkNotNull(device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
+                                builder.addTarget(checkNotNull(previewSurface))
+                                builder.addTarget(rec.surface)
+                                applyCommon(builder, recording = true)
+                                checkNotNull(session).setRepeatingRequest(builder.build(), null, handler)
+                                rec.start()
+                                recordingActive = true
+                                Log.d(TAG, "Recording started: ${size.width}x${size.height}, directSquare=$direct")
+                                val started = recordStarted
+                                recordStarted = null
+                                if (started != null) textureView.post { if (!closed.get() && recordingActive) started() }
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Camera2 recorder start failed", e)
+                                recordingActive = false
+                                failed("recorder-start")
+                            }
                         }
                     }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Camera2 recorder prepare failed", e)
+                    failed("recorder-prepare")
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Camera2 recorder prepare failed", e)
-                finishRecording("recorder-prepare")
             }
+            // Selfie mirroring still requires a pixel transform, so keep the
+            // established path for mirrored recordings.
+            attempt(directSquareAvailable && !mirrorVideo)
         }
     }
 
@@ -672,6 +699,25 @@ internal class Camera2Engine(
                 photoPreviewSize = previewSize
                 recordingPreviewSize = if (!highQualityStill && extensionSpec == null) photoPreviewSize
                     else matchedPreview ?: photoPreviewSize
+                // For a landscape sensor, a preview aspect between square
+                // and the active array aspect can show the same center-square
+                // sensor region as a square recorder. Do not change the
+                // preview buffer or narrow its FOV just to enable direct mode.
+                val array = activeArray
+                val sensorAspect = if (array != null && array.height() > 0)
+                    array.width().toDouble() / array.height() else 0.0
+                val previewAspect = recordingPreviewSize.width.toDouble() / recordingPreviewSize.height
+                val square = Size(720, 720)
+                val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
+                directSquareAvailable = !highQualityStill && extensionSpec == null &&
+                    photoPreviewSize == recordingPreviewSize &&
+                    previewAspect >= 1.0 && previewAspect <= sensorAspect + 0.001 &&
+                    videoOptions.orEmpty().contains(square) &&
+                    runCatching {
+                        val minDuration = map.getOutputMinFrameDuration(MediaRecorder::class.java, square)
+                        (minDuration == 0L || minDuration <= 1_000_000_000L / recordFps + 1_000_000L) &&
+                            supportsSquareAvc(recordFps)
+                    }.getOrDefault(false)
                 val texture = textureView.surfaceTexture
                     ?: run {
                         fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
@@ -1039,6 +1085,16 @@ internal class Camera2Engine(
             }
         ) ?: Size(targetWidth, targetHeight)
     }
+
+    private fun supportsSquareAvc(frameRate: Int): Boolean =
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
+            codec.isEncoder && runCatching {
+                val caps = codec.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
+                    caps.videoCapabilities.areSizeAndRateSupported(720, 720, frameRate.toDouble()) &&
+                    caps.videoCapabilities.bitrateRange.contains(4_000_000)
+            }.getOrDefault(false)
+        }
 
     private fun videoBitRate(frameRate: Int): Int {
         val pixels = videoSize.width.toLong() * videoSize.height

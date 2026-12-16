@@ -1,2 +1,2 @@
-Build Dev: verify camera video normalization, adaptive preview FPS and still fallback
-Source: bba95fab4f7a8365a7bd649695edc14899b4c12f
+Build Dev: Camera2 direct square recording with standard fallback
+Source: 5d224a6db933856d0b22cb63da9da517d696f62b

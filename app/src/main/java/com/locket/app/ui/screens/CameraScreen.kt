@@ -1245,6 +1245,7 @@ fun CameraScreen(
                 audioEnabled = hasAudioPermission &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED,
+                mirrorVideo = mirrorVideo,
                 onStarted = {
                     recordingStartedAt = SystemClock.elapsedRealtime()
                     if (!holdingShutter) engine.stopRecording()
