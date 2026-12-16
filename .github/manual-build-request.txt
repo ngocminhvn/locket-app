@@ -1,2 +1,2 @@
-Build Dev: fix chat route display metrics compilation
-Base: e315a097fb8c38457c608f18205d699aa46d5db3
+Build Dev: retain Home grid across tab swipes and keep photo taps in place
+Base: 86aa61439e569af29e918f75b9e582baf9a312e6

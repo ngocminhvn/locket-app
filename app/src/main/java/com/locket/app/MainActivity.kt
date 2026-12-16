@@ -453,6 +453,11 @@ class MainActivity : ComponentActivity() {
                 }
                 // Keep saved tab state scoped to the active account.
                 val gridOwner by viewModel.currentUser.collectAsStateWithLifecycle()
+                // Grid is a retained Home surface, not a fourth horizontal tab.
+                var retainedHomeGrid by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(false) }
+                SideEffect {
+                    if (mainTab == 1) retainedHomeGrid = currentScreen == "grid"
+                }
                 val tabStateHolder = key(gridOwner.uid) { rememberSaveableStateHolder() }
                 // Keep the photo grid's scroll position alive across route changes.
                 // A different account or friend filter starts with a fresh position.
@@ -758,6 +763,7 @@ class MainActivity : ComponentActivity() {
                         }
                         currentScreen in listOf("history", "camera", "feed", "grid", "chat", "chat_detail", "group_detail") -> {
                             val isGrid = currentScreen == "grid"
+                            val homeGridShown = isGrid || (mainTab != 1 && retainedHomeGrid)
                             val chatRoute = when {
                                 targetSurface != "base" -> "none"
                                 currentScreen == "chat_detail" && activeChatFriend != null -> "direct"
@@ -963,7 +969,11 @@ class MainActivity : ComponentActivity() {
                                     if (baseRouteActive && routeTab >= 0 && page != routeTab) {
                                         // Returning horizontally restores the retained Home page.
                                         // Do not clear its filter or reset the vertical Moment pager.
-                                        currentScreen = if (page == 1 && homeNavFeed) "feed" else tabRoutes[page]
+                                        currentScreen = when {
+                                            page == 1 && retainedHomeGrid -> "grid"
+                                            page == 1 && homeNavFeed -> "feed"
+                                            else -> tabRoutes[page]
+                                        }
                                     }
                                 }
                             }
@@ -987,7 +997,7 @@ class MainActivity : ComponentActivity() {
                             // The glass API accepts a whole index. Move its lens at
                             // the same page midpoint used by the header and side actions.
                             val headerPage = pager.currentPage
-                            val feedChrome = isGrid || homeNavFeed
+                            val feedChrome = homeGridShown || homeNavFeed
                             fun returnToViewedMoment() {
                                 if (gridTransition.running) return
                                 gridTransition.begin(lastViewedMomentId, MomentSurface.Feed)
@@ -1006,13 +1016,14 @@ class MainActivity : ComponentActivity() {
                                     gridTransition.begin(lastViewedMomentId, MomentSurface.Grid)
                                 }
                                 homeFilterOpen = false
+                                retainedHomeGrid = true
                                 currentScreen = "grid"
                             }
                             // Shared chrome fades on the same 150 ms clock as
                             // the camera review chrome instead of popping out
                             // in one frame when review opens or closes.
-                            val topChromeVisible = isGrid || headerPage != 1 || homeNavVisible || homeFilterOpen
-                            val bottomChromeVisible = isGrid || !homeSettled || homeNavVisible
+                            val topChromeVisible = homeGridShown || headerPage != 1 || homeNavVisible || homeFilterOpen
+                            val bottomChromeVisible = homeGridShown || !homeSettled || homeNavVisible
                             // Hide the retained layer via its render properties, not
                             // by omitting drawContent (which can invalidate child
                             // display lists). Reveal it on the very first back frame.
@@ -1045,7 +1056,7 @@ class MainActivity : ComponentActivity() {
                                                 else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                             showDropdownArrow = feedChrome,
                                             showLeadingAction = true,
-                                            onLeadingBack = if (isGrid) { {
+                                            onLeadingBack = if (homeGridShown) { {
                                                 if (!pager.isScrollInProgress) returnToViewedMoment()
                                             } } else null,
                                             onSpeakerClick = {
@@ -1055,7 +1066,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onTitleClick = { if (!pager.isScrollInProgress) {
-                                                if (isGrid || homeVerticalProgress() >= 0.999f) {
+                                                if (homeGridShown || homeVerticalProgress() >= 0.999f) {
                                                     if (feedChrome) homeFilterOpen = !homeFilterOpen else showFriendsScreen = true
                                                 }
                                             } },
@@ -1064,8 +1075,8 @@ class MainActivity : ComponentActivity() {
                                             ambientBase = mainAmbient.top,
                                             showAvatar = false,
                                             transitionProgress = headerProgress,
-                                            titleContentProgress = { if (isGrid) 1f else 0.65f + 0.35f * homeVerticalProgress() },
-                                            homeFeedFraction = if (isGrid) null else { { homeChromeMotion.feedFraction?.invoke() ?: if (feedChrome) 1f else 0f } },
+                                            titleContentProgress = { if (homeGridShown) 1f else 0.65f + 0.35f * homeVerticalProgress() },
+                                            homeFeedFraction = if (homeGridShown) null else { { homeChromeMotion.feedFraction?.invoke() ?: if (feedChrome) 1f else 0f } },
                                             homeAmbientColor = { homeChromeMotion.palette?.invoke()?.top ?: mainAmbient.top },
                                             leadingContainerProgress = headerProgress,
                                             leadingIconProgress = { 1f }
@@ -1110,8 +1121,15 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onShutterClick = {
                                             if (homeFilterOpen || pager.isScrollInProgress) return@FeedBottomBar
-                                            if (isGrid) {
-                                                returnToViewedMoment()
+                                            if (isGrid && homeSettled) {
+                                                // Explicit Home reselect leaves the grid for the camera.
+                                                retainedHomeGrid = false
+                                                homeNavFeed = false
+                                                homeNavVisible = true
+                                                homeTabSwipeEnabled = true
+                                                viewModel.setReplyToFriend(null)
+                                                viewModel.selectFriend(null)
+                                                currentScreen = "camera"
                                             } else if (homeSettled && mainTab == 1) {
                                                 // Only a second tap on the already active Home tab
                                                 // requests the camera from the retained Moment.
@@ -1119,7 +1137,11 @@ class MainActivity : ComponentActivity() {
                                             } else {
                                                 // First tap only selects Home, preserving its
                                                 // current Moment, friend filter and scroll anchor.
-                                                currentScreen = if (homeNavFeed) "feed" else "camera"
+                                                currentScreen = when {
+                                                    retainedHomeGrid -> "grid"
+                                                    homeNavFeed -> "feed"
+                                                    else -> "camera"
+                                                }
                                             }
                                         },
                                         onChatClick = {
@@ -1129,7 +1151,7 @@ class MainActivity : ComponentActivity() {
                                         currentScreen = tabRoutes[headerPage],
                                         ambientBase = chatRouteColors.palette().bottom,
                                         strongAmbientTint = headerPage == 1 && feedChrome,
-                                        showSideActions = !isGrid && headerPage == 1 && feedChrome,
+                                        showSideActions = !homeGridShown && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
                                         newMoments = newMoments,
                                         showNewChatAction = headerPage == 2,
@@ -1137,10 +1159,10 @@ class MainActivity : ComponentActivity() {
                                         // Each action follows its own page. An outgoing
                                         // Home action must never inherit Chat's fade-in.
                                         sideTransitionProgress = {
-                                            headerProgress() * if (isGrid) 1f else homeVerticalProgress()
+                                            headerProgress() * if (homeGridShown) 1f else homeVerticalProgress()
                                         },
                                         chatSideTransitionProgress = headerProgress,
-                                        sideActionsEnabled = !homeFilterOpen && !pager.isScrollInProgress && (isGrid || headerPage != 1 || homeChromeReady),
+                                        sideActionsEnabled = !homeFilterOpen && !pager.isScrollInProgress && (homeGridShown || headerPage != 1 || homeChromeReady),
                                         sideActionsFollowingPager = pager.isScrollInProgress
                                     )
                                 }
@@ -1180,7 +1202,8 @@ class MainActivity : ComponentActivity() {
                                     chatRouteColors.palette(home)
                                 },
                                 beyondViewportPageCount = 1,
-                                userScrollEnabled = baseInteractive && !gridTransition.running && !isGrid && (pager.settledPage != 1 || homeTabSwipeEnabled),
+                                userScrollEnabled = baseInteractive && !gridTransition.running && !homeFilterOpen &&
+                                    (pager.settledPage != 1 || homeGridShown || homeTabSwipeEnabled),
                                 flingBehavior = locketPagerFling(pager),
                                 overscrollEffect = null
                             ) { page ->
@@ -1215,7 +1238,7 @@ class MainActivity : ComponentActivity() {
                                             // Only bind the camera when its page is actually being displayed.
                                             // Prefetched but invisible pages must not keep the hardware open.
                                             Box(Modifier.fillMaxSize()) {
-                                                if (!isGrid || gridTransition.collapsing) {
+                                                if (!homeGridShown || gridTransition.collapsing) {
                                                     key(widgetHomeGeneration) {
                                                         HomePagerScreen(
                                                             viewModel = viewModel,
@@ -1234,8 +1257,8 @@ class MainActivity : ComponentActivity() {
                                                             onTabSwipeEnabledChange = { enabled ->
                                                                 if (pager.settledPage == 1 || pager.currentPage == 1) homeTabSwipeEnabled = enabled
                                                             },
-                                                            tabActive = tabActive && !isGrid,
-                                                            tabVisible = mediaActive && !baseCovered && !isGrid,
+                                                            tabActive = tabActive && !homeGridShown,
+                                                            tabVisible = mediaActive && !baseCovered && !homeGridShown,
                                                             onNavigationState = { visible, feed ->
                                                                 homeNavVisible = visible
                                                                 homeNavFeed = feed
@@ -1265,7 +1288,7 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                     }
                                                 }
-                                                if (isGrid || gridTransition.expanding) {
+                                                if (homeGridShown || gridTransition.expanding) {
                                                     Box(Modifier.fillMaxSize().graphicsLayer {
                                                         val t = gridTransition.progress.coerceIn(0f, 1f)
                                                         alpha = when {

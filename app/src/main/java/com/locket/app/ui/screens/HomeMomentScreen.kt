@@ -91,7 +91,6 @@ fun HomeMomentScreen(
 ) {
     val context = LocalContext.current
     val gridTransition = LocalMomentGridTransition.current
-    val friends by viewModel.friends.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val momentViewCounts by viewModel.momentViewCounts.collectAsStateWithLifecycle()
 
@@ -144,26 +143,9 @@ fun HomeMomentScreen(
                     .background(Color(0xFF1E1E1E))
                     .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
                         onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
-                        onClick = {
-                        if (pinching) {
-                            photoZoom.release()
-                            return@combinedClickable
-                        }
-                        // Bam 1 lan vao moment = tra loi bang anh: mo camera, nguoi nhan
-                        // mac dinh la chu cua moment nay. Khong doi moment bang bam nua
-                        // (app goc khong lam vay); doi moment bang loc ban be / xem lich su.
-                        val moment = currentMoment
-                        if (moment != null && moment.userUid != currentUser.uid) {
-                            val target = friends.firstOrNull { it.uid == moment.userUid }
-                                ?: Friend(
-                                    uid = moment.userUid,
-                                    username = moment.userUid,
-                                    displayName = moment.userName.ifBlank { moment.userUid }
-                                )
-                            viewModel.setReplyToFriend(target)
-                            onNavigate("camera")
-                        }
-                    }) else Modifier)
+                        // A single photo tap must not navigate away from the Moment.
+                        onClick = { if (pinching) photoZoom.release() }
+                    ) else Modifier)
             ) {
                 if (currentMoment != null) {
                     val videoUrl = currentMoment.videoUrl
