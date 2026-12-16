@@ -211,16 +211,24 @@ internal fun locketHorizontalRoute(forward: Boolean): ContentTransform {
 }
 
 /**
- * Chat push/pop uses a short ease-out with a retained list underneath.
+ * Chat push/pop slides adjacent full-width pages with an ease-out quad curve
+ * whose duration scales with screen width (gm3.b in original).
  * Gesture completion scales with the remaining distance, not the full route.
  */
-internal const val LOCKET_CHAT_OPEN_MS = 200
-internal const val LOCKET_CHAT_CLOSE_MS = 185
+internal fun locketChatRouteDurationMs(widthPixels: Int, densityDpi: Int): Int {
+    if (widthPixels <= 0 || densityDpi <= 0) return 185
+    val scaled = kotlin.math.ceil(widthPixels * 25.0 / densityDpi)
+    return kotlin.math.ceil(scaled / 0.3356).toInt().coerceAtLeast(1)
+}
 
-internal fun locketChatGestureFinishMs(remainingFraction: Float, cancelled: Boolean): Int {
-    val fullDuration = if (cancelled) 160 else LOCKET_CHAT_CLOSE_MS
+internal fun locketChatGestureFinishMs(
+    remainingFraction: Float,
+    fullDurationMs: Int,
+    cancelled: Boolean
+): Int {
+    val fullDuration = if (cancelled) minOf(160, fullDurationMs) else fullDurationMs
     return (fullDuration * remainingFraction.coerceIn(0f, 1f)).toInt()
-        .coerceIn(60, fullDuration)
+        .coerceIn(minOf(60, fullDuration), fullDuration)
 }
 
 internal val LocketChatRouteEasing =

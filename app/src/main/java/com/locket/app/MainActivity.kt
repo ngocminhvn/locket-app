@@ -45,9 +45,8 @@ import com.locket.app.ui.components.LocketTopBar
 import com.locket.app.ui.components.animateLocketPage
 import com.locket.app.ui.components.locketPagerFling
 import com.locket.app.ui.components.locketHorizontalRoute
-import com.locket.app.ui.components.LOCKET_CHAT_OPEN_MS
-import com.locket.app.ui.components.LOCKET_CHAT_CLOSE_MS
 import com.locket.app.ui.components.locketChatGestureFinishMs
+import com.locket.app.ui.components.locketChatRouteDurationMs
 import com.locket.app.ui.components.LocketChatRouteEasing
 import com.locket.app.ui.components.LocketMicroMotion
 import com.locket.app.ui.components.locketHeaderTransition
@@ -762,9 +761,13 @@ class MainActivity : ComponentActivity() {
                                 else -> "none"
                             }
                             // One progress drives push, pop and system back gestures.
-                            // The list moves only 23% of its width beneath the opaque
-                            // detail; frame updates stay in graphicsLayer. Keep both
-                            // trees retained, and defer opening until the first frame.
+                            // Adjacent full-width pages slide together with no parallax;
+                            // frame updates stay in graphicsLayer. Keep both trees retained,
+                            // and defer opening until the first frame.
+                            val chatRouteDurationMs = remember(context) {
+                                val dm = context.resources.displayMetrics
+                                locketChatRouteDurationMs(dm.widthPixels, dm.densityDpi)
+                            }
                             val chatProgress = remember {
                                 Animatable(if (chatRoute == "none") 0f else 1f)
                             }
@@ -823,7 +826,11 @@ class MainActivity : ComponentActivity() {
                                             chatProgress.animateTo(
                                                 1f,
                                                 tween(
-                                                    locketChatGestureFinishMs(1f - chatProgress.value, cancelled = true),
+                                                    locketChatGestureFinishMs(
+                                                        1f - chatProgress.value,
+                                                        chatRouteDurationMs,
+                                                        cancelled = true
+                                                    ),
                                                     easing = LocketChatRouteEasing
                                                 )
                                             )
@@ -841,7 +848,7 @@ class MainActivity : ComponentActivity() {
                                         if (chatProgress.value == 0f) withFrameNanos { }
                                         chatProgress.animateTo(
                                             1f,
-                                            tween(LOCKET_CHAT_OPEN_MS, easing = LocketChatRouteEasing)
+                                            tween(chatRouteDurationMs, easing = LocketChatRouteEasing)
                                         )
                                     }
                                     chatAnimating = false
@@ -861,14 +868,18 @@ class MainActivity : ComponentActivity() {
                                         chatProgress.animateTo(
                                             0f,
                                             tween(
-                                                locketChatGestureFinishMs(chatProgress.value, cancelled = false),
+                                                locketChatGestureFinishMs(
+                                                    chatProgress.value,
+                                                    chatRouteDurationMs,
+                                                    cancelled = false
+                                                ),
                                                 easing = LocketChatRouteEasing
                                             )
                                         )
                                     } else {
                                         chatProgress.animateTo(
                                             0f,
-                                            tween(LOCKET_CHAT_CLOSE_MS, easing = LocketChatRouteEasing)
+                                            tween(chatRouteDurationMs, easing = LocketChatRouteEasing)
                                         )
                                     }
                                     retainedChatRoute = "none"
@@ -1005,7 +1016,7 @@ class MainActivity : ComponentActivity() {
                                 .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
                                 .graphicsLayer {
                                     val fraction = chatProgress.value
-                                    translationX = -size.width * 0.23f * fraction
+                                    translationX = -size.width * fraction
                                     alpha = if (fraction >= 1f) 0f else 1f
                                 }) {
                             LocketScaffold(
@@ -1306,7 +1317,7 @@ class MainActivity : ComponentActivity() {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
-                                    shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
+                                    alpha = if (fraction <= 0f) 0f else 1f
                                 }.chatRouteBackground(chatRouteColors)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
@@ -1330,7 +1341,7 @@ class MainActivity : ComponentActivity() {
                                 Box(Modifier.fillMaxSize().graphicsLayer {
                                     val fraction = chatProgress.value
                                     translationX = size.width * (1f - fraction)
-                                    shadowElevation = if (fraction > 0f && fraction < 1f) 6.dp.toPx() else 0f
+                                    alpha = if (fraction <= 0f) 0f else 1f
                                 }.chatRouteBackground(chatRouteColors)
                                     .pointerInput(Unit) {
                                         // Own the full overlay hit area, without consuming child gestures.
