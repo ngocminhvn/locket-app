@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,6 +106,14 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
         else if (targetUrl != null) runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     } else Modifier
+    val credits = remember(moment.overlaysJson, data?.kind) {
+        if (data?.kind != "music") null else {
+            val payload = CaptionOverlays.obj(CaptionOverlays.obj(CaptionOverlays.first(moment.overlaysJson), "data"), "payload")
+            val song = CaptionOverlays.string(payload, "song_title").take(4096)
+            val artist = CaptionOverlays.string(payload, "artist").take(4096)
+            if (song.isNotBlank() && artist.isNotBlank()) song to artist else null
+        }
+    }
     val poll = remember(moment.id, moment.overlaysJson) { CaptionOverlays.pollOptions(moment) }
     if (poll != null) {
         Column(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
@@ -120,12 +131,12 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
                 }
             }
         }
-    } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
+    } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action), credits)
     if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
 }
 
 @Composable
-internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier: Modifier = Modifier) {
+internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier: Modifier = Modifier, musicCredits: Pair<String, String>? = null) {
     val type = data?.kind
     val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
@@ -169,16 +180,16 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         Box(bounded.clip(shape)) {
             MediaAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            PillContent(data, type, label, foreground, Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+            PillContent(data, type, label, foreground, Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp), musicCredits)
         }
         return
     }
     PillContent(data, type, label, foreground,
-        surface.weatherDecoration(data).heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+        surface.weatherDecoration(data).heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp), musicCredits)
 }
 
 @Composable
-private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier) {
+private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier, musicCredits: Pair<String, String>?) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val name = data?.iconData.orEmpty()
@@ -209,11 +220,21 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
             else Icon(vector, null, modifier = Modifier.size(21.dp), tint = tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
-            "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(21.dp),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(21.dp).clip(RoundedCornerShape(if (type == "music") 3.dp else 0.dp)),
+                    contentScale = if (type == "music") androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit)
             else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(21.dp))
         }
-        Text(label, color = foreground, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
+        if (type == "music" && musicCredits != null) {
+            val styled = remember(musicCredits, foreground) {
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = foreground, fontWeight = FontWeight.Bold)) { append(musicCredits.first) }
+                    append("  ")
+                    withStyle(SpanStyle(color = foreground.copy(alpha = 0.68f), fontWeight = FontWeight.SemiBold)) { append(musicCredits.second) }
+                }
+            }
+            Text(styled, fontSize = 17.sp, lineHeight = 24.sp, maxLines = data?.maxLines ?: 1,
+                overflow = TextOverflow.Ellipsis)
+        } else Text(label, color = foreground, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
             maxLines = data?.maxLines ?: 4,
             overflow = TextOverflow.Ellipsis)
     }

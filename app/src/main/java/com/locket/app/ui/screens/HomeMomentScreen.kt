@@ -191,43 +191,66 @@ fun HomeMomentScreen(
 
             }
 
-            Spacer(modifier = Modifier.height(25.dp))
-
-            // Identity and music source are derived from existing profile/overlay data.
-            if (currentMoment != null) {
-                val own = currentMoment.userUid == currentUser.uid
-                val name = if (own) currentUser.displayName.ifBlank { currentUser.username }
-                    else currentMoment.userName.trim()
-                val overlay = currentMoment.overlay
-                val provider = remember(overlay) {
-                    if (overlay?.kind != "music") null
-                    else if (SpotifyCaptionSource.canonicalTrack(overlay.spotifyUrl) != null) "Spotify"
-                    else if (overlay.linkUrl.isNotBlank()) "Apple Music"
-                    else null
-                }
-                Row(
-                    modifier = Modifier.alpha(if (pinching) 0f else 1f).padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(LocketAvatarBg),
-                        contentAlignment = Alignment.Center) {
-                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
-                            name = name, uid = currentMoment.userUid)
-                    }
-                    Column(Modifier.weight(1f, fill = false)) {
-                        Text(name.ifBlank { if (own) "Bạn" else currentMoment.userUid },
-                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val age = momentAge(currentMoment.timestampSeconds)
-                        Text(if (own) "Bạn • $age" else age,
-                            color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (provider != null) {
-                        Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.4f)))
-                        Text(provider, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+            // A fixed metadata slot prevents the square photo from moving
+            // when switching between the compact byline and music attribution.
+            Spacer(Modifier.height(15.dp))
+            Box(Modifier.fillMaxWidth().height(44.dp).alpha(if (pinching) 0f else 1f),
+                contentAlignment = Alignment.Center) {
+                if (currentMoment != null) {
+                    val own = currentMoment.userUid == currentUser.uid
+                    val name = if (own) currentUser.displayName.ifBlank { currentUser.username }
+                        else currentMoment.userName.trim()
+                    val age = momentAge(currentMoment.timestampSeconds)
+                    val overlay = currentMoment.overlay
+                    if (overlay?.kind == "music") {
+                        val provider = remember(overlay) {
+                            if (SpotifyCaptionSource.canonicalTrack(overlay.spotifyUrl) != null) "Spotify"
+                            else if (runCatching {
+                                val uri = java.net.URI(overlay.linkUrl)
+                                val host = uri.host.orEmpty()
+                                uri.scheme == "https" && uri.userInfo == null &&
+                                    (host == "music.apple.com" || host.endsWith(".music.apple.com"))
+                            }.getOrDefault(false)) "Apple Music" else null
+                        }
+                        Row(Modifier.padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
+                                contentAlignment = Alignment.Center) {
+                                AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
+                                    name = name, uid = currentMoment.userUid)
+                            }
+                            Column(Modifier.weight(1f, fill = false)) {
+                                Text(name.ifBlank { if (own) "Bạn" else currentMoment.userUid },
+                                    color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (own) "Bạn • $age" else age,
+                                    color = Color.White.copy(alpha = 0.44f), fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (provider != null) {
+                                Box(Modifier.width(2.dp).height(16.dp).clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.44f)))
+                                Text(provider, color = Color.White.copy(alpha = 0.55f), fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    } else {
+                        Row(Modifier.padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!own) Box(Modifier.size(27.dp).clip(CircleShape).background(LocketAvatarBg),
+                                contentAlignment = Alignment.Center) {
+                                AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
+                                    name = name, uid = currentMoment.userUid)
+                            }
+                            Text(if (own) "Bạn" else name.substringBefore(' ').ifBlank { currentMoment.userUid },
+                                modifier = Modifier.weight(1f, fill = false),
+                                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(age, color = Color.White.copy(alpha = 0.44f),
+                                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -432,10 +455,10 @@ internal fun MomentReactionBar(
                 fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
-        for (emoji in listOf("🔥", "😍", "💛")) {
+        for (emoji in listOf("💛", "😍", "🔥")) {
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(enabled = canReply) { react(emoji) },
                 contentAlignment = Alignment.Center) {
-                Text(emoji, fontSize = 30.sp)
+                Text(emoji, fontSize = 28.sp)
             }
         }
         IconButton(onClick = { showEmoji = true }, enabled = canReply,
