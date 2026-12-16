@@ -1,2 +1,2 @@
-Build Dev: normalize GPU recording timestamps and reject invalid optimized routes
-Source: 43221ee6bc63e9f96cd8dedb49212513b56b8f59
+Build Dev: Locket original UI and motion alignment (chat push/pop, A1, A5, mode selector, A6, A7)
+Source: 4461bf5946f3bef326be0d1733484e4adf061cf2
