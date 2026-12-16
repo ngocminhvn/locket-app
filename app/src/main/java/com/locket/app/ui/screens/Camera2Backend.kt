@@ -115,6 +115,11 @@ internal class Camera2Engine(
     private var photoPreviewSize = previewSize
     private var recordingPreviewSize = videoSize
     private var directSquareAvailable = false
+    private var gpuInputSize: Size? = null
+    private var gpuSquareRejected = false
+    private var squareBridge: SquareVideoGlBridge? = null
+    private fun recordingTarget(): Surface? = squareBridge?.inputSurface ?: recorder?.surface
+    private fun releaseSquareBridge() { squareBridge?.close(); squareBridge = null }
     private var activeArray: Rect? = null
     @Volatile private var exposureIndex = 0
     private var sessionRevision = 0
@@ -186,6 +191,9 @@ internal class Camera2Engine(
             recordStarted = null
             val wasRecording = recordingActive
             recordingActive = false
+            squareBridge?.stop()
+            runCatching { session?.stopRepeating() }
+            releaseSquareBridge()
             runCatching { if (wasRecording) recorder?.stop() }
             runCatching { recorder?.reset() }
             runCatching { recorder?.release() }
@@ -320,7 +328,7 @@ internal class Camera2Engine(
             runCatching {
                 val builder = dev.createCaptureRequest(if (recordingActive) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 previewSurface?.let { builder.addTarget(it) }
-                if (recordingActive) recorder?.surface?.let { builder.addTarget(it) }
+                if (recordingActive) recordingTarget()?.let { builder.addTarget(it) }
                 meteringRegion = region
                 applyCommon(builder, recording = recordingActive)
                 if (maxAf > 0 && chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
@@ -467,25 +475,31 @@ internal class Camera2Engine(
                 finishRecording("cancelled")
                 return@post
             }
-            // Only try direct square before recording actually starts. A
-            // rejected prepare/session/start retries the existing rectangular
-            // route once, never silently drops a clip already being recorded.
-            fun attempt(direct: Boolean) {
+            // Only switch paths before the recorder actually starts. GPU mode
+            // is automatically eligible for ordinary rear SDR capture.
+            val gpuEligible = !frontCamera && !mirrorVideo && !gpuSquareRejected &&
+                gpuInputSize != null && !highQualityStill && extensionSpec == null &&
+                runCatching { supportsSquareAvc(fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30) }.getOrDefault(false)
+            // 0 = standard, 1 = direct HAL square, 2 = EGL square.
+            fun attempt(mode: Int) {
                 if (closed.get() || gen != generation || recordFinalize == null) return
-                val size = if (direct) Size(720, 720) else videoSize
+                val direct = mode == 1
+                val gpu = mode == 2
+                val size = if (mode != 0) Size(720, 720) else videoSize
                 fun failed(reason: String) {
-                    if (direct && !closed.get() && gen == generation && recordFinalize != null) {
-                        directSquareAvailable = false // avoid retrying a rejected mode on this lens opening
+                    if (mode != 0 && !closed.get() && gen == generation && recordFinalize != null) {
+                        if (direct) directSquareAvailable = false else gpuSquareRejected = true
                         recordingActive = false
                         runCatching { session?.stopRepeating() }
                         runCatching { session?.close() }
                         session = null
+                        releaseSquareBridge()
                         runCatching { recorder?.reset() }
                         runCatching { recorder?.release() }
                         recorder = null
                         file.delete()
-                        Log.w(TAG, "Direct square recording unavailable ($reason); retrying standard recording")
-                        attempt(false)
+                        Log.w(TAG, "Square recording mode $mode unavailable ($reason); retrying compatible route")
+                        attempt(if (direct && gpuEligible) 2 else 0)
                     } else finishRecording(reason)
                 }
                 try {
@@ -500,7 +514,7 @@ internal class Camera2Engine(
                     val recordFps = fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30
                     rec.setVideoFrameRate(recordFps)
                     // A direct output does not get the usual 4 Mbps SDR export.
-                    rec.setVideoEncodingBitRate(if (direct) 4_000_000 else videoBitRate(recordFps))
+                    rec.setVideoEncodingBitRate(if (mode != 0) 4_000_000 else videoBitRate(recordFps))
                     if (audioEnabled) {
                         rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                         rec.setAudioEncodingBitRate(128_000)
@@ -519,7 +533,15 @@ internal class Camera2Engine(
                         if (recorder === rec && recordingActive) stopRecording(error = true)
                     }
                     rec.prepare()
-                    val surfaces = listOfNotNull(previewSurface, rec.surface)
+                    if (gpu) {
+                        squareBridge = SquareVideoGlBridge(checkNotNull(gpuInputSize), rec.surface, checkNotNull(handler)) { failure ->
+                            Log.w(TAG, "GPU square recording failed", failure)
+                            gpuSquareRejected = true
+                            if (recorder === rec && recordingActive) stopRecording(error = true)
+                        }
+                    }
+                    val target = checkNotNull(recordingTarget())
+                    val surfaces = listOfNotNull(previewSurface, target)
                     createSession(surfaces, gen, recordingPreviewSize) { configured ->
                         if (closed.get() || gen != generation || recorder !== rec || recordFinalize == null) return@createSession
                         if (!configured) {
@@ -531,12 +553,20 @@ internal class Camera2Engine(
                             try {
                                 val builder = checkNotNull(device).createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                                 builder.addTarget(checkNotNull(previewSurface))
-                                builder.addTarget(rec.surface)
+                                builder.addTarget(target)
                                 applyCommon(builder, recording = true)
                                 checkNotNull(session).setRepeatingRequest(builder.build(), null, handler)
                                 rec.start()
                                 recordingActive = true
-                                Log.d(TAG, "Recording started: ${size.width}x${size.height}, directSquare=$direct")
+                                squareBridge?.start()
+                                if (gpu) handler?.postDelayed({
+                                    val bridge = squareBridge
+                                    if (recorder === rec && recordingActive && bridge != null && !bridge.hasFrame) {
+                                        gpuSquareRejected = true
+                                        stopRecording(error = true)
+                                    }
+                                }, 2000L)
+                                Log.d(TAG, "Recording started: ${size.width}x${size.height}, mode=$mode")
                                 val started = recordStarted
                                 recordStarted = null
                                 if (started != null) textureView.post { if (!closed.get() && recordingActive) started() }
@@ -554,7 +584,7 @@ internal class Camera2Engine(
             }
             // Selfie mirroring still requires a pixel transform, so keep the
             // established path for mirrored recordings.
-            attempt(directSquareAvailable && !mirrorVideo)
+            attempt(if (directSquareAvailable && !mirrorVideo) 1 else if (gpuEligible) 2 else 0)
         }
     }
 
@@ -565,6 +595,7 @@ internal class Camera2Engine(
             val wasActive = recordingActive
             recordingActive = false
             var stopError = error
+            squareBridge?.stop()
             if (wasActive) {
                 // Stop feeding the recorder surface before finalizing its muxer.
                 // In-flight frames may drain normally; don't abort the capture queue.
@@ -575,6 +606,11 @@ internal class Camera2Engine(
                     // stop() throws when no valid frames were recorded.
                     stopError = true
                 }
+            }
+            if (squareBridge != null) {
+                runCatching { session?.close() }
+                session = null
+                releaseSquareBridge()
             }
             runCatching { recorder?.reset() }
             runCatching { recorder?.release() }
@@ -606,6 +642,12 @@ internal class Camera2Engine(
         recordFinalize = null
         recordStarted = null
         if (error != null) {
+            if (squareBridge != null) {
+                runCatching { session?.stopRepeating() }
+                runCatching { session?.close() }
+                session = null
+                releaseSquareBridge()
+            }
             runCatching { recorder?.reset() }
             runCatching { recorder?.release() }
             recorder = null
@@ -718,6 +760,21 @@ internal class Camera2Engine(
                         (minDuration == 0L || minDuration <= 1_000_000_000L / recordFps + 1_000_000L) &&
                             supportsSquareAvc(recordFps)
                     }.getOrDefault(false)
+                // Choose a bounded same-aspect PRIVATE source for EGL so
+                // the center crop matches the existing viewfinder geometry.
+                gpuInputSize = if (!highQualityStill && extensionSpec == null &&
+                    photoPreviewSize == recordingPreviewSize) {
+                    previewOptions.orEmpty().filter { size ->
+                        minOf(size.width, size.height) >= 720 &&
+                            size.width.toLong() * size.height <= 2_100_000L &&
+                            size.width.toLong() * recordingPreviewSize.height ==
+                                recordingPreviewSize.width.toLong() * size.height &&
+                            runCatching {
+                                val duration = map.getOutputMinFrameDuration(SurfaceTexture::class.java, size)
+                                duration == 0L || duration <= 1_000_000_000L / recordFps + 1_000_000L
+                            }.getOrDefault(false)
+                    }.minByOrNull { it.width.toLong() * it.height }
+                } else null
                 val texture = textureView.surfaceTexture
                     ?: run {
                         fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
@@ -939,7 +996,7 @@ internal class Camera2Engine(
             runCatching {
                 val builder = dev.createCaptureRequest(if (recording) CameraDevice.TEMPLATE_RECORD else CameraDevice.TEMPLATE_PREVIEW)
                 builder.addTarget(surface)
-                if (recording) builder.addTarget(checkNotNull(recorder).surface)
+                if (recording) builder.addTarget(checkNotNull(recordingTarget()))
                 applyCommon(builder, recording = recording)
                 sess.setRepeatingRequest(builder.build(), null, worker)
             }.onFailure { Log.w(TAG, "Camera2 repeating request failed", it) }
