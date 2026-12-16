@@ -229,17 +229,20 @@ internal fun GroupMemberGridItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val ringProgress = rememberLocketSelection(selected)
-        Box(modifier = Modifier.size(88.dp).locketSelectionRing(
-            ringProgress, LocketYellow, if (ringOnly) 2.5.dp else 3.dp
+        // Match the original new-chat picker: a pronounced yellow ring and
+        // a visible gap around the selected avatar. Keep other pickers intact.
+        val avatarSize = if (ringOnly) 90.dp else 88.dp
+        Box(modifier = Modifier.size(avatarSize).locketSelectionRing(
+            ringProgress, LocketYellow, if (ringOnly) 4.25.dp else 3.dp
         )) {
             val avatarModifier = Modifier.fillMaxSize()
-                .locketSelectionScale(ringProgress, 1f, if (ringOnly) 82f / 88f else 80f / 88f)
+                .locketSelectionScale(ringProgress, 1f, if (ringOnly) 78f / 90f else 80f / 88f)
                 .clip(CircleShape)
             AvatarAsyncImage(
                 model = avatarUrl,
                 contentDescription = null,
                 modifier = avatarModifier,
-                name = name, uid = uid, displayDp = 88f
+                name = name, uid = uid, displayDp = avatarSize.value
             )
             if (!ringOnly) {
                 Box(
