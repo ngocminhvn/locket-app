@@ -150,6 +150,21 @@ import java.time.ZoneId
 import java.time.temporal.WeekFields
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+private fun parseGroupMomentAttachment(row: JsonObject?, groupId: String?): Moment? {
+    if (row == null || groupId.isNullOrBlank()) return null
+    val id = row.string("canonical_uid")?.takeIf { it.isNotBlank() } ?: return null
+    val user = row.string("user")?.takeIf { it.isNotBlank() } ?: return null
+    val thumb = row.string("thumbnail_url")?.takeIf { it.startsWith("https://") } ?: return null
+    val date = row.obj("date")
+    val time = date?.get("_seconds")?.takeIf { it.isJsonPrimitive }?.let { runCatching { it.asLong }.getOrNull() } ?: return null
+    return Moment(id, user, "", thumbnailUrl = thumb,
+        videoUrl = row.string("video_url")?.takeIf { it.startsWith("https://") },
+        caption = row.string("caption").orEmpty(), timestampSeconds = time,
+        overlaysJson = row.get("overlays")?.takeIf { it.isJsonArray }?.toString() ?: "[]",
+        groupId = groupId, groupMetadataKnown = true,
+        groupConversationOnly = row.get("group_conversation_only")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true)
+}
+
 private fun JsonObject.string(key: String): String? =
     get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() }
 private fun JsonObject.obj(key: String): JsonObject? = get(key)?.takeIf { it.isJsonObject }?.asJsonObject
@@ -238,13 +253,17 @@ private fun GroupMessageBubble(
         ChatMessageContent(text, own, background, modifier, onLongClick)
         return
     }
-    MediaAsyncImage(
-        moment.thumbnailUrl,
-        moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
-        modifier.size(160.dp).clip(RoundedCornerShape(22.dp)).background(background)
-            .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick),
-        contentScale = ContentScale.Crop
-    )
+    Column(modifier.widthIn(max = 260.dp), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        MediaAsyncImage(
+            moment.thumbnailUrl,
+            moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
+            Modifier.size(160.dp).clip(RoundedCornerShape(22.dp)).background(background)
+                .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick),
+            contentScale = ContentScale.Crop
+        )
+        if (text.isNotBlank()) ChatMessageContent(text, own, background, Modifier, onLongClick)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -768,10 +787,20 @@ internal fun GroupsBrowseDialog(
                             val senderUid = m.string("user_id")
                             val own = senderUid == owner
                             val content = m.obj("content")
-                            val momentId = content?.string("moment_id")
-                            val moment = momentId?.let { momentIndex[it] }
-                            val system = content?.string("type") != "text" && momentId == null
-                            val messageText = text(m).ifBlank { if (momentId != null) "Khoảnh khắc" else "" }
+                            val embeddedMoment = content?.obj("moment")
+                            val momentId = embeddedMoment?.string("canonical_uid") ?: content?.string("moment_id")
+                            val momentDeleted = content?.get("moment_deleted")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true
+                            val moment = if (momentDeleted) null else parseGroupMomentAttachment(embeddedMoment, id)
+                                ?: momentId?.let { momentIndex[it] }?.takeIf { it.groupId == id }
+                            val system = content?.string("type") !in listOf("text", "moment") && momentId == null
+                            val body = content?.string("content").orEmpty()
+                            val messageText = when {
+                                momentDeleted -> listOf("Khoảnh khắc đã bị xóa", body).filter { it.isNotBlank() }.joinToString("\n")
+                                content?.string("type") == "text" -> body
+                                moment != null -> ""
+                                momentId != null || content?.string("type") == "moment" -> "Khoảnh khắc"
+                                else -> text(m)
+                            }
                             val msgMs = normalizeGroupTimestampMs(m.long("created_at"))
                             val older = records.getOrNull(index + 1)
                             val showTimestamp = startsChatTimeBlock(msgMs,
@@ -779,7 +808,7 @@ internal fun GroupsBrowseDialog(
                             fun isSameSender(row: JsonObject?): Boolean =
                                 !system && senderUid != null && row?.string("user_id") == senderUid &&
                                     row?.obj("content")?.let { content ->
-                                        content.string("type") == "text" || !content.string("moment_id").isNullOrBlank()
+                                        content.string("type") in listOf("text", "moment") || !content.string("moment_id").isNullOrBlank() || content.obj("moment") != null
                                     } == true
                             val sameSender = isSameSender(older) && !showTimestamp
                             val newer = records.getOrNull(index - 1)
@@ -911,7 +940,7 @@ internal fun GroupsBrowseDialog(
                         if (records.any { it.string("id") == messageId }) {
                             ChatAnchoredMessageMenu(
                                 anchor = bounds?.translate(-messageViewportOrigin),
-                                isImage = target.obj("content")?.string("moment_id")?.let { momentIndex[it] } != null,
+                                isImage = target.obj("content")?.let { it.obj("moment") != null || it.string("moment_id")?.let { uid -> momentIndex[uid]?.groupId == id } == true } == true,
                                 tint = lerp(groupChatColor, Color.White, 0.19f),
                                 canCopy = value.isNotBlank(),
                                 canReact = false,

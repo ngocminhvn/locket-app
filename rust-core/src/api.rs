@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn feed_parses_moments_dedupes_and_keeps_overlay() {
         let body = br#"{"result":{"status":200,"sync_token":"tok","data":{"data":[
-            {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","caption":"hi",
+            {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","caption":"hi","group_id":"g1","group_conversation_only":true,
              "md5":"abc","date":{"_seconds":1765500000,"_nanoseconds":123456789},
              "overlays":[{"overlay_type":"caption","alt_text":"hi","data":{"type":"standard","text":"hi"}}]},
             {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","date":{"_seconds":1}},
@@ -774,12 +774,16 @@ mod tests {
         assert_eq!(feed.moments.len(), 2);
         let first = &feed.moments[0];
         assert_eq!(first.id, "m1");
+        assert_eq!(first.group_id.as_deref(), Some("g1"));
+        assert!(first.group_conversation_only);
         assert_eq!(first.timestamp_nanoseconds, 123456789);
         assert_eq!(first.missing_fields, 0b0100); // only video_url absent
         assert_eq!(first.overlay.as_ref().unwrap().kind, "standard");
         assert!(first.overlays_json.contains("standard"));
         let second = &feed.moments[1];
         assert_eq!(second.id, "m2");
+        assert!(second.group_id.is_none());
+        assert!(!second.group_conversation_only);
         assert_eq!(second.timestamp_seconds, 1765500100);
         assert_eq!(second.missing_fields, 0b1011); // overlays, caption, md5 absent
         assert_eq!(second.overlays_json, "[]");

@@ -69,14 +69,21 @@ internal fun MomentFeedByline(viewModel: LocketViewModel, moment: Moment, owner:
         val groups by viewModel.groupRows.collectAsStateWithLifecycle()
         val friends by viewModel.friends.collectAsStateWithLifecycle()
         val groupProfiles by viewModel.groupMemberProfiles.collectAsStateWithLifecycle()
-        val row = remember(groups, groupId) { groups.orEmpty().firstOrNull { it.text("id") == groupId && it.get("removed_at")?.let { v -> !v.isJsonNull } != true } }
+        val row = remember(groups, groupId, owner) { groups.orEmpty().firstOrNull { candidate ->
+            candidate.text("id") == groupId && candidate.get("removed_at")?.let { v -> !v.isJsonNull } != true &&
+                candidate.get("users")?.takeIf { it.isJsonArray }?.asJsonArray?.any { member ->
+                    member.isJsonObject && member.asJsonObject.text("user_id") == owner
+                } == true
+        } }
         val members = remember(row) { row?.get("users")?.takeIf { it.isJsonArray }?.asJsonArray.orEmptyList().mapNotNull {
             it.takeIf { v -> v.isJsonObject }?.asJsonObject?.text("user_id")?.takeIf { uid -> uid.isNotBlank() }
         }.distinct() }
         val current by viewModel.currentUser.collectAsStateWithLifecycle()
         val profiles = remember(friends, groupProfiles, moment, current) {
-            groupProfiles + friends.associateBy { it.uid } + mapOf(
-                moment.userUid to Friend(moment.userUid, "", sender, moment.userAvatarUrl),
+            val known = groupProfiles + friends.associateBy { it.uid }
+            val prior = known[moment.userUid]
+            known + mapOf(moment.userUid to Friend(moment.userUid, prior?.username.orEmpty(),
+                sender.ifBlank { prior?.displayName.orEmpty() }, moment.userAvatarUrl.ifBlank { prior?.avatarUrl.orEmpty() }),
                 owner to Friend(owner, current.username, ownName, current.profilePictureUrl))
         }
         val visible = LocalTabMediaActive.current

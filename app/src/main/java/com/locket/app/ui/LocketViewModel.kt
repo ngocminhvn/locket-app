@@ -2736,6 +2736,11 @@ class LocketViewModel(
                 if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return@launch
                 check(!verified.groupConversationOnly && !verified.isLocal) { "Không thể trả lời khoảnh khắc này" }
                 val group = verified.groupId
+                if (!moment.groupMetadataKnown) {
+                    mergeMoments(owner, listOf(verified))
+                    if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return@launch
+                    check(group == null) { "Khoảnh khắc này được gửi vào nhóm. Hãy đóng và mở lại ô trả lời để xác nhận đích gửi." }
+                }
                 if (group != null) {
                     sendGroupText(owner, group, message, reply = verified).getOrThrow()
                     if (activeAccount(owner) && generation == sessionManager.avatarGeneration) onSuccess()

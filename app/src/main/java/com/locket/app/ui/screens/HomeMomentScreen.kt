@@ -330,14 +330,14 @@ private fun ActivitySparkles(tint: Color) {
     androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
         fun star(cx: Float, cy: Float, r: Float) {
             val path = androidx.compose.ui.graphics.Path().apply {
-                moveTo(cx, cy-r); lineTo(cx+r*.30f, cy-r*.30f); lineTo(cx+r, cy)
-                lineTo(cx+r*.30f, cy+r*.30f); lineTo(cx, cy+r); lineTo(cx-r*.30f, cy+r*.30f)
-                lineTo(cx-r, cy); lineTo(cx-r*.30f, cy-r*.30f); close()
+                moveTo(cx, cy-r); lineTo(cx+r*0.30f, cy-r*0.30f); lineTo(cx+r, cy)
+                lineTo(cx+r*0.30f, cy+r*0.30f); lineTo(cx, cy+r); lineTo(cx-r*0.30f, cy+r*0.30f)
+                lineTo(cx-r, cy); lineTo(cx-r*0.30f, cy-r*0.30f); close()
             }
             drawPath(path, tint)
         }
-        star(size.width*.64f, size.height*.34f, size.width*.32f)
-        star(size.width*.24f, size.height*.77f, size.width*.22f)
+        star(size.width*0.64f, size.height*0.34f, size.width*0.32f)
+        star(size.width*0.24f, size.height*0.77f, size.width*0.22f)
     }
 }
 
@@ -372,7 +372,7 @@ internal fun MomentReactionBar(
     val sending = replyKey != null && replyKey in sendingReplies
     var messageText by remember(currentMoment?.id, currentUser.uid) { mutableStateOf("") }
     var showEmoji by remember(currentMoment?.id) { mutableStateOf(false) }
-    var showReply by remember(currentMoment?.id, currentUser.uid) { mutableStateOf(false) }
+    var showReply by remember(currentMoment?.id, currentUser.uid, currentMoment?.groupId) { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     fun sendReply() {
         val moment = currentMoment ?: return
