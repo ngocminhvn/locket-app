@@ -11,6 +11,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.theme.LocketBlack
+import com.locket.app.ui.theme.ambientOverlayColor
 import com.locket.app.ui.theme.momentChromeTint
 import com.wexpa.liquidglass.GlassTabBarStyle
 import com.wexpa.liquidglass.Glass
@@ -29,7 +30,7 @@ private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): Gl
     val bar = navigationStyle.bar
     val pill = navigationStyle.pill
     val restingBar = bar.copy(
-        tint = momentChromeTint(resolvedBase, bar.tint, alpha = bar.tint.alpha, lift = 0.055f),
+        tint = ambientOverlayColor(resolvedBase, bar.tint, lift = 0.055f).copy(alpha = bar.tint.alpha),
         tintLift = bar.tintLift * 0.30f,
         specular = bar.specular * 0.30f,
         edgeLight = bar.edgeLight * 0.30f,

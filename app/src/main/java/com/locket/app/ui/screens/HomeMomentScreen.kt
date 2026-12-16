@@ -402,7 +402,7 @@ internal fun MomentReactionBar(
     if (showEmoji && canReply) MomentEmojiSheet(onDismiss = { showEmoji = false }, onPick = { react(it); showEmoji = false })
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)
-            .height(58.dp).clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.12f)))
+            .height(58.dp).clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.12f), chromaticLift = 0.13f))
             .padding(start = 24.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

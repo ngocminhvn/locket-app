@@ -47,6 +47,33 @@ val LocketGlassShadow = Color(0x0DFFFFFF)
 internal fun ambientOverlayColor(base: Color?, fallback: Color, lift: Float = 0f): Color =
     base?.let { lerp(it.copy(alpha = 1f), Color.White, lift) } ?: fallback
 
-/** Tinted, translucent moment chrome. Reuse the dark ambient palette; no extra sampling. */
-internal fun momentChromeTint(base: Color?, fallback: Color, alpha: Float = 0.82f, lift: Float = 0.10f): Color =
-    base?.let { ambientOverlayColor(it, Color.White, lift).copy(alpha = alpha) } ?: fallback
+/**
+ * Moment surfaces lift the source hue, not just white. Blend back to the
+ * previous neutral lift for near-gray images so monochrome moments stay neutral.
+ * Work in sRGB channels and leave the existing glass alpha/optics unchanged.
+ */
+internal fun momentChromeTint(
+    base: Color?, fallback: Color, alpha: Float = 0.82f,
+    lift: Float = 0.10f, chromaticLift: Float = 0.12f
+): Color {
+    val color = base ?: return fallback
+    val peak = maxOf(color.red, color.green, color.blue)
+    val floor = minOf(color.red, color.green, color.blue)
+    val chroma = peak - floor
+    val saturation = if (peak > 0f) chroma / peak else 0f
+    val weight = ((saturation - 0.10f) / 0.50f).coerceIn(0f, 1f)
+    val neutral = ambientOverlayColor(color, Color.White, lift)
+    if (weight == 0f || chroma <= 0f) return neutral.copy(alpha = alpha)
+    val delta = chromaticLift * (1f - peak)
+    fun channel(value: Float, neutralValue: Float): Float {
+        val hue = (value - floor) / chroma
+        val tinted = value + delta * (0.52f + 0.48f * hue)
+        return (neutralValue + (tinted - neutralValue) * weight).coerceIn(0f, 1f)
+    }
+    return Color(
+        red = channel(color.red, neutral.red),
+        green = channel(color.green, neutral.green),
+        blue = channel(color.blue, neutral.blue),
+        alpha = alpha
+    )
+}

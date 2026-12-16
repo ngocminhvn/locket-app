@@ -126,7 +126,11 @@ internal enum class AmbientMode(val strength: Float, val durationMs: Int, val ea
     CONVERSATION(0.68f, 300, ambientQuadOut),
     ACTIVITY(0.74f, 220, ambientQuadOut)
 }
-private data class PhotoAmbient(val regional: AmbientPalette, val unified: AmbientPalette)
+private data class PhotoAmbient(
+    val regional: AmbientPalette,
+    val unified: AmbientPalette,
+    val home: AmbientPalette = unified
+)
 private val paletteCache = LruCache<String, PhotoAmbient>(128)
 private val chatAvatarTintCache = LruCache<String, Color>(128)
 
@@ -225,7 +229,7 @@ internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): Ambi
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
     fun PhotoAmbient.forMode(): AmbientPalette = when (mode) {
-        AmbientMode.HOME -> unified
+        AmbientMode.HOME -> home
         // Memories use a single full-image hue instead of switching between
         // independent top/middle/bottom hue winners.
         AmbientMode.MEMORY -> AmbientPalette(unified.middle, unified.middle, unified.middle)
@@ -383,7 +387,7 @@ private fun makeAmbientPalette(bitmap: Bitmap): PhotoAmbient {
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             sampleMomentColors(pixels, width, height, regions)
         }
-    fun band(local: Color, edge: Boolean): Color {
+    fun band(local: Color, edge: Boolean, home: Boolean = false): Color {
         val hsl = FloatArray(3)
         fun channel(a: Float, b: Float) = ((a * 0.78f + b * 0.22f) * 255f).toInt().coerceIn(0, 255)
         ColorUtils.RGBToHSL(channel(local.red, global.red), channel(local.green, global.green),
@@ -392,9 +396,14 @@ private fun makeAmbientPalette(bitmap: Bitmap): PhotoAmbient {
         // navigation/text readable. Edges are slightly darker than center.
         val saturation = hsl[1]
         val lightness = hsl[2]
-        hsl[1] = (saturation * 0.88f).coerceAtMost(0.60f)
-        hsl[2] = (if (edge) 0.085f + 0.09f * lightness
-                  else 0.115f + 0.12f * lightness).coerceIn(0.085f, 0.235f)
+        val baseLightness = if (edge) 0.085f + 0.09f * lightness
+                            else 0.115f + 0.12f * lightness
+        // The Home reference is a deeper, more chromatic version of the
+        // same hue. Do not change neutral photos or the other ambient modes.
+        val colorWeight = if (home) ((saturation - 0.10f) / 0.40f).coerceIn(0f, 1f) else 0f
+        hsl[1] = (saturation * (0.88f + 0.16f * colorWeight))
+            .coerceAtMost(0.60f + 0.08f * colorWeight)
+        hsl[2] = (baseLightness - 0.012f * colorWeight).coerceIn(0.085f, 0.235f)
         return Color(ColorUtils.HSLToColor(hsl))
     }
     val regional = AmbientPalette(band(top, true), band(middle, false), band(bottom, true))
@@ -403,5 +412,8 @@ private fun makeAmbientPalette(bitmap: Bitmap): PhotoAmbient {
     val edge = band(global, true)
     val center = band(global, false)
     val unified = AmbientPalette(edge, lerp(edge, center, 0.55f), edge)
-    return PhotoAmbient(regional, unified)
+    val homeEdge = band(global, true, home = true)
+    val homeCenter = band(global, false, home = true)
+    val home = AmbientPalette(homeEdge, lerp(homeEdge, homeCenter, 0.55f), homeEdge)
+    return PhotoAmbient(regional, unified, home)
 }
