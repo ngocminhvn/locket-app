@@ -102,7 +102,7 @@ internal object LocketSprings {
     val ControlPresence = locketSpring(responseMs = 340f, damping = 0.7f)
     val ControlAlpha = locketSpring(responseMs = 300f, damping = 0.85f)
     val PressRelease = locketSpring(responseMs = 220f, damping = 1f)
-    val CaptionPress = spring<Float>(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
+    val CaptionPress = spring<Float>(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.0001f)
     val PagerSettle = spring<Float>(dampingRatio = 0.83f, stiffness = 438.649f)
     val RouteSettle = locketSpring(responseMs = 270f, damping = 1f)
     val SheetSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 700f)
@@ -129,9 +129,7 @@ internal fun Modifier.locketCaptionPress(interaction: MutableInteractionSource):
     val press = animateFloatAsState(if (pressed) 1f else 0f, LocketSprings.CaptionPress, label = "caption press")
     return graphicsLayer {
         val fraction = press.value.coerceIn(0f, 1f)
-        scaleX = 1f - 0.14f * fraction
-        scaleY = scaleX
-        alpha = 1f - 0.15f * fraction
+        alpha = 1f - 0.06f * fraction
     }
 }
 

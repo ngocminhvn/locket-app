@@ -114,6 +114,8 @@ struct OverlayIcon<'a> {
 #[derive(Deserialize, Default)]
 struct OverlayPayload<'a> {
     #[serde(borrow, default)]
+    colors: Raw<'a>,
+    #[serde(borrow, default)]
     rating: Raw<'a>,
     #[serde(borrow, default)]
     comment: Raw<'a>,
@@ -202,6 +204,7 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
             | "star_sign"
             | "status"
             | "link"
+            | "color_palette"
     ) {
         return None;
     }
@@ -226,6 +229,10 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
                 .collect()
         })
         .unwrap_or_default();
+    let colors = if kind == "color_palette" {
+        let palette = payload.and_then(|p| p.colors).and_then(|v| serde_json::from_str::<Value>(v.get()).ok());
+        palette.as_ref().map(palette_colors).unwrap_or_default()
+    } else { colors };
     let text_value = text_raw(data.text);
     let is_weather = kind == "weather";
     let link_url = match kind.as_ref() {
@@ -347,6 +354,15 @@ fn color(value: &Value, fallback: u32) -> u32 {
     }
 }
 
+fn palette_colors(value: &Value) -> Vec<u32> {
+    value.as_array().into_iter().flatten().filter_map(|v| {
+        let raw = v.as_str()?;
+        let hex = raw.strip_prefix('#').unwrap_or(raw);
+        if !matches!(hex.len(), 6 | 8) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
+        Some(color(v, 0))
+    }).take(5).collect()
+}
+
 fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
     if value["overlay_type"].as_str()? != "caption" {
         return None;
@@ -366,6 +382,7 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
             | "star_sign"
             | "status"
             | "link"
+            | "color_palette"
     ) {
         return None;
     }
@@ -380,6 +397,7 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
         .filter(|values| values.len() <= MAX_COLORS && values.iter().all(Value::is_string))
         .map(|values| values.iter().map(|v| color(v, 0x9900_0000)).collect())
         .unwrap_or_default();
+    let colors = if kind == "color_palette" { palette_colors(&payload["colors"]) } else { colors };
     Some(CaptionOverlay {
         kind: kind.to_owned(),
         text: text(&data["text"]),

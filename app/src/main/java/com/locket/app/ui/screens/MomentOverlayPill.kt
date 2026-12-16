@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.locket.app.ui.components.locketPressScale
+import com.locket.app.ui.components.locketCaptionPress
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -91,13 +94,16 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
     val targetUrl = spotifyUrl ?: data?.takeIf { it.kind in setOf("link", "music", "location") }
         ?.linkUrl?.takeIf { it.isNotBlank() }
     val press = remember { MutableInteractionSource() }
-    val action = if (targetUrl != null) Modifier.locketPressScale(press).clickable(
+    var musicOpen by remember(moment.id, moment.overlaysJson) { mutableStateOf(false) }
+    val action = if (targetUrl != null || data?.kind == "music") Modifier.locketCaptionPress(press).clickable(
         interactionSource = press, indication = null
     ) {
-        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
+        if (data?.kind == "music") musicOpen = true
+        else if (targetUrl != null) runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     } else Modifier
     if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action))
+    if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
 }
 
 @Composable
@@ -105,6 +111,15 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val type = data?.kind
     val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
+    if (type == "color_palette" && colors.isNotEmpty()) {
+        Row(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
+            .background(captionMaterialBackground(data?.blur ?: "ultra_thin"))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            colors.take(5).forEach { Box(Modifier.size(20.dp).background(it, CircleShape)) }
+        }
+        return
+    }
     val foreground = data?.let { Color(it.foreground) } ?: Color(0xE6FFFFFF)
     val shape = if (type == "streak") CircleShape else RoundedCornerShape(20.dp)
     val review = type == "review"

@@ -72,6 +72,8 @@ import com.locket.app.ui.MomentVideo
 import com.locket.app.ui.components.*
 import com.locket.app.ui.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collect
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -567,14 +569,36 @@ internal fun OwnMomentActivityBar(
     val showViews by viewModel.showViewCount.collectAsStateWithLifecycle()
     var open by remember(moment.id) { mutableStateOf(false) }
     val viewers = viewersByMoment[moment.id]
-    if (showViews) {
+    val account by viewModel.currentUser.collectAsStateWithLifecycle()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var reactions by remember(account.uid, moment.id) { mutableStateOf<List<com.locket.app.api.LocketApiClient.MomentReaction>?>(null) }
+    var reactionError by remember(account.uid, moment.id) { mutableStateOf(false) }
+    var retryReaction by remember(account.uid, moment.id) { mutableStateOf(0) }
+    LaunchedEffect(account.uid, moment.id, showViews, retryReaction, lifecycle) {
+        if (showViews && !moment.isLocal && account.uid.isNotBlank() && moment.userUid == account.uid) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                reactions = null
+                reactionError = false
+                try {
+                    viewModel.apiClient.listenOwnMomentReactions(account.uid, moment).collect { reactions = it }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { reactionError = true }
+                catch (_: LinkageError) { reactionError = true }
+            }
+        }
+    }
+    val emojis = reactions.orEmpty().map { it.emoji }.distinct().take(3)
+    val knownEmpty = reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
+        !reactionError && errors[moment.id] == null && moment.id !in loading
+    if (showViews && !moment.isLocal) {
         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
             Row(Modifier.clip(CircleShape).background(momentChromeTint(ambientPalette?.bottom, Color.White.copy(alpha = 0.10f)))
                 .clickable { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("✦", color = Color.White.copy(alpha = 0.65f), fontSize = 18.sp)
-                Text("Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
                 if (!viewers.isNullOrEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
                         viewers.take(3).forEach { ViewerAvatar(it, 32.dp) }
@@ -602,6 +626,9 @@ internal fun OwnMomentActivityBar(
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Hoạt động", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+                    if (reactionError) TextButton(onClick = { retryReaction++ }) { Text("Không tải được biểu cảm · Thử lại") }
+                    else if (reactions == null) Text("Đang tải biểu cảm…", color = Color.White.copy(alpha = 0.65f))
+                    else if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 24.sp, modifier = Modifier.padding(bottom = 12.dp))
                     if (viewers == null && moment.id in loading) {
                         Spacer(Modifier.height(88.dp))
                     } else if (viewers == null) {

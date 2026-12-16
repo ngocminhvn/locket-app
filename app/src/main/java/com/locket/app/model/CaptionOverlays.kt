@@ -43,7 +43,7 @@ object CaptionOverlays {
 
     private val supported = setOf(
         "standard", "review", "weather", "time", "location", "streak", "static_content",
-        "music", "star_sign", "status", "link"
+        "music", "star_sign", "status", "link", "color_palette"
     )
     private val cache = object : LinkedHashMap<String, CaptionOverlay?>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: Map.Entry<String, CaptionOverlay?>) = size > 128
@@ -93,7 +93,10 @@ object CaptionOverlays {
         val payload = obj(data, "payload")
         val icon = obj(data, "icon")
         val foreground = color(string(data, "text_color"), 0xE6FFFFFF.toInt())
-        val colors = obj(data, "background")?.get("colors")?.takeIf { it.isJsonArray }?.asJsonArray
+        val colors = if (kind == "color_palette") payload?.get("colors")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.mapNotNull { entry -> entry.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+                ?.takeIf { it.matches(Regex("#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")) }?.let { color(it, 0) } }
+            ?.take(5).orEmpty() else obj(data, "background")?.get("colors")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.takeIf { it.size() <= 16 && it.all { entry -> entry.isJsonPrimitive && entry.asJsonPrimitive.isString } }
             ?.map { color(it.asString, 0x99000000.toInt()) }.orEmpty()
         return CaptionOverlay(

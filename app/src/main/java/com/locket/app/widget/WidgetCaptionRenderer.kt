@@ -22,15 +22,30 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 11
+    const val RENDER_VERSION = 12
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
-        bottom: Float = 0f, avatarSize: Float = 0f
+        bottom: Float = 0f, avatarSize: Float = 0f,
+        captionIcon: Bitmap? = null, captionBackground: Bitmap? = null
     ): Bitmap? {
         val data = moment.overlay
         val type = data?.kind.orEmpty()
         val colors = data?.colors.orEmpty()
+        if (type == "color_palette" && colors.isNotEmpty()) {
+            val scale = context.resources.displayMetrics.density * (if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
+            val swatches = colors.take(5)
+            val width = minOf(maxWidth * context.resources.displayMetrics.density, (14f + swatches.size * 17f) * scale).toInt().coerceAtLeast(1)
+            val height = (32f * scale).toInt().coerceAtLeast(1)
+            val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xCC333333.toInt()
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, paint)
+            val spacing = width.toFloat() / swatches.size
+            swatches.forEachIndexed { i, tint -> paint.color = tint; canvas.drawCircle(spacing * (i + 0.5f), height / 2f, minOf(6.5f * scale, spacing * 0.4f), paint) }
+            return output
+        }
         val rating = data?.rating ?: 0f
         val review = type == "review" && rating > 0f
         val comment = data?.comment.orEmpty()
@@ -55,23 +70,25 @@ internal object WidgetCaptionRenderer {
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
-        val captionScale = widgetScale * 0.89f
+        val captionScale = if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
         val scale = context.resources.displayMetrics.density * captionScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 14f
+            textSize = 13f
             typeface = FontStylePrefs.widgetTypeface(context, bold = true)
             this.color = data?.foreground ?: 0xE6FFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
-        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 16f
+        val iconSpace = if (captionIcon != null && !review && limit >= 44f) 24f else 0f
+        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 14f + iconSpace
         // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
         val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
         val widthLimit = if (multilineCandidate && photoSide > 0f)
             minOf(limit, (photoSide * .60f / captionScale).coerceAtLeast(12f)) else limit
         val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, widthLimit)
-        val horizontalPadding = minOf(8f, (width - 1f) / 2f)
-        val textWidth = (width - 2 * horizontalPadding).toInt().coerceAtLeast(1)
+        val horizontalPadding = minOf(7f, (width - 1f) / 2f)
+        val drawnIconSpace = if (width >= 44f) iconSpace else 0f
+        val textWidth = (width - 2 * horizontalPadding - drawnIconSpace).toInt().coerceAtLeast(1)
         val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
         val textLayout = if (label.isNotBlank()) StaticLayout.Builder.obtain(label, 0, label.length, paint, textWidth)
             .setAlignment(if (wraps) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
@@ -87,9 +104,9 @@ internal object WidgetCaptionRenderer {
             review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
             review -> 30f
             multiline -> maxOf(30f, textHeight + 14f)
-            else -> maxOf(30f, textHeight + 16f)
+            else -> maxOf(32f, textHeight + 14f)
         }
-        val cornerRadius = if (multiline) minOf(18f, height / 2f) else height / 2f
+        val cornerRadius = minOf(17f, height / 2f)
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
@@ -108,6 +125,16 @@ internal object WidgetCaptionRenderer {
             } else if (colors.isNotEmpty()) color = colors.first()
         }
         canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, bg)
+        if (captionBackground != null) {
+            val save = canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) })
+            canvas.drawBitmap(captionBackground, null, RectF(0f, 0f, width, height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(save)
+        }
+        if (captionIcon != null && drawnIconSpace > 0f) {
+            val top = (height - 20f) / 2f
+            canvas.drawBitmap(captionIcon, null, RectF(horizontalPadding, top, horizontalPadding + 20f, top + 20f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        }
         if (type == "weather" && data != null) {
             val save = canvas.save()
             val clip = Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) }
@@ -174,7 +201,7 @@ internal object WidgetCaptionRenderer {
             val top = if (review) 26f + (height - 26f - textHeight) / 2f
                 else (height - textHeight) / 2f
             val save = canvas.save()
-            canvas.translate(horizontalPadding, top)
+            canvas.translate(horizontalPadding + drawnIconSpace, top)
             textLayout.draw(canvas)
             canvas.restoreToCount(save)
         }

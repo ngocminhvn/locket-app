@@ -18,6 +18,8 @@ import com.locket.app.model.Moment
 import com.locket.app.storage.AvatarImages
 import com.locket.app.storage.AvatarProfiles
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -601,10 +603,19 @@ object LocketWidgetUpdater {
         // bring the footer closer to the rounded edge without clipping the avatar.
         val inset = (if (frame == 0) 7f else 10f) * scale
         val gapDp = 6f * scale
+        val overlay = latest.overlay
+        val iconUrl = overlay?.iconData.orEmpty().takeIf { overlay?.iconKind == "image" && it.startsWith("https://") }.orEmpty()
+        val backgroundUrl = overlay?.backgroundImage.orEmpty()
+        val (captionIcon, captionBackground) = coroutineScope {
+            val icon = async { kotlinx.coroutines.withTimeoutOrNull(2_000L) { loadBitmap(context, iconUrl, 64, avatarNetwork) } }
+            val background = async { kotlinx.coroutines.withTimeoutOrNull(2_000L) { loadBitmap(context, backgroundUrl, 512, avatarNetwork) } }
+            icon.await() to background.await()
+        }
         val caption = WidgetCaptionRenderer.render(context, latest,
             (width - 2 * inset - avatarDp - gapDp).coerceAtLeast(1f), scale,
             photo = bitmap, photoSide = width.toFloat(), left = inset + avatarDp + gapDp,
-            bottom = inset, avatarSize = avatarDp)
+            bottom = inset, avatarSize = avatarDp,
+            captionIcon = captionIcon, captionBackground = captionBackground)
         val footer = buildFooter(context, avatar, caption, scale)
         val photo = checkNotNull(bitmap)
         val physical = (width * density).coerceAtLeast(1f)
@@ -640,7 +651,8 @@ object LocketWidgetUpdater {
                 outputSize - padding, padding + w), paint)
         }
         bindArtwork(output)
-        return Triple(views, output, realAvatar != null || avatarSource.url.isBlank())
+        return Triple(views, output, (realAvatar != null || avatarSource.url.isBlank()) &&
+            (iconUrl.isBlank() || captionIcon != null) && (backgroundUrl.isBlank() || captionBackground != null))
     }
 
     private fun buildCountBadge(context: Context, count: Int, scale: Float): Bitmap {

@@ -1416,7 +1416,7 @@ fun MemoryDetailDialog(
                                 }
                                 // Only render captions actually attached to the Moment.
                                 // The timestamp below the photo is metadata, not an overlay.
-                                if (!moving && (!zoomActive || !selected) &&
+                                if ((!zoomActive || !selected) &&
                                     (photo.overlay != null || photo.caption.isNotBlank())) {
                                     MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp))
                                 }

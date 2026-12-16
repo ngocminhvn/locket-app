@@ -100,6 +100,32 @@ class LocketApiClient(
         }
     }
 
+    data class MomentReaction(val uid: String, val emoji: String, val createdAt: Long)
+
+    fun listenOwnMomentReactions(account: String, moment: Moment): kotlinx.coroutines.flow.Flow<List<MomentReaction>> = kotlinx.coroutines.flow.flow {
+        check(account.isNotBlank() && account == getUid() && moment.userUid == account && !moment.isLocal &&
+            moment.id.isNotBlank() && '/' !in moment.id && ensureFreshToken() && account == getUid()) { "Phiên hoặc khoảnh khắc không hợp lệ" }
+        val db = "projects/locket-4252a/databases/(default)"
+        val records = linkedMapOf<String, MomentReaction>()
+        var ready = false
+        realtime.listen(db, "$db/documents/moments/${moment.id}", "reactions", "created_at", 100, checkNotNull(getToken())).collect { event ->
+            check(account == getUid()) { "Phiên đăng nhập đã thay đổi" }
+            for (id in event.deletedIds + event.removedIds) records.remove(id)
+            for (doc in event.documents) {
+                val fields = doc.fieldsMap
+                val id = doc.name.substringAfterLast('/')
+                val uid = fields["user"]?.stringValue.orEmpty()
+                val emoji = fields["string"]?.stringValue.orEmpty()
+                val created = fields["created_at"]?.timestampValue?.seconds ?: 0L
+                if (uid.isNotBlank() && emoji.isNotBlank() && emoji.length <= 64)
+                    records[id] = MomentReaction(uid, emoji, created)
+                else records.remove(id)
+            }
+            ready = ready || event.ready
+            if (ready) emit(records.values.sortedByDescending { it.createdAt }.toList())
+        }
+    }
+
     fun listenChat(account: String, conversationId: String): kotlinx.coroutines.flow.Flow<LiveDelta<ChatMessage>> = kotlinx.coroutines.flow.flow {
         check(account == getUid() && ensureFreshToken()) { "Phiên đăng nhập không hợp lệ" }
         val db = "projects/locket-4252a/databases/(default)"
