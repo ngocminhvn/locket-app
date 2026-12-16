@@ -156,6 +156,7 @@ fun HistoryScreen(
     val historyLoading by viewModel.ownHistoryLoading.collectAsStateWithLifecycle()
     val historyHasMore by viewModel.ownHistoryHasMore.collectAsStateWithLifecycle()
     val historyError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
+    var shimmerTimedOut by remember(historyError, historyHasMore) { mutableStateOf(false) }
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsStateWithLifecycle()
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
     var viewingOrigin by remember(currentUser.uid) { mutableStateOf<Rect?>(null) }
@@ -288,16 +289,24 @@ fun HistoryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
         ) {
-            if (historyError != null) {
+            if (historyError != null || shimmerTimedOut) {
                 item(key = "history-error") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.locket.app.ui.components.FailureDetails(historyError.orEmpty(), color = LocketRed, fontSize = 13.sp, onRetry = { viewModel.loadOwnHistory() })
+                        com.locket.app.ui.components.FailureDetails(
+                            historyError ?: "Tải lịch sử quá lâu",
+                            color = LocketRed,
+                            fontSize = 13.sp,
+                            onRetry = {
+                                shimmerTimedOut = false
+                                viewModel.loadOwnHistory()
+                            }
+                        )
                     }
                 }
             }
             // Month Cards
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
-                val monthLoading = historyHasMore && historyError == null &&
+                val monthLoading = historyHasMore && historyError == null && !shimmerTimedOut &&
                     (coveredThrough == null || coveredThrough!! >= monthStart(monthData, zone))
                 val month = java.time.YearMonth.of(monthData.year, monthData.month)
                 val playRewind: () -> Unit = { rewindMonth = month }
@@ -307,6 +316,7 @@ fun HistoryScreen(
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     isLoading = monthLoading,
+                    onLoadingTimeout = { shimmerTimedOut = true },
                     onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
@@ -771,6 +781,7 @@ private fun MonthCardDynamic(
     birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
     isLoading: Boolean = false,
+    onLoadingTimeout: (() -> Unit)? = null,
     onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
@@ -901,7 +912,7 @@ private fun MonthCardDynamic(
                                     CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
                                 }
                                 future -> Box(Modifier.fillMaxSize().clip(shape).background(dayColor))
-                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).locketShimmer())
+                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).locketShimmer(onTimeout = onLoadingTimeout))
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
                             // Decoration only: never intercept the Moment or capture tap.

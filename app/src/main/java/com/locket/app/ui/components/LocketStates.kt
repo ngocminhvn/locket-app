@@ -53,15 +53,19 @@ import kotlinx.coroutines.delay
 internal fun Modifier.locketShimmer(
     baseColor: Color = Color.White.copy(alpha = 0.08f),
     highlightColor: Color = Color.White.copy(alpha = 0.18f),
-    timeoutMs: Long = 8_000L
+    timeoutMs: Long = 8_000L,
+    onTimeout: (() -> Unit)? = null
 ): Modifier {
+    val active = LocalTabMediaActive.current
     var timedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(timeoutMs) {
+    LaunchedEffect(active, timeoutMs) {
+        if (!active) return@LaunchedEffect
         timedOut = false
         delay(timeoutMs)
         timedOut = true
+        onTimeout?.invoke()
     }
-    if (timedOut || !ValueAnimator.areAnimatorsEnabled()) {
+    if (!active || timedOut || !ValueAnimator.areAnimatorsEnabled()) {
         return background(baseColor)
     }
     val transition = rememberInfiniteTransition(label = "locket-shimmer")

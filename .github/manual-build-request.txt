@@ -1,2 +1,2 @@
-Build Dev: Locket original UI and motion alignment (chat push/pop, A1, A5, mode selector, A6, A7)
-Source: 4461bf5946f3bef326be0d1733484e4adf061cf2
+Build Dev: audit fixes (shimmer active gate + timeout retry, keep Theme defaults unchanged)
+Base: aebd5f88f1c7902981abd7a30b76f702abf0d3bd
