@@ -956,12 +956,7 @@ internal class Camera2Engine(
                 ?: ranges.filter { it.upper < 30 }.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
                 ?: ranges.minWithOrNull(compareBy<Range<Int>> { abs(it.upper - 30) }.thenByDescending { it.lower })
         } else {
-            // Equivalent of the CameraX 30-60 request: prefer a supported
-            // range covering 30..60, then the widest range reaching 60,
-            // then the highest available ceiling. Never invent a rate.
-            ranges.firstOrNull { it.lower <= 30 && it.upper >= 60 }
-                ?: ranges.filter { it.upper >= 60 }.minByOrNull { it.lower }
-                ?: ranges.maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenBy { it.lower })
+            adaptivePhotoPreviewFps(ranges)
         }
     }
 
@@ -1069,6 +1064,12 @@ internal class Camera2Engine(
         const val TAG = "LocketCamera2"
     }
 }
+
+/** Prefer variable 60 fps when available, then variable 30 fps.
+ * Never impose a 30 fps minimum on a dim scene or invent a HAL range. */
+internal fun adaptivePhotoPreviewFps(ranges: Collection<Range<Int>>): Range<Int>? =
+    ranges.filter { it.lower in 1..29 && it.upper in 30..60 }
+        .maxWithOrNull(compareBy<Range<Int>> { it.upper }.thenByDescending { it.lower })
 
 /** The same advertised native capabilities drive Settings and capture requests. */
 internal fun nativeLowLightRange(chars: CameraCharacteristics?): Range<Int>? {

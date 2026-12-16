@@ -490,16 +490,12 @@ fun CameraScreen(
                         // Do not constrain the live stream to the upload resolution.
                         // Keep the ordinary photo preview SDR, avoiding HDR-to-SDR shifts.
                         if (!hdr && !extension) setDynamicRange(DynamicRange.SDR)
-                        // CameraX defaults to an AE range capped at 30 fps, which
-                        // reads as lag next to 60 fps previews. Neither lens is
-                        // pinned: ask for 30-60 on both lenses and let AE pick
-                        // inside that range for the light instead of forcing
-                        // either end.
-                        // Measured on device: 30.0 -> 60.1 fps in a lit room.
-                        // Extensions, HQ stills and the dedicated video session
-                        // keep their existing frame-rate behaviour.
+                        // Prefer an advertised variable range that can reach 60
+                        // but allows longer exposure in dim light. If none is
+                        // suitable, let CameraX choose its normal AE range.
                         if (constrainFps && !extension && !videoSession && !requestedHighQuality) {
-                            setTargetFrameRate(Range(30, 60))
+                            adaptivePhotoPreviewFps(cameraProvider.getCameraInfo(selector).supportedFrameRateRanges)
+                                ?.let { setTargetFrameRate(it) }
                         }
                         // Preview stabilization can narrow the live field of view relative to
                         // a full-resolution still. Keep it for quick photos/video, not HQ stills.
@@ -995,64 +991,57 @@ fun CameraScreen(
             flashMode != ImageCapture.FLASH_MODE_OFF || extensionActive || requestedHighQuality
         if (!wantsStill) {
             val started = SystemClock.elapsedRealtime()
-            if (!previewStreaming()) {
-                capturingPhoto = false
-                com.locket.app.ui.components.reportFailure("Camera chưa sẵn sàng, hãy thử lại")
-                return
-            }
             val frame = try {
-                previewSnapshot()
+                if (previewStreaming()) previewSnapshot() else null
             } catch (e: Exception) {
-                android.util.Log.w("LocketCamera", "Preview capture failed", e)
-                com.locket.app.ui.components.reportFailure("Không thể chụp ảnh, hãy thử lại")
-                capturingPhoto = false
-                return
+                android.util.Log.w("LocketCamera", "Preview capture failed; trying still capture", e)
+                null
             }
             if (frame == null || !hasPreviewPixels(frame)) {
                 frame?.recycle()
-                com.locket.app.ui.components.reportFailure("Không lấy được khung camera, hãy thử lại")
-                capturingPhoto = false
-                return
-            }
-            fun showFrame(result: Bitmap) {
-                if (cameraPreferences.showPhotoInfo) {
-                    captureDetails = details(if (camera2) "Camera2 preview" else "PreviewView bitmap")
-                    photoCaptureStarted = captureStarted
-                }
-                capturedOriginalJpeg = null
-                capturedUploadOriginal = null
-                capturedBitmap = result
-                android.util.Log.d("LocketCamera", "preview capture ${SystemClock.elapsedRealtime() - started}ms, ${result.width}x${result.height}")
-            }
-
-            val flip = previewFlip()
-            if (!flip && !lookAtCapture.active) {
-                showFrame(frame)
-                capturingPhoto = false
+                android.util.Log.d("LocketCamera", "Preview unavailable; falling back to still capture")
+                // Keep capture ownership and use the existing still path below.
             } else {
-                // PreviewView exposes the displayed frame on the UI thread.
-                // Only the optional pixel transform runs on the worker.
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    var mirrored: Bitmap? = null
-                    try {
-                        withContext(Dispatchers.Default) {
-                            mirrored = bakeCameraLook(frame,lookAtCapture,flip)
+                fun showFrame(result: Bitmap) {
+                    if (cameraPreferences.showPhotoInfo) {
+                        captureDetails = details(if (camera2) "Camera2 preview" else "PreviewView bitmap")
+                        photoCaptureStarted = captureStarted
+                    }
+                    capturedOriginalJpeg = null
+                    capturedUploadOriginal = null
+                    capturedBitmap = result
+                    android.util.Log.d("LocketCamera", "preview capture ${SystemClock.elapsedRealtime() - started}ms, ${result.width}x${result.height}")
+                }
+
+                val flip = previewFlip()
+                if (!flip && !lookAtCapture.active) {
+                    showFrame(frame)
+                    capturingPhoto = false
+                } else {
+                    // PreviewView exposes the displayed frame on the UI thread.
+                    // Only the optional pixel transform runs on the worker.
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        var mirrored: Bitmap? = null
+                        try {
+                            withContext(Dispatchers.Default) {
+                                mirrored = bakeCameraLook(frame,lookAtCapture,flip)
+                            }
+                            showFrame(checkNotNull(mirrored))
+                            mirrored = null
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.util.Log.w("LocketCamera", "Preview mirror failed", e)
+                            com.locket.app.ui.components.reportFailure("Không thể chụp ảnh, hãy thử lại")
+                        } finally {
+                            mirrored?.recycle()
+                            frame.recycle()
+                            capturingPhoto = false
                         }
-                        showFrame(checkNotNull(mirrored))
-                        mirrored = null
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.util.Log.w("LocketCamera", "Preview mirror failed", e)
-                        com.locket.app.ui.components.reportFailure("Không thể chụp ảnh, hãy thử lại")
-                    } finally {
-                        mirrored?.recycle()
-                        frame.recycle()
-                        capturingPhoto = false
                     }
                 }
+                return
             }
-            return
         }
 
         if (camera2) {
@@ -1198,10 +1187,9 @@ fun CameraScreen(
         scope.launch {
             var resultFile = file
             try {
-                // This is the native Camera2 path. Prepare the real square
-                // MP4 before extracting the thumbnail or exposing the review.
-                // CameraX has its own ViewPort-based capture and finalize path.
-                resultFile = prepareNativeSquareVideo(context, file, mirrorVideo)
+                // Both engines use the same actual square upload payload.
+                // Already compliant recordings skip export.
+                resultFile = prepareSquareMomentVideo(context, file, mirrorVideo)
                 val thumbnail = withContext(Dispatchers.IO) {
                     val retriever = MediaMetadataRetriever()
                     try {
@@ -1336,38 +1324,7 @@ fun CameraScreen(
                             com.locket.app.ui.components.reportFailure(message)
                         }
                     } else {
-                        holdingShutter = false
-                        processingVideo = true
-                        scope.launch {
-                            try {
-                                val thumbnail = withContext(Dispatchers.IO) {
-                                    val retriever = MediaMetadataRetriever()
-                                    try {
-                                        check(file.length() in 1L..MomentVideoLimits.MAX_BYTES) { "Video vượt quá 100 MB" }
-                                        retriever.setDataSource(file.absolutePath)
-                                        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                                        check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây" }
-                                        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    } finally { retriever.release() }
-                                }
-                                if (thumbnail == null || !screenActive) {
-                                    file.delete()
-                                    if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
-                                } else {
-                                    capturedVideo = file
-                                    capturedBitmap = thumbnail
-                                }
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                file.delete()
-                                throw e
-                            } catch (e: Exception) {
-                                file.delete()
-                                com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
-                            } finally {
-                                if (screenActive) restorePhotoSession()
-                                processingVideo = false
-                            }
-                        }
+                        processRecordedVideo(file)
                     }
                 }
             }
@@ -1603,8 +1560,9 @@ fun CameraScreen(
             scope.launch {
                 var imported: File? = null
                 var uploadOriginal: ByteArray? = null
+                var motionStill = false
                 try {
-                    val bitmap = withContext(Dispatchers.IO) {
+                    var bitmap = withContext(Dispatchers.IO) {
                         val mime = context.contentResolver.getType(uri).orEmpty()
                         if (mime.startsWith("video/")) {
                             val file = File.createTempFile("locket-import-", ".mp4", context.cacheDir)
@@ -1637,6 +1595,7 @@ fun CameraScreen(
                             val motion = if (mime == "image/jpeg" || mime == "image/jpg") com.locket.app.ui.MotionPhotoImport.extract(context, uri) else null
                             if (motion != null) {
                                 imported = motion.video
+                                motionStill = true
                                 motion.still
                             } else {
                                 // Read only small original files for exact upload; large files
@@ -1650,6 +1609,25 @@ fun CameraScreen(
                             }
                         }
                     } ?: error("Không đọc được ảnh hoặc video")
+                    imported?.let { original ->
+                        val square = prepareSquareMomentVideo(context, original)
+                        imported = square
+                        if (square != original) {
+                            original.delete()
+                            // A motion photo intentionally carries its own still.
+                            if (!motionStill) {
+                                val preparedThumbnail = withContext(Dispatchers.IO) {
+                                    val retriever = MediaMetadataRetriever()
+                                    try {
+                                        retriever.setDataSource(square.absolutePath)
+                                        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    } finally { retriever.release() }
+                                } ?: error("Không đọc được video đã xử lý")
+                                bitmap.recycle()
+                                bitmap = preparedThumbnail
+                            }
+                        }
+                    }
                     if (screenActive) {
                         clearCapture()
                         if (imported == null) {
