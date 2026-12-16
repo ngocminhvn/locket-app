@@ -1,2 +1,2 @@
-Build Dev: Material theme, accessibility, permissions and JVM regression tests
-Base: 35973275960683cecc9feebd978a6e66203b7166
+Build Dev: original Locket static UI palette
+Base: e60aa4cc1617280209382c20c3799e40c843e3c3
