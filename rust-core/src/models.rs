@@ -11,6 +11,8 @@ pub struct Moment {
     pub timestamp_seconds: i64,
     pub timestamp_nanoseconds: u32,
     pub md5: String,
+    pub group_id: Option<String>,
+    pub group_conversation_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

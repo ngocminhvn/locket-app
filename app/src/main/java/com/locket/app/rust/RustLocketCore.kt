@@ -184,7 +184,7 @@ internal object FeedWireDecoder {
         val input = WireReader(ByteBuffer.wrap(bytes))
         try {
             require(input.readInt() == 0x4c4b5431)
-            require(input.readUnsignedShort() == 5)
+            require(input.readUnsignedShort() == 6)
             require(input.readUnsignedByte() == recordType)
             return block(input)
         } catch (_: BufferUnderflowException) {
@@ -228,11 +228,14 @@ internal object FeedWireDecoder {
         val md5 = utf8()
         val raw = utf8()
         val missing = readUnsignedByte().also { require(it in 0..MOMENT_MISSING_MASK) }
-        // Wire v5 carries every overlay field, so no Gson re-parse of raw.
+        val groupId = optionalUtf8()?.takeIf { it.isNotBlank() }
+        val conversationOnly = bool()
+        // Wire v6 also carries group metadata; overlay remains decoded in Rust.
         val overlay = if (bool()) captionOverlay() else null
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing,
+            groupId = groupId, groupConversationOnly = conversationOnly, groupMetadataKnown = true,
             timestampSubsecondMs = nanos / 1_000_000).also { it.setDecodedOverlay(overlay) }
     }
 

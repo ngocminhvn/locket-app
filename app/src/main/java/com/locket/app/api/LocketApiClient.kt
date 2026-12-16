@@ -1906,6 +1906,8 @@ class LocketApiClient(
                 videoUrl = values.text("video_url").ifBlank { null }, caption = values.text("caption"),
                 timestampSeconds = timestamp, timeAgo = formatMomentAge(timestamp), md5 = values.text("md5"),
                 overlaysJson = firestoreOverlays(fields), missingFields = momentMissingFields(fields::has),
+                groupId = values.text("group_id").takeIf { it.isNotBlank() },
+                groupConversationOnly = values.boolean("group_conversation_only") == true, groupMetadataKnown = true,
                 timestampSubsecondMs = Math.floorMod(timestampMs, 1000L).toInt()))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
@@ -2025,7 +2027,9 @@ class LocketApiClient(
                     thumbnailUrl = thumb, videoUrl = values.text("video_url").ifBlank { null },
                     caption = values.text("caption"), timestampSeconds = timestamp,
                     timeAgo = formatMomentAge(timestamp), md5 = values.text("md5"), overlaysJson = firestoreOverlays(fields),
-                    missingFields = momentMissingFields(fields::has), timestampSubsecondMs = Math.floorMod(timestampMs, 1000L).toInt())
+                    missingFields = momentMissingFields(fields::has),
+                groupId = values.text("group_id").takeIf { it.isNotBlank() },
+                groupConversationOnly = values.boolean("group_conversation_only") == true, groupMetadataKnown = true, timestampSubsecondMs = Math.floorMod(timestampMs, 1000L).toInt())
             }.orEmpty()
             val names = if (ownOnly) emptyMap() else cachedUserNames(records.map { it.userUid })
             val resolved = records.map { m ->
@@ -2076,6 +2080,9 @@ class LocketApiClient(
             timeAgo = formatMomentAge(timestamp), md5 = optString(mObj, "md5"),
             overlaysJson = mObj.get("overlays")?.takeIf { it.isJsonArray }?.toString() ?: "[]",
             missingFields = momentMissingFields(mObj::has),
+            groupId = mObj.get("group_id")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() },
+            groupConversationOnly = mObj.get("group_conversation_only")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true,
+            groupMetadataKnown = true,
             timestampSubsecondMs = (optString(date, "_nanoseconds").toIntOrNull()
                 ?.takeIf { it in 0..999_999_999 } ?: 0) / 1_000_000)
     }

@@ -55,7 +55,10 @@ data class MomentEntity(
     val isLocal: Boolean = false,
     // Map<String, Int> reactions, luu dang JSON (xem Converters)
     val reactionsJson: String = "{}",
-    @androidx.room.ColumnInfo(defaultValue = "'[]'") val overlaysJson: String = "[]"
+    @androidx.room.ColumnInfo(defaultValue = "'[]'") val overlaysJson: String = "[]",
+    val groupId: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val groupConversationOnly: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val groupMetadataKnown: Boolean = false
 )
 
 // Sampled feed entries are separate from the personal history and its count.
@@ -63,7 +66,10 @@ data class MomentEntity(
 data class RewindPickEntity(
     val owner: String, val eventKey: String, val id: String, val senderUid: String,
     val thumbnailUrl: String, val videoUrl: String?, val caption: String,
-    val timestampSeconds: Long, val overlaysJson: String
+    val timestampSeconds: Long, val overlaysJson: String,
+    val groupId: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "0") val groupConversationOnly: Boolean = false,
+    @androidx.room.ColumnInfo(defaultValue = "0") val groupMetadataKnown: Boolean = false
 )
 
 @Entity(tableName = "friends")
@@ -128,7 +134,8 @@ fun Moment.toEntity() = MomentEntity(
     md5 = md5,
     isLocal = isLocal,
     reactionsJson = Converters.reactionsToJson(reactions),
-    overlaysJson = overlaysJson.orEmpty().ifBlank { "[]" }
+    overlaysJson = overlaysJson.orEmpty().ifBlank { "[]" },
+    groupId = groupId, groupConversationOnly = groupConversationOnly, groupMetadataKnown = groupMetadataKnown
 )
 
 fun MomentEntity.toModel() = Moment(
@@ -144,7 +151,8 @@ fun MomentEntity.toModel() = Moment(
     reactions = Converters.reactionsFromJson(reactionsJson),
     md5 = md5,
     isLocal = isLocal,
-    overlaysJson = overlaysJson
+    overlaysJson = overlaysJson,
+    groupId = groupId, groupConversationOnly = groupConversationOnly, groupMetadataKnown = groupMetadataKnown
 )
 
 fun Friend.toEntity() = FriendEntity(
@@ -521,7 +529,7 @@ interface LocketDao {
 
 @Database(
     entities = [MomentEntity::class, FriendEntity::class, ConversationEntity::class, ChatMessageEntity::class, RewindPickEntity::class, PagingStateEntity::class, ProfileAccessEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

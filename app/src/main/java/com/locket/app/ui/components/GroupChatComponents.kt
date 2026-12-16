@@ -70,7 +70,8 @@ internal fun GroupAvatar(
     containerColor: Color = Color(0xFF1F1F21),
     showRing: Boolean = false,
     ringColor: Color = LocketSheetSurface,
-    ringWidth: Dp = 2.5.dp
+    ringWidth: Dp = 2.5.dp,
+    feedSenderUid: String? = null
 ) {
     val ringModifier = if (showRing) {
         modifier
@@ -86,7 +87,25 @@ internal fun GroupAvatar(
             .background(containerColor),
         contentAlignment = Alignment.Center
     ) {
-        if (imageUrl?.startsWith("https://") == true) {
+        if (feedSenderUid != null) {
+            val ordered = remember(memberUids, ownerUid, feedSenderUid) {
+                (listOf(feedSenderUid) + memberUids.filter { it != ownerUid && it != feedSenderUid }.sorted())
+                    .filter { it.isNotBlank() }.distinct().take(4)
+            }
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val side = minOf(maxWidth, maxHeight)
+                if (ordered.isEmpty()) Icon(Icons.Default.GroupAdd, null, Modifier.align(Alignment.Center).size(side * 0.4f), tint = Color.White.copy(alpha = 0.5f))
+                else ordered.forEachIndexed { index, uid ->
+                    val friend = friendsByUid[uid]
+                    val cell = if (ordered.size == 1) side * 0.62f else side * 0.43f
+                    val pos = when (index) { 0 -> Alignment.TopStart; 1 -> Alignment.BottomEnd; 2 -> Alignment.TopEnd; else -> Alignment.BottomStart }
+                    AvatarAsyncImage(friend?.avatarUrl.orEmpty(), null,
+                        Modifier.align(if (ordered.size == 1) Alignment.Center else pos).padding(if (ordered.size == 1) 0.dp else side * 0.10f)
+                            .size(cell).clip(CircleShape), name = friend?.displayName.orEmpty(), uid = uid, displayDp = cell.value)
+                }
+            }
+            if (imageUrl?.startsWith("https://") == true) CachedGroupAvatarImage(imageUrl, Modifier.fillMaxSize())
+        } else if (imageUrl?.startsWith("https://") == true) {
             CachedGroupAvatarImage(imageUrl, Modifier.fillMaxSize())
         } else {
             val others = memberUids.filter { it != ownerUid }

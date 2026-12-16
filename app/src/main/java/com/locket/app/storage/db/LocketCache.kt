@@ -67,7 +67,8 @@ class LocketCache(
         return if (!isActive(owner)) emptyList() else rows.map {
             Moment(id = it.id, userUid = it.senderUid, userName = "", thumbnailUrl = it.thumbnailUrl,
                 videoUrl = it.videoUrl, caption = it.caption, timestampSeconds = it.timestampSeconds,
-                overlaysJson = it.overlaysJson)
+                overlaysJson = it.overlaysJson, groupId = it.groupId,
+                groupConversationOnly = it.groupConversationOnly, groupMetadataKnown = it.groupMetadataKnown)
         }
     }
 
@@ -82,7 +83,8 @@ class LocketCache(
         if (!isActive(owner)) return
         val rows = moments.map {
             RewindPickEntity(owner, eventKey, it.id, it.userUid, it.thumbnailUrl,
-                it.videoUrl, it.caption, it.timestampSeconds, it.overlaysJson)
+                it.videoUrl, it.caption, it.timestampSeconds, it.overlaysJson,
+                it.groupId, it.groupConversationOnly, it.groupMetadataKnown)
         }
         dao.replaceRewindPicks(owner, eventKey, rows)
     }

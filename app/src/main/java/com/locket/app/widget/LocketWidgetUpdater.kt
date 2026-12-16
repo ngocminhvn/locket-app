@@ -240,8 +240,8 @@ object LocketWidgetUpdater {
                 val result = fetched[selection] ?: (if (selection.isEmpty()) {
                     // canonical_uid remains the incremental sync token.
                     api.fetchMomentsFeed(baseline?.id).mapCatching { page ->
-                        if (active()) badges.record(owner, page.moments, deleted)
-                        val candidate = page.moments.filter { it.id !in deleted }.maxByOrNull { it.timestampSeconds }
+                        if (active()) badges.record(owner, page.moments.filterNot { it.groupConversationOnly }, deleted)
+                        val candidate = page.moments.filter { it.id !in deleted && !it.groupConversationOnly }.maxByOrNull { it.timestampSeconds }
                         val suspectKey = "widget_suspect_latest:$selection"
                         if (page.notModified && candidate == null && baseline != null && baseline.id !in deleted) {
                             // Live: 304 confirms the latest canonical UID remains current.
@@ -261,7 +261,7 @@ object LocketWidgetUpdater {
                             if (history == null) {
                                 FetchResult(baseline, false, true)
                             } else {
-                                val replacement = history.moments.firstOrNull()?.takeUnless { it.id in deleted }
+                                val replacement = history.moments.firstOrNull { it.id !in deleted && !it.groupConversationOnly }
                                 // An invalid/filtered document is not an empty history.
                                 if (history.partial || replacement == null) {
                                     FetchResult(baseline, false, true)
@@ -296,8 +296,8 @@ object LocketWidgetUpdater {
                     }
                 } else {
                     api.fetchHistoryPage(friendUid = selection).map { page ->
-                        if (active()) badges.record(owner, page.moments, deleted)
-                        val moment = page.moments.firstOrNull { it.id !in deleted && it.userUid == selection }
+                        if (active()) badges.record(owner, page.moments.filterNot { it.groupConversationOnly }, deleted)
+                        val moment = page.moments.firstOrNull { it.id !in deleted && it.userUid == selection && !it.groupConversationOnly }
                         if (page.partial || moment == null) {
                             FetchResult(baseline, false, true)
                         } else FetchResult(moment, true, moment.id == baseline?.id,
@@ -343,7 +343,7 @@ object LocketWidgetUpdater {
                     (snapshot != null && (snapshot.latest == null || snapshot.latest.timestampSeconds < priorDisplayed.timestampSeconds) &&
                         priorDisplayed.timestampSeconds <= snapshot.rejectThrough))
             if (confirmedOldInvalid || !eligibleSelection) clearRenderedCache(context, id)
-            val named = latest?.let { moment ->
+            val named = latest?.takeUnless { it.groupConversationOnly }?.let { moment ->
                 if (moment.userUid == owner) moment.copy(userName = session.currentUser.displayName.ifBlank { session.currentUser.username }.ifBlank { moment.userName })
                 else friends[moment.userUid]?.let { f ->
                     moment.copy(userName = f.displayName.ifBlank { f.username }.ifBlank { moment.userName })

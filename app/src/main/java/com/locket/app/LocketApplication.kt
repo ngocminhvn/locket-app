@@ -66,6 +66,15 @@ class LocketApplication : Application(), SingletonImageLoader.Factory {
                     db.execSQL("CREATE INDEX index_profile_access_owner_lastAccessAtMs ON profile_access(owner, lastAccessAtMs)")
                 }
             })
+            .addMigrations(object : Migration(7, 8) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    for (table in listOf("moments", "rewind_picks")) {
+                        db.execSQL("ALTER TABLE $table ADD COLUMN groupId TEXT")
+                        db.execSQL("ALTER TABLE $table ADD COLUMN groupConversationOnly INTEGER NOT NULL DEFAULT 0")
+                        db.execSQL("ALTER TABLE $table ADD COLUMN groupMetadataKnown INTEGER NOT NULL DEFAULT 0")
+                    }
+                }
+            })
             .fallbackToDestructiveMigration()
             .build()
     }

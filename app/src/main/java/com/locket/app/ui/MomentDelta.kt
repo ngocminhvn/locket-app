@@ -29,7 +29,7 @@ internal fun mergeMomentDelta(
     for ((index, old) in current.withIndex()) {
         val updates = patches.remove(old.id)
         val next = updates?.fold(old) { prev, patch -> patch.reconcileFields(prev) } ?: old
-        if (old.id in blockedIds || next.userUid in hiddenOwners) {
+        if (old.id in blockedIds || next.userUid in hiddenOwners || next.groupConversationOnly) {
             changes[index] = null
             deleted.add(old.id)
         } else if (next != old) {
@@ -55,7 +55,8 @@ internal fun mergeMomentDelta(
             } else reconciled
         }
         val row = checkNotNull(next)
-        if (row.userUid !in hiddenOwners) {
+        if (row.groupConversationOnly) { deleted.add(row.id) }
+        else if (row.userUid !in hiddenOwners) {
             ordered.add(row)
             upserts.add(row)
         }

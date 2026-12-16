@@ -130,8 +130,9 @@ class LocketViewModel(
     }
 
     private fun replaceMomentSnapshot(rows: List<Moment>) {
-        _momentIndex.value = MomentIndex(_momentIndex.value.zone).update(rows, emptySet())
-        _moments.value = rows
+        val visible = rows.filterNot { it.groupConversationOnly }
+        _momentIndex.value = MomentIndex(_momentIndex.value.zone).update(visible, emptySet())
+        _moments.value = visible
         pruneConfirmedUploadPreviews(_momentIndex.value)
     }
 
@@ -787,7 +788,7 @@ class LocketViewModel(
             if (tombstones.isNotEmpty()) _cachedChatAttachments.update { it - tombstones }
             if (live) historyReads.invalidate(incoming, tombstones)
             val accepted = if (outdated.isEmpty()) incoming else incoming.filter { it.id !in outdated }
-            if (!fromWidgetCache) LocketApplication.instance.momentBadgeStore.record(account, accepted, deletedMomentIds)
+            if (!fromWidgetCache) LocketApplication.instance.momentBadgeStore.record(account, accepted.filterNot { it.groupConversationOnly }, deletedMomentIds)
             val current = _moments.value
             val deleted = deletedMomentIds.toSet()
             val hidden = hiddenFriendUids.toSet()
@@ -1164,7 +1165,7 @@ class LocketViewModel(
             ?.asString?.toLongOrNull()?.takeIf { it > 0 }
     }
 
-    internal suspend fun sendGroupText(owner: String, groupId: String, content: String): Result<JsonObject> =
+    internal suspend fun sendGroupText(owner: String, groupId: String, content: String, reply: Moment? = null): Result<JsonObject> =
         groupSendLock.withLock {
             val generation = sessionManager.avatarGeneration
             fun active() = activeAccount(owner) && sessionManager.avatarGeneration == generation
@@ -1176,8 +1177,13 @@ class LocketViewModel(
                 check(active()) { "Phiên đăng nhập đã thay đổi" }
                 val membership = currentGroupMembership(owner, groupId, groups)
                     ?: error("Chưa xác minh được tư cách thành viên nhóm")
+                if (reply != null) {
+                    check(reply.groupMetadataKnown && reply.groupId == groupId && !reply.groupConversationOnly &&
+                        !reply.isLocal && reply.userUid != owner && reply.id.isNotBlank() && content.length <= 5000 &&
+                        normalizeGroupTimestampMs(membership) <= reply.timestampMs) { "Không thể trả lời khoảnh khắc nhóm này" }
+                }
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(content.toByteArray(Charsets.UTF_8))
+                    .digest((if (reply == null) content else "moment:${reply.id.length}:${reply.id}:$content").toByteArray(Charsets.UTF_8))
                     .let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
                 // A verified new membership invalidates old commands for this group.
                 val snapshot = sessionManager.readAux(owner, groupSendJournalKey)
@@ -1206,7 +1212,8 @@ class LocketViewModel(
                     addProperty("client_token", token)
                     addProperty("message", content)
                     add("intensity", com.google.gson.JsonNull.INSTANCE)
-                    add("moment_id", com.google.gson.JsonNull.INSTANCE)
+                    if (reply == null) add("moment_id", com.google.gson.JsonNull.INSTANCE)
+                    else addProperty("moment_id", reply.id)
                     }, owner).getOrThrow()
                 } ?: error("Chưa xác nhận được tin nhắn. Hãy tải lại nhóm trước khi gửi tiếp.")
                 check(active()) { "Phiên đăng nhập đã thay đổi" }
@@ -2713,6 +2720,40 @@ class LocketViewModel(
      * timestamp that), KHONG tu them tin local. momentUid: dinh kem tin vao
      * 1 moment (tra loi moment tu Home).
      */
+    /** Resolve a legacy cached audience before any send; never fall back from group to DM. */
+    fun sendMomentReply(moment: Moment, message: String, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        val owner = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
+        if (!activeAccount(owner) || moment.userUid == owner || moment.isLocal || moment.groupConversationOnly || message.isBlank()) return
+        val key = owner to moment.id
+        if (!tryBeginMomentReply(key)) return
+        viewModelScope.launch(chatSends) {
+            var handedOff = false
+            try {
+                val verified = if (moment.groupMetadataKnown) moment else
+                    apiClient.fetchHistoryEntry(owner, moment.id).getOrThrow()?.takeIf { it.userUid == moment.userUid && it.groupMetadataKnown }
+                        ?: error("Chưa xác minh được người nhận. Hãy tải lại khoảnh khắc.")
+                if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return@launch
+                check(!verified.groupConversationOnly && !verified.isLocal) { "Không thể trả lời khoảnh khắc này" }
+                val group = verified.groupId
+                if (group != null) {
+                    sendGroupText(owner, group, message, reply = verified).getOrThrow()
+                    if (activeAccount(owner) && generation == sessionManager.avatarGeneration) onSuccess()
+                } else {
+                    // Existing direct reply handles its own pending state and journal.
+                    _sendingMomentReplies.update { it - key }
+                    handedOff = true
+                    sendChatMessage(verified.userUid, message, verified.id, onSuccess, onError)
+                    return@launch
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if (activeAccount(owner) && generation == sessionManager.avatarGeneration) onError(e.message ?: "Chưa gửi được tin nhắn nhóm") }
+            finally {
+                if (!handedOff && activeAccount(owner) && generation == sessionManager.avatarGeneration) _sendingMomentReplies.update { it - key }
+            }
+        }
+    }
+
     fun sendChatMessage(
         receiverUid: String,
         message: String,

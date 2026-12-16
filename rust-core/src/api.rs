@@ -88,6 +88,10 @@ struct FeedData<'a> {
 #[derive(Deserialize)]
 struct FeedMoment<'a> {
     #[serde(borrow, default)]
+    group_id: Raw<'a>,
+    #[serde(borrow, default)]
+    group_conversation_only: Raw<'a>,
+    #[serde(borrow, default)]
     canonical_uid: Raw<'a>,
     #[serde(borrow, default)]
     id: Raw<'a>,
@@ -240,6 +244,8 @@ fn parse_moment(value: &FeedMoment<'_>) -> Result<Moment, CoreError> {
         timestamp_seconds: seconds,
         timestamp_nanoseconds,
         md5: raw_text(value.md5),
+        group_id: nonempty(raw_text(value.group_id)),
+        group_conversation_only: value.group_conversation_only.and_then(|v| serde_json::from_str::<bool>(v.get()).ok()).unwrap_or(false),
     })
 }
 
@@ -313,6 +319,10 @@ struct HistoryDocument<'a> {
 #[derive(Deserialize, Default)]
 struct FirestoreFields<'a> {
     #[serde(borrow, default)]
+    group_id: Fs<'a>,
+    #[serde(borrow, default)]
+    group_conversation_only: Fs<'a>,
+    #[serde(borrow, default)]
     user: Fs<'a>,
     #[serde(borrow, default)]
     canonical_uid: Fs<'a>,
@@ -348,6 +358,8 @@ struct FirestoreFields<'a> {
 
 #[derive(Deserialize)]
 struct FsWrapper<'a> {
+    #[serde(borrow, default, rename = "booleanValue")]
+    boolean_value: Raw<'a>,
     #[serde(borrow, default, rename = "stringValue")]
     string_value: Raw<'a>,
     #[serde(borrow, default, rename = "timestampValue")]
@@ -584,6 +596,9 @@ pub fn parse_history_response(
             timestamp_seconds: timestamp.0,
             timestamp_nanoseconds: timestamp.1,
             md5: firestore_string(&fields.md5),
+            group_id: nonempty(firestore_string(&fields.group_id)),
+            group_conversation_only: fields.group_conversation_only.as_ref().and_then(|v| v.boolean_value)
+                .and_then(|v| serde_json::from_str::<bool>(v.get()).ok()).unwrap_or(false),
         });
     }
     let cursor = if documents.len() >= limit {

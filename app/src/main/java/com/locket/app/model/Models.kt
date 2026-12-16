@@ -25,6 +25,9 @@ data class Moment(
     val md5: String = "",
     val isLocal: Boolean = false,
     val overlaysJson: String = "[]",
+    val groupId: String? = null,
+    val groupConversationOnly: Boolean = false,
+    val groupMetadataKnown: Boolean = false,
     @Transient internal val missingFields: Int = 0,
     @Transient internal val timestampSubsecondMs: Int = 0
 ) {
@@ -67,7 +70,8 @@ internal fun momentMissingFields(has: (String) -> Boolean): Int {
 
 internal fun Moment.reconcileFields(previous: Moment?): Moment {
     val old = previous?.takeIf { it.userUid == userUid }
-    if (missingFields == 0 && (old == null || reactions.isNotEmpty() || old.reactions.isEmpty())) return this
+    if (missingFields == 0 && (old == null || reactions.isNotEmpty() || old.reactions.isEmpty()) &&
+        (old == null || (!old.groupMetadataKnown || groupMetadataKnown) && (old.groupId == null || groupId != null) && !old.groupConversationOnly)) return this
     fun missing(flag: Int): Boolean = old != null && missingFields and flag != 0
     val result = copy(
         overlaysJson = if (missing(MOMENT_OVERLAYS_MISSING)) old!!.overlaysJson else overlaysJson,
@@ -75,6 +79,9 @@ internal fun Moment.reconcileFields(previous: Moment?): Moment {
         videoUrl = if (missing(MOMENT_VIDEO_MISSING)) old!!.videoUrl else videoUrl,
         md5 = if (missing(MOMENT_MD5_MISSING)) old!!.md5 else md5,
         reactions = if (reactions.isEmpty() && old != null) old.reactions else reactions,
+        groupId = groupId ?: old?.groupId,
+        groupConversationOnly = groupConversationOnly || old?.groupConversationOnly == true,
+        groupMetadataKnown = groupMetadataKnown || old?.groupMetadataKnown == true,
         missingFields = 0
     )
     val source = if (missing(MOMENT_OVERLAYS_MISSING)) old!! else this

@@ -2,7 +2,7 @@ use crate::models::{ChatMessage, ChatPage, FeedDelta, HistoryPage, Moment};
 use crate::CoreError;
 
 const MAGIC: &[u8; 4] = b"LKT1";
-const SCHEMA_VERSION: u16 = 5;
+const SCHEMA_VERSION: u16 = 6;
 const FEED_RECORD: u8 = 1;
 const HISTORY_RECORD: u8 = 2;
 const CHAT_RECORD: u8 = 3;
@@ -103,6 +103,8 @@ fn encode_moment(out: &mut Vec<u8>, value: &Moment) -> Result<(), CoreError> {
     put_string(out, &value.md5)?;
     put_string(out, &value.overlays_json)?;
     out.push(value.missing_fields);
+    put_optional_string(out, value.group_id.as_deref())?;
+    out.push(u8::from(value.group_conversation_only));
     out.push(u8::from(value.overlay.is_some()));
     if let Some(overlay) = &value.overlay {
         for text in [&overlay.kind, &overlay.text, &overlay.alt_text] {

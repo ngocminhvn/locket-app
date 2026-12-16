@@ -191,68 +191,12 @@ fun HomeMomentScreen(
 
             }
 
-            // A fixed metadata slot prevents the square photo from moving
-            // when switching between the compact byline and music attribution.
-            Spacer(Modifier.height(15.dp))
+            // A stable metadata slot, independent of caption type.
+            Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth().height(44.dp).alpha(if (pinching) 0f else 1f),
                 contentAlignment = Alignment.Center) {
-                if (currentMoment != null) {
-                    val own = currentMoment.userUid == currentUser.uid
-                    val name = if (own) currentUser.displayName.ifBlank { currentUser.username }
-                        else currentMoment.userName.trim()
-                    val age = momentAge(currentMoment.timestampSeconds)
-                    val overlay = currentMoment.overlay
-                    if (overlay?.kind == "music") {
-                        val provider = remember(overlay) {
-                            if (SpotifyCaptionSource.canonicalTrack(overlay.spotifyUrl) != null) "Spotify"
-                            else if (runCatching {
-                                val uri = java.net.URI(overlay.linkUrl)
-                                val host = uri.host.orEmpty()
-                                uri.scheme == "https" && uri.userInfo == null &&
-                                    (host == "music.apple.com" || host.endsWith(".music.apple.com"))
-                            }.getOrDefault(false)) "Apple Music" else null
-                        }
-                        Row(Modifier.padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(44.dp).clip(CircleShape).background(LocketAvatarBg),
-                                contentAlignment = Alignment.Center) {
-                                AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
-                                    name = name, uid = currentMoment.userUid)
-                            }
-                            Column(Modifier.weight(1f, fill = false)) {
-                                Text(name.ifBlank { if (own) "Bạn" else currentMoment.userUid },
-                                    color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (own) "Bạn • $age" else age,
-                                    color = Color.White.copy(alpha = 0.44f), fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (provider != null) {
-                                Box(Modifier.width(2.dp).height(16.dp).clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.44f)))
-                                Text(provider, color = Color.White.copy(alpha = 0.55f), fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    } else {
-                        Row(Modifier.padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (!own) Box(Modifier.size(27.dp).clip(CircleShape).background(LocketAvatarBg),
-                                contentAlignment = Alignment.Center) {
-                                AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
-                                    name = name, uid = currentMoment.userUid)
-                            }
-                            Text(if (own) "Bạn" else name.substringBefore(' ').ifBlank { currentMoment.userUid },
-                                modifier = Modifier.weight(1f, fill = false),
-                                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(age, color = Color.White.copy(alpha = 0.44f),
-                                fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                }
+                if (currentMoment != null) MomentFeedByline(viewModel, currentMoment, currentUser.uid,
+                    currentUser.displayName.ifBlank { currentUser.username }, isActive)
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -381,6 +325,22 @@ fun HomeMomentScreen(
     }
 }
 
+@Composable
+private fun ActivitySparkles(tint: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(20.dp)) {
+        fun star(cx: Float, cy: Float, r: Float) {
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx, cy-r); lineTo(cx+r*.30f, cy-r*.30f); lineTo(cx+r, cy)
+                lineTo(cx+r*.30f, cy+r*.30f); lineTo(cx, cy+r); lineTo(cx-r*.30f, cy+r*.30f)
+                lineTo(cx-r, cy); lineTo(cx-r*.30f, cy-r*.30f); close()
+            }
+            drawPath(path, tint)
+        }
+        star(size.width*.64f, size.height*.34f, size.width*.32f)
+        star(size.width*.24f, size.height*.77f, size.width*.22f)
+    }
+}
+
 private fun momentAge(timestamp: Long): String {
     val seconds = ((System.currentTimeMillis() / 1000) - timestamp).coerceAtLeast(0)
     return when {
@@ -406,7 +366,8 @@ internal fun MomentReactionBar(
     val sendingReplies by viewModel.sendingMomentReplies.collectAsStateWithLifecycle()
     // Defense in depth: never offer or submit a reply to the signed-in user's own moment.
     val canReply = currentUser.uid.isNotBlank() && currentMoment != null &&
-        currentMoment.userUid.isNotBlank() && currentMoment.userUid != currentUser.uid
+        currentMoment.userUid.isNotBlank() && currentMoment.userUid != currentUser.uid &&
+        !currentMoment.groupConversationOnly && !currentMoment.isLocal
     val replyKey = currentMoment?.id?.let { currentUser.uid to it }
     val sending = replyKey != null && replyKey in sendingReplies
     var messageText by remember(currentMoment?.id, currentUser.uid) { mutableStateOf("") }
@@ -417,10 +378,9 @@ internal fun MomentReactionBar(
         val moment = currentMoment ?: return
         val text = messageText
         if (!canReply || text.isBlank() || (currentUser.uid to moment.id) in viewModel.sendingMomentReplies.value) return
-        viewModel.sendChatMessage(
-            receiverUid = moment.userUid,
+        viewModel.sendMomentReply(
+            moment = moment,
             message = text,
-            momentUid = moment.id,
             onSuccess = {
                 if (messageText == text) {
                     messageText = ""
@@ -450,7 +410,7 @@ internal fun MomentReactionBar(
             Modifier.weight(1f).fillMaxHeight().clickable(enabled = canReply) { showReply = true },
             contentAlignment = Alignment.CenterStart
         ) {
-            Text(messageText.ifBlank { "Gửi tin nhắn..." },
+            Text(messageText.ifBlank { if (currentMoment?.groupId != null) "Nhắn vào nhóm..." else "Gửi tin nhắn..." },
                 color = Color.White.copy(alpha = if (messageText.isBlank()) 0.72f else 0.9f),
                 fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
@@ -508,7 +468,7 @@ private fun MomentReplyDialog(
             withFrameNanos { }
             keyboard?.show()
         }
-        val firstName = moment.userName.trim().substringBefore(' ').ifBlank { moment.userUid }
+        val firstName = if (moment.groupId != null) "nhóm" else moment.userName.trim().substringBefore(' ').ifBlank { moment.userUid }
         val entrance = rememberLocketEntrance()
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(
@@ -646,7 +606,7 @@ internal fun OwnMomentActivityBar(
                 .clickable { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("✦", color = if (unseen) LocketYellow else Color.White.copy(alpha = 0.65f), fontSize = 18.sp)
+                ActivitySparkles(if (unseen) LocketYellow else Color.White.copy(alpha = 0.8f))
                 Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
                 if (people.isNotEmpty()) {

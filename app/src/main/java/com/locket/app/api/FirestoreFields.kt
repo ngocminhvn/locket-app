@@ -151,6 +151,8 @@ private fun parseRealtimeMoment(doc: Document, nowSeconds: Long): Moment {
         videoUrl = fields.text("video_url").ifBlank { null }, caption = fields.text("caption"),
         timestampSeconds = time, timeAgo = momentAge(nowSeconds, time), md5 = fields.text("md5"),
         overlaysJson = raw, missingFields = momentMissingFields(fields::hasField),
+        groupId = fields.text("group_id").takeIf { it.isNotBlank() },
+        groupConversationOnly = fields.boolean("group_conversation_only") == true, groupMetadataKnown = true,
         timestampSubsecondMs = timestamp.nano / 1_000_000)
         .also { it.setDecodedOverlay(decoded) }
 }
