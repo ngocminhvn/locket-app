@@ -274,6 +274,7 @@ fun CameraScreen(
     var captureDetails by remember { mutableStateOf<String?>(null) }
     var photoCaptureStarted by remember { mutableStateOf<Long?>(null) }
     var returnFrame by remember { mutableStateOf<Bitmap?>(null) }
+    var recordingEndFrame by remember { mutableStateOf<Bitmap?>(null) }
     var lensFlipFrame by remember { mutableStateOf<Bitmap?>(null) }
     val lensFlipAlpha = remember { Animatable(1f) }
     var cameraLifecycleStarted by remember(lifecycleOwner) {
@@ -1219,6 +1220,7 @@ fun CameraScreen(
                 if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
             } finally {
                 if (screenActive) restorePhotoSession()
+                recordingEndFrame = null
                 processingVideo = false
             }
         }
@@ -1252,6 +1254,7 @@ fun CameraScreen(
                     recordingStartedAt = 0L
                     camera2Recording = false
                     if (!screenActive || error != null) {
+                        recordingEndFrame = null
                         file.delete()
                         holdingShutter = false
                         if (screenActive) restorePhotoSession()
@@ -1530,7 +1533,7 @@ fun CameraScreen(
                 audioPermission.launch(Manifest.permission.RECORD_AUDIO)
             } else {
                 holdingShutter = true
-                if ((effectiveBackend == CameraBackend.CAMERA2 && extensionActive) ||
+                if ((effectiveBackend == CameraBackend.CAMERA2 && (extensionActive || requestedHighQuality)) ||
                     (effectiveBackend == CameraBackend.CAMERAX &&
                     (extensionActive || requestedHighQuality || cameraPreferences.videoHdr || videoCapture == null))) {
                     returnFrame = previewSnapshot()?.takeIf { hasPreviewPixels(it) }
@@ -1546,7 +1549,16 @@ fun CameraScreen(
         holdingShutter = false
         val activeRecording = recording
         if (activeRecording != null) activeRecording.stop()
-        else if (camera2Recording) camera2Engine?.stopRecording()
+        else if (camera2Recording) {
+            // Keep the last displayed recording frame while the square MP4
+            // is finalized instead of flashing the restored photo session.
+            if (recordingStartedAt != 0L) {
+                recordingEndFrame = previewSnapshot()?.let { frame ->
+                    if (hasPreviewPixels(frame)) frame else { frame.recycle(); null }
+                }
+            }
+            camera2Engine?.stopRecording()
+        }
         else if (!processingVideo) restorePhotoSession()
     })
 
@@ -1987,11 +1999,11 @@ fun CameraScreen(
                     review.frame()
                 } else {
                 // Keep the last review image in place until the live stream has a frame.
-                val heldFrame = returnFrame ?: lensFlipFrame
+                val heldFrame = recordingEndFrame ?: returnFrame ?: lensFlipFrame
                 heldFrame?.let { frame ->
                     Image(remember(frame) { frame.asImageBitmap() }, null,
                         Modifier.matchParentSize().graphicsLayer {
-                            alpha = if (frame === returnFrame) 1f else lensFlipAlpha.value
+                            alpha = if (frame === returnFrame || frame === recordingEndFrame) 1f else lensFlipAlpha.value
                         },
                         contentScale = ContentScale.Crop)
                 }

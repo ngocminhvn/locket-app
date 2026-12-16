@@ -640,19 +640,38 @@ internal class Camera2Engine(
                         extensionKeys = spec.keys
                     }
                 }
-                videoSize = chooseSize(map.getOutputSizes(MediaRecorder::class.java), 1280, 720, preferVideoAspect = true)
-                photoPreviewSize = previewSize
-                // Match the recorder's stream crop while recording, as CameraX
-                // does through its shared ViewPort. Prefer the exact recorder
-                // size; otherwise the nearest same-aspect supported preview.
+                val videoOptions = map.getOutputSizes(MediaRecorder::class.java)
+                videoSize = chooseSize(videoOptions, 1280, 720, preferVideoAspect = true)
+                // For normal snapshots, retain one preview buffer and sensor
+                // aspect through preview -> record -> preview. Changing the
+                // buffer aspect on a still-latched TextureView frame stretches
+                // it until the first frame of the replacement session arrives.
+                // A supported 4:3 recording with the same 720px short edge
+                // preserves the usual photo field of view without losing
+                // square output resolution. Otherwise use the HD recorder's
+                // aspect for the normal preview from the outset.
+                if (!highQualityStill && extensionSpec == null) {
+                    videoOptions.orEmpty().firstOrNull { size ->
+                        minOf(size.width, size.height) == 720 &&
+                            size.width.toLong() * previewSize.height == previewSize.width.toLong() * size.height
+                    }?.let { videoSize = it }
+                }
                 val videoAspect = videoSize.width.toDouble() / videoSize.height
                 val videoArea = videoSize.width.toLong() * videoSize.height
-                recordingPreviewSize = previewOptions.orEmpty()
+                val matchedPreview = previewOptions.orEmpty()
                     .filter { it.width > 0 && it.height > 0 }
                     .minWithOrNull(compareBy<Size> {
                         abs(it.width.toDouble() / it.height - videoAspect)
                     }.thenBy { abs(it.width.toLong() * it.height - videoArea) })
-                    ?: photoPreviewSize
+                if (!highQualityStill && extensionSpec == null && matchedPreview != null) {
+                    // Preserve a proven same-aspect photo preview if possible;
+                    // use exactly that same buffer in the recording session.
+                    if (previewSize.width.toLong() * videoSize.height !=
+                        videoSize.width.toLong() * previewSize.height) previewSize = matchedPreview
+                }
+                photoPreviewSize = previewSize
+                recordingPreviewSize = if (!highQualityStill && extensionSpec == null) photoPreviewSize
+                    else matchedPreview ?: photoPreviewSize
                 val texture = textureView.surfaceTexture
                     ?: run {
                         fail(CameraOpenFailure.PREVIEW_TIMEOUT, "Preview chưa sẵn sàng")
