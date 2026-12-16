@@ -953,8 +953,10 @@ internal fun GroupsBrowseDialog(
         val closeInfo = rememberLocketSheetExit(infoSheetState)
         val serverMuted = group.bool("muted") ?: false
         val isMuted = serverMuted
-        val sheetBackground = avatarAmbient ?: Color(0xFF0E0E10)
-        // Opaque tonal surfaces derived from the existing Home/Moment color.
+        // Use the very same resolved route tint as the group conversation,
+        // not the retained Home/Moment avatar palette behind the chat route.
+        val sheetBackground = groupChatColor.copy(alpha = 1f)
+        // Keep all sheet surfaces in this chat's tonal family.
         val sheetSurface = lerp(sheetBackground, Color.White, 0.07f)
         val sheetAvatar = lerp(sheetBackground, Color.White, 0.13f)
         val sheetRing = lerp(sheetBackground, Color.White, 0.17f)
@@ -1194,51 +1196,53 @@ internal fun GroupsBrowseDialog(
                 it.uid !in members &&
                 (it.displayName.contains(query, true) || it.username.contains(query, true))
         }
-        GroupMemberPickerSheet(
-            friends = choices,
-            selectedUids = selected,
-            query = query,
-            onQueryChange = { query = it },
-            onToggleFriend = { f ->
-                selected = if (f.uid in selected) selected - f.uid else selected + f.uid
-            },
-            onDismiss = { back() },
-            title = "Thêm vào nhóm",
-            confirmLabel = "Thêm vào nhóm",
-            confirmEnabled = !busy && selected.isNotEmpty(),
-            onConfirmWithExit = { exit ->
-                val active = id ?: return@GroupMemberPickerSheet
-                val targets = selected.toList()
-                if (targets.isEmpty() || busy) return@GroupMemberPickerSheet
-                busy = true
-                scope.launch {
-                    try {
-                        for (uid in targets) {
-                            api.groupCall(
-                                "groupUserOp",
-                                JsonObject().apply {
-                                    addProperty("type", "addUser")
-                                    addProperty("group_id", active)
-                                    addProperty("user_id", uid)
-                                },
-                                owner
-                            ).onFailure { groupFailure(it.message) }
+        CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatColor) {
+            GroupMemberPickerSheet(
+                friends = choices,
+                selectedUids = selected,
+                query = query,
+                onQueryChange = { query = it },
+                onToggleFriend = { f ->
+                    selected = if (f.uid in selected) selected - f.uid else selected + f.uid
+                },
+                onDismiss = { back() },
+                title = "Thêm vào nhóm",
+                confirmLabel = "Thêm vào nhóm",
+                confirmEnabled = !busy && selected.isNotEmpty(),
+                onConfirmWithExit = { exit ->
+                    val active = id ?: return@GroupMemberPickerSheet
+                    val targets = selected.toList()
+                    if (targets.isEmpty() || busy) return@GroupMemberPickerSheet
+                    busy = true
+                    scope.launch {
+                        try {
+                            for (uid in targets) {
+                                api.groupCall(
+                                    "groupUserOp",
+                                    JsonObject().apply {
+                                        addProperty("type", "addUser")
+                                        addProperty("group_id", active)
+                                        addProperty("user_id", uid)
+                                    },
+                                    owner
+                                ).onFailure { groupFailure(it.message) }
+                            }
+                            revision++
+                            selected = emptySet()
+                            exit { screen = "info" }
+                        } finally {
+                            busy = false
                         }
-                        revision++
-                        selected = emptySet()
-                        exit { screen = "info" }
-                    } finally {
-                        busy = false
                     }
                 }
-            }
-        )
+            )
+        }
     }
 
     if (editNameOpen && id != null) {
         AlertDialog(
             onDismissRequest = { if (!busy) editNameOpen = false },
-            containerColor = LocketModalBg,
+            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text("Đổi tên nhóm", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 LocketInputField(
@@ -1271,7 +1275,7 @@ internal fun GroupsBrowseDialog(
         val isSelf = uid == owner
         AlertDialog(
             onDismissRequest = { memberMenuUid = null },
-            containerColor = LocketModalBg,
+            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text(name(uid), color = Color.White, fontWeight = FontWeight.Bold) },
             confirmButton = {
                 if (isSelf) {
@@ -1332,7 +1336,7 @@ internal fun GroupsBrowseDialog(
     if (leaveConfirm) {
         AlertDialog(
             onDismissRequest = { leaveConfirm = false },
-            containerColor = LocketModalBg,
+            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text("Rời nhóm?", color = Color.White) },
             text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.", color = Color(0xFF8E8E93)) },
             confirmButton = {
