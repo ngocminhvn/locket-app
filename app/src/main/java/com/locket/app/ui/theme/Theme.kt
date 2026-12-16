@@ -28,6 +28,13 @@ private val DarkColorScheme = darkColorScheme(
     surface = LocketDarkGray,
     onSurface = LocketTextWhite,
     surfaceVariant = LocketCardGray,
+    surfaceContainerLowest = LocketBlack,
+    surfaceContainerLow = LocketSearchBg,
+    surfaceContainer = LocketModalBg,
+    surfaceContainerHigh = LocketSheetBg,
+    surfaceContainerHighest = LocketSheetSurface,
+    outline = LocketPillBorder,
+    outlineVariant = LocketGlassShadow,
     error = LocketRed,
     onError = Color.Black,
     onSurfaceVariant = LocketTextDim
@@ -58,6 +65,7 @@ fun LocketTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalOverscrollFactory provides null, LocalLocketFontStyle provides fontStyle) {
         MaterialExpressiveTheme(
             colorScheme = DarkColorScheme,
+            shapes = LocketShapes,
             typography = typography,
             content = content
         )
