@@ -2470,7 +2470,7 @@ fun CameraScreen(
                 ) {
                     Box(
                         Modifier.size(94.dp)
-                            .border(3.5.dp, Brush.linearGradient(if (isRecording || holdingShutter) listOf(Color.Red, Color.Red)
+                            .border(3.5.dp, Brush.linearGradient(if (isRecording || holdingShutter) listOf(LocketRecordingRed, LocketRecordingRed)
                                 else listOf(Color(0xFFFFE49B), Color(0xFFFFD66B), Color(0xFFFFB928))), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -2483,7 +2483,7 @@ fun CameraScreen(
                             val inset = (size.minDimension - edge) / 2f
                             val corner = size.minDimension / 2f * (1f - progress) + 10.dp.toPx() * progress
                             drawRoundRect(
-                                color = if (isRecording || holdingShutter) Color.Red else Color.White,
+                                color = if (isRecording || holdingShutter) LocketRecordingRed else Color.White,
                                 topLeft = Offset(inset, inset),
                                 size = Size(edge, edge),
                                 cornerRadius = CornerRadius(corner)

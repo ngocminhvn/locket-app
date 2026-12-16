@@ -46,6 +46,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.model.Friend
 import com.locket.app.ui.theme.LocketAvatarBg
+import com.locket.app.ui.theme.LocketSheetBg
+import com.locket.app.ui.theme.LocketSearchFieldBg
+import com.locket.app.ui.theme.LocketTextDim
+import com.locket.app.ui.theme.LocketDisabledBg
+import com.locket.app.ui.theme.LocketOnYellow
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketSheetSurface
 import com.locket.app.ui.theme.LocketYellow
@@ -149,7 +154,7 @@ internal fun LocketSearchField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     placeholder: String = "Tìm bạn bè",
-    containerColor: Color = Color(0xFF222224)
+    containerColor: Color = LocketSearchFieldBg
 ) {
     Row(
         modifier = modifier
@@ -162,7 +167,7 @@ internal fun LocketSearchField(
         Icon(
             imageVector = Icons.Default.Search,
             contentDescription = null,
-            tint = Color(0xFF8E8E93),
+            tint = LocketTextDim,
             modifier = Modifier.size(22.dp)
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -178,7 +183,7 @@ internal fun LocketSearchField(
                     if (value.isEmpty()) {
                         Text(
                             text = placeholder,
-                            color = Color(0xFF8E8E93),
+                            color = LocketTextDim,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -197,7 +202,7 @@ internal fun LocketSearchField(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Xóa",
-                    tint = Color(0xFF8E8E93),
+                    tint = LocketTextDim,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -217,7 +222,7 @@ internal fun GroupMemberGridItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     ringOnly: Boolean = false,
-    selectionBorderColor: Color = Color(0xFF121214)
+    selectionBorderColor: Color = LocketSheetBg
 ) {
     Column(
         modifier = modifier
@@ -305,8 +310,8 @@ internal fun GroupMemberPickerSheet(
     onConfirmWithExit: ((exit: (() -> Unit) -> Unit) -> Unit)? = null
 ) {
     val ambientBase = LocalAvatarFallbackBackground.current
-    val sheetBackground = ambientOverlayColor(ambientBase, if (composeChatStyle) Color(0xFF242424) else Color(0xFF121214))
-    val searchBackground = ambientOverlayColor(ambientBase, if (composeChatStyle) Color(0xFF383838) else Color(0xFF222224), 0.12f)
+    val sheetBackground = ambientOverlayColor(ambientBase, LocketSheetBg)
+    val searchBackground = ambientOverlayColor(ambientBase, LocketSearchFieldBg, 0.12f)
     val avatarBackground = ambientOverlayColor(ambientBase, LocketAvatarBg, 0.12f)
     val handleColor = ambientOverlayColor(ambientBase, Color(0xFF48484A), 0.24f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -370,7 +375,7 @@ internal fun GroupMemberPickerSheet(
                     ) {
                         Text(
                             text = "Không tìm thấy bạn bè",
-                            color = Color(0xFF8E8E93),
+                            color = LocketTextDim,
                             fontSize = 15.sp
                         )
                     }
@@ -406,13 +411,13 @@ internal fun GroupMemberPickerSheet(
                 }
                 if (confirmLabel != null && (onConfirm != null || onConfirmWithExit != null)) {
                     val disabledBackground = ambientOverlayColor(ambientBase,
-                        if (composeChatStyle) Color(0xFF484848) else Color(0xFF262628), 0.10f)
+                        LocketDisabledBg, 0.10f)
                     val animatedBackground by animateColorAsState(
                         if (confirmEnabled) LocketYellow else disabledBackground,
                         tween(120), label = "picker-button-background"
                     )
                     val animatedContent by animateColorAsState(
-                        if (confirmEnabled) Color.Black else if (composeChatStyle) Color(0xFF8E8E93) else Color(0xFF6E6E73),
+                        if (confirmEnabled) LocketOnYellow else LocketTextDim,
                         tween(120), label = "picker-button-content"
                     )
                     Button(

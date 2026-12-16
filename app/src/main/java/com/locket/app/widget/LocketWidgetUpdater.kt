@@ -385,9 +385,8 @@ object LocketWidgetUpdater {
             }
             val newCount = if (named == null || !eligibleSelection) 0
                 else badges.counts.value.takeIf { it.owner == owner }?.forFriend(selection)?.coerceAtMost(100) ?: 0
-            // v13: artwork saved by earlier builds may have initials baked in
-            // from a transient avatar miss; never replay it.
-            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v13-widget-storage", selection, moment?.id,
+            // v14: invalidate cached artwork containing the previous avatar fallback palette.
+            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v14-widget-storage", selection, moment?.id,
                 moment?.thumbnailUrl, moment?.userName, moment?.caption, moment?.overlaysJson,
                 avatarSource.url, ownFile?.name, side, count,
                 com.locket.app.ui.screens.AppearancePrefs.frame(context),

@@ -224,7 +224,7 @@ fun ChatDetailScreen(
     val sharedRouteBackground = LocalChatRouteColors.current != null
     val ambient = chatRoutePalette(chatColor)
     val bubbleColor = lerp(ambient.middle, Color.White, 0.12f)
-    val sentColor = Color(0xFFF2F0EF)
+    val sentColor = LocketChatSent
     val composerBrush = remember(ambient.bottom) { chatComposerTintBrush(ambient.bottom) }
     val topChrome = remember(ambient.top) { chatTintChrome(ambient.top, top = true) }
     val bottomChrome = remember(ambient.bottom) { chatTintChrome(ambient.bottom, top = false) }
@@ -696,7 +696,7 @@ private fun ChatTimeHeader(text: String, modifier: Modifier = Modifier) {
     if (text.isBlank()) return
     Text(
         text = text,
-        color = Color.White.copy(alpha = 0.42f),
+        color = LocketMutedLabel,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         modifier = modifier.padding(bottom = 8.dp)

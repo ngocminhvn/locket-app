@@ -359,7 +359,7 @@ fun LoginScreen(
 
             Text(
                 text = annotatedLegalText,
-                color = Color(0xFF8E8E93),
+                color = LocketTextDim,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
                 lineHeight = 19.sp,
@@ -385,9 +385,9 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .height(58.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isValid) LocketYellow else LocketSearchBg,
+                    containerColor = if (isValid) LocketYellow else LocketDisabledBg,
                     contentColor = if (isValid) LocketOnYellow else LocketPlaceholderText,
-                    disabledContainerColor = LocketSearchBg,
+                    disabledContainerColor = LocketDisabledBg,
                     disabledContentColor = LocketPlaceholderText
                 ),
                 shape = RoundedCornerShape(29.dp)

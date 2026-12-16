@@ -3,7 +3,8 @@ package com.locket.app.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
-// Semantic palette from the Locket 1.247.3 color audit.
+// Static UI palette: Android 2.4.1 color audit, with chat alpha from 1.247.3.
+// Dynamic moment/avatar palettes are intentionally independent.
 val LocketBlack = Color(0xFF060505)
 val LocketModalBg = Color(0xFF171717)
 val LocketSheetBg = Color(0xFF242424)
@@ -28,6 +29,12 @@ val LocketRed = Color(0xFFFF4343)
 internal val LocketErrorSurface = Color(0xFF481A1A)
 internal val LocketErrorText = Color(0xFFFFDAD6)
 val LocketSearchBg = Color(0xFF191919)
+internal val LocketSearchFieldBg = Color(0xFF333333)
+internal val LocketDisabledBg = Color(0xFF242326)
+internal val LocketRecordingRed = Color(0xFFFF453A)
+internal val LocketStreakYellow = Color(0xFFFFC700)
+internal const val LOCKET_STREAK_HEX = "#FFC700"
+internal val LocketMutedLabel = Color.White.copy(alpha = 0.50f)
 val LocketAvatarBg = Color(0xFF383737)
 val LocketChatReceived = Color(0xFF333333)
 val LocketChatSent = Color.White.copy(alpha = 0.90f)

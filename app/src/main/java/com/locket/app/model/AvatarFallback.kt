@@ -50,10 +50,10 @@ internal object AvatarFallback {
                 val metrics = paint.fontMetrics
                 baseline = center - (metrics.ascent + metrics.descent) / 2f
             }
-            val background = backgroundColor ?: if (widget) Color.rgb(145, 145, 145) else Color.rgb(30, 30, 30)
+            val background = backgroundColor ?: Color.rgb(56, 55, 55) // LocketAvatarBg
             paint.color = background
             canvas.drawCircle(center, center, center, paint)
-            paint.color = if (widget) Color.WHITE else initialsColor(background)
+            paint.color = if (widget || backgroundColor == null) Color.WHITE else initialsColor(background)
             canvas.drawText(letters, center, baseline, paint)
         }
     }

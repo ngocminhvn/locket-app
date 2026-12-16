@@ -131,6 +131,8 @@ import com.locket.app.ui.components.MediaAsyncImage
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.PhotoRequestPurpose
 import com.locket.app.ui.theme.LocketAvatarBg
+import com.locket.app.ui.theme.LocketChatSent
+import com.locket.app.ui.theme.LocketTextDim
 import com.locket.app.ui.theme.locketTextStyle
 import com.locket.app.ui.theme.LocketModalBg
 import com.locket.app.ui.theme.ambientOverlayColor
@@ -593,7 +595,7 @@ internal fun GroupsBrowseDialog(
                             item {
                                 Text(
                                     text = "Giới thiệu nhóm!\nTạo nhóm cùng những người bạn.",
-                                    color = Color(0xFF8E8E93),
+                                    color = LocketTextDim,
                                     modifier = Modifier.padding(20.dp)
                                 )
                             }
@@ -731,7 +733,7 @@ internal fun GroupsBrowseDialog(
                                 if (showTimestamp) {
                                     Text(
                                         text = formatChatTimestamp(msgMs),
-                                        color = Color(0xFF8E8E93),
+                                        color = LocketTextDim,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
@@ -743,7 +745,7 @@ internal fun GroupsBrowseDialog(
                                 if (system) {
                                     Text(
                                         text = text(m),
-                                        color = Color(0xFF8E8E93),
+                                        color = LocketTextDim,
                                         fontSize = 12.sp,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier
@@ -758,7 +760,7 @@ internal fun GroupsBrowseDialog(
                                         ChatMessageContent(
                                             text = text(m),
                                             own = true,
-                                            background = Color(0xFFF2F0EF),
+                                            background = LocketChatSent,
                                             modifier = bubbleModifier,
                                             onLongClick = openMenu
                                         )
@@ -819,7 +821,7 @@ internal fun GroupsBrowseDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Tải tin cũ", color = Color(0xFF8E8E93))
+                                    Text("Tải tin cũ", color = LocketTextDim)
                                 }
                             }
                         }
@@ -864,7 +866,7 @@ internal fun GroupsBrowseDialog(
                     if (screen == "draft") {
                         Text(
                             text = "Nhóm được tạo khi gửi tin nhắn đầu tiên.",
-                            color = Color(0xFF8E8E93),
+                            color = LocketTextDim,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
                         )
@@ -1338,7 +1340,7 @@ internal fun GroupsBrowseDialog(
             onDismissRequest = { leaveConfirm = false },
             containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text("Rời nhóm?", color = Color.White) },
-            text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.", color = Color(0xFF8E8E93)) },
+            text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.", color = LocketTextDim) },
             confirmButton = {
                 TextButton(
                     enabled = !busy,

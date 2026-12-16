@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.theme.LocketYellow
+import com.locket.app.ui.theme.LocketSearchBg
 
 /** Shared dark, rounded input for settings dialogs and caption pickers. */
 @Composable
@@ -28,7 +29,7 @@ internal fun LocketInputField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     shape: Shape = RoundedCornerShape(22.dp)
 ) {
-    val surface = Color(0xFF2B2B2D)
+    val surface = LocketSearchBg
     val muted = Color.White.copy(alpha = 0.55f)
     TextField(
         value = value,
@@ -44,7 +45,7 @@ internal fun LocketInputField(
         keyboardOptions = keyboardOptions,
         shape = shape,
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFF353537),
+            focusedContainerColor = surface,
             unfocusedContainerColor = surface,
             disabledContainerColor = surface.copy(alpha = 0.55f),
             focusedTextColor = Color.White,

@@ -337,7 +337,7 @@ fun ProfileScreen(
                         checked = goldBadgeActive,
                         onCheckedChange = { goldBadgeActive = it; AppearancePrefs.setBadge(context, it) },
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
+                            checkedThumbColor = LocketOnYellow,
                             checkedTrackColor = LocketYellow
                         )
                     )

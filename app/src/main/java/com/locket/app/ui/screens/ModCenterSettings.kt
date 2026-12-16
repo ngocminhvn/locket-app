@@ -728,6 +728,6 @@ private fun CameraOption(title: String, subtitle: String?, checked: Boolean, ena
             if (subtitle != null) Text(subtitle, color = LocketTextDim, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LocketYellow))
+            colors = SwitchDefaults.colors(checkedThumbColor = LocketOnYellow, checkedTrackColor = LocketYellow))
     }
 }

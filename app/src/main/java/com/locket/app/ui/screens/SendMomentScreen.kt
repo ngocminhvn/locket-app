@@ -390,7 +390,7 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.MUSIC -> music?.overlay()
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
-            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFD25F", "#EAA900"),
+            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf(LOCKET_STREAK_HEX, LOCKET_STREAK_HEX),
                 textColor = "#1C1B1FFF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#1C1B1FFF"))
             CaptionKind.PARTY -> preset("caption:party_time", "Party Time!", "🪩", listOf("#5EFFF5", "#FCFF57"), "#000000E6")
             CaptionKind.OOTD -> preset("caption:ootd", "OOTD", "🕶", listOf("#FFFFFF", "#DBDBDB"), "#101010E6")
@@ -807,7 +807,7 @@ internal fun rememberMomentReviewSlots(
                         if (streak > 0) CaptionChip(
                             streak.toString(), foreground = Color(0xFF1C1B1F),
                             icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F),
-                            gradient = Brush.verticalGradient(listOf(Color(0xFFFFD25F), Color(0xFFEAA900)))
+                            gradient = Brush.verticalGradient(listOf(LocketStreakYellow, LocketStreakYellow))
                         ) { close { choose(CaptionKind.STREAK) } }
                     }
                     Spacer(Modifier.height(6.dp))

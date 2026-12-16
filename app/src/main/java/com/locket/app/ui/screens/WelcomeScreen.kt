@@ -168,8 +168,8 @@ fun WelcomeScreen(
                     .fillMaxWidth()
                     .height(58.dp),
                 colors = ButtonDefaults.buttonColors(
-                    disabledContainerColor = LocketYellow.copy(alpha = 0.4f),
-                    disabledContentColor = Color(0x66000000)
+                    disabledContainerColor = LocketDisabledBg,
+                    disabledContentColor = LocketTextDim
                 ),
                 shape = RoundedCornerShape(29.dp)
             ) {
