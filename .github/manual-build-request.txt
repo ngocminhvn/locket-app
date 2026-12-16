@@ -1,2 +1,2 @@
-Build Dev: memory direction and shared selection motion
-Source: 66d28b43dc125e634694f1dfd3e44046d48c07d3
+Build Dev: seamless video review and deferred exact-payload send
+Source: d33fc58c9ffac0c121e2d5a3a71dfb88e0be07a3

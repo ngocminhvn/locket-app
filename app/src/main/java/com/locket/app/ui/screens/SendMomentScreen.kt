@@ -228,6 +228,7 @@ internal fun rememberMomentReviewSlots(
     captureToPreviewMs: Long? = null,
     uploadColorSpace: String? = null,
     videoFile: File?,
+    videoPreparing: Boolean = false,
     friends: List<Friend>,
     groups: List<MomentRecipientGroup>,
     recipientsReady: Boolean,
@@ -297,12 +298,12 @@ internal fun rememberMomentReviewSlots(
     var saving by remember { mutableStateOf(false) }
     var infoOpen by remember(bitmap) { mutableStateOf(false) }
     var cropMode by remember(galleryCropState) { mutableStateOf(galleryCropState != null) }
-    val photoZoom = rememberPhotoZoom(bitmap, galleryCropState == null && videoFile == null && !editingText && !isPosting)
+    val photoZoom = rememberPhotoZoom(bitmap, galleryCropState == null && videoFile == null && !videoPreparing && !editingText && !isPosting)
     val zoomActive = photoZoom.active
     // Decode the exact payload at full resolution only when the user zooms in.
     // Drop the extra bitmap on zoom-out; never recycle a bitmap still used by a painter.
     var detailedPreview by remember(preparedThumbnail, previewBitmap) { mutableStateOf<Bitmap?>(null) }
-    val needsDetail = videoFile == null && previewBitmap != null && zoomActive
+    val needsDetail = videoFile == null && !videoPreparing && previewBitmap != null && zoomActive
     LaunchedEffect(needsDetail, preparedThumbnail, previewBitmap) {
         if (!needsDetail) {
             detailedPreview = null
@@ -494,8 +495,8 @@ internal fun rememberMomentReviewSlots(
 
     // Export the capture source, never the preview JPEG or upload thumbnail.
     // PreviewView produces a bitmap, so PNG is the lossless source export.
-    val saveMime = if (videoFile != null) "video/mp4" else if (originalJpeg != null) "image/jpeg" else "image/png"
-    val saveExtension = if (videoFile != null) "mp4" else if (originalJpeg != null) "jpg" else "png"
+    val saveMime = if (videoFile != null || videoPreparing) "video/mp4" else if (originalJpeg != null) "image/jpeg" else "image/png"
+    val saveExtension = if (videoFile != null || videoPreparing) "mp4" else if (originalJpeg != null) "jpg" else "png"
     val saveLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(saveMime)
     ) { uri ->
@@ -534,8 +535,8 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
-    val canSend = cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
-    val preparingPhoto = videoFile == null && previewBitmap == null && !previewFailed
+    val canSend = !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
     // Tapping Send while the photo is still processing queues
     // the send instead of doing nothing: it fires the moment
     // the exact upload file is ready, with the recipient and
@@ -578,7 +579,7 @@ internal fun rememberMomentReviewSlots(
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 48.dp))
                 IconButton(
                     onClick = { saveLauncher.launch("Locket_${System.currentTimeMillis()}.$saveExtension") },
-                    enabled = !editingText && !imeVisible && !isPosting && !saving && cropReady,
+                    enabled = !videoPreparing && !editingText && !imeVisible && !isPosting && !saving && cropReady,
                     modifier = Modifier.align(Alignment.CenterEnd)
                 ) {
                     ReviewActionIcon(ReviewIcon.DOWNLOAD, "Lưu ảnh hoặc video", Color(0xFFE6E6E6), Modifier.size(32.dp))
@@ -587,10 +588,13 @@ internal fun rememberMomentReviewSlots(
         },
         frame = {
             val gestureModifier = if (galleryCropState != null) galleryCropState.gestures(cropMode && !editingText && !isPosting && !saving)
-                else photoZoom.gestureModifier(videoFile == null && !editingText && !isPosting, maxScale = 5f)
+                else photoZoom.gestureModifier(videoFile == null && !videoPreparing && !editingText && !isPosting, maxScale = 5f)
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)).background(Color.Black).then(gestureModifier)) {
                 if (videoFile != null) {
-                    ReviewVideoFrame(videoFile, bitmap, Modifier.matchParentSize())
+                    ReviewVideoFrame(videoFile, previewBitmap ?: bitmap, Modifier.matchParentSize())
+                } else if (videoPreparing) {
+                    Image(remember(bitmap) { BitmapPainter(bitmap.asImageBitmap()) }, null,
+                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 } else if (galleryCropState != null) {
                     GalleryReviewCropFrame(galleryCropState, previewBitmap.takeIf { cropReady }, Modifier.fillMaxSize())
                 } else {
@@ -666,7 +670,7 @@ internal fun rememberMomentReviewSlots(
                 }
                 // Keep the captured image sharp and unobstructed while encoding.
                 // The same painter slot swaps to the decoded upload bytes when ready.
-                if (videoFile == null && previewFailed) {
+                if (videoFile == null && !videoPreparing && previewFailed) {
                     Column(Modifier.align(Alignment.Center).background(Color.Black, RoundedCornerShape(16.dp)).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -674,7 +678,7 @@ internal fun rememberMomentReviewSlots(
                         TextButton(onClick = onRetryPreview, enabled = !isPosting) { Text("Thử lại") }
                     }
                 }
-                if (videoFile == null && showPhotoInfo) {
+                if (videoFile == null && !videoPreparing && showPhotoInfo) {
                     IconButton(onClick = { infoOpen = true }, enabled = reviewActionsEnabled,
                         modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp)) {
                         Icon(Icons.Default.ErrorOutline, "Thông tin ảnh", tint = Color.White,
@@ -706,11 +710,11 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 MomentSendButton(
-                    enabled = !editingText && !imeVisible && (canSend || preparingPhoto),
-                    normalAppearance = canSend || preparingPhoto || isPosting,
+                    enabled = !editingText && !imeVisible && (canSend || preparingMedia),
+                    normalAppearance = canSend || preparingMedia || isPosting,
                     posting = isPosting || pendingSend,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
-                    onClick = { if (preparingPhoto) pendingSend = true else performSend() }
+                    onClick = { if (preparingMedia) pendingSend = true else performSend() }
                 )
                 IconButton(onClick = { sheet = true }, enabled = !editingText && !imeVisible && !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
@@ -776,7 +780,7 @@ internal fun rememberMomentReviewSlots(
         }
     )
 
-    if (infoOpen && showPhotoInfo && videoFile == null) {
+    if (infoOpen && showPhotoInfo && videoFile == null && !videoPreparing) {
         PhotoInfoDialog(bitmap, preparedThumbnail, captureDetails, photoEncodingStats, captureToPreviewMs, uploadColorSpace) { infoOpen = false }
     }
     if (sheet) {

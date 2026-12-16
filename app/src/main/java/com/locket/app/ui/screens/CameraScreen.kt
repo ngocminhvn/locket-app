@@ -245,6 +245,9 @@ fun CameraScreen(
     var recordingStartedAt by remember { mutableLongStateOf(0L) }
     var recordingElapsedMs by remember { mutableLongStateOf(0L) }
     var processingVideo by remember { mutableStateOf(false) }
+    var videoReviewPending by remember { mutableStateOf(false) }
+    var videoThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+    var videoPreparationJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var capturingPhoto by remember { mutableStateOf(false) }
     var creativeCompositing by remember { mutableStateOf(false) }
     var processingFrame by remember { mutableStateOf<Bitmap?>(null) }
@@ -356,6 +359,10 @@ fun CameraScreen(
     }
 
     fun clearCapture(lastFrame: Bitmap? = null) {
+        videoPreparationJob?.cancel()
+        videoPreparationJob = null
+        videoReviewPending = false
+        videoThumbnail = null
         returnFrame = lastFrame?.takeIf { hasCameraPermission && !cameraCovered }
         capturedBitmap = null
         galleryCrop = null
@@ -374,6 +381,7 @@ fun CameraScreen(
             screenActive = false
             holdingShutter = false
             recording?.stop()
+            videoPreparationJob?.cancel()
             capturedVideo?.delete()
         }
     }
@@ -1185,7 +1193,14 @@ fun CameraScreen(
     fun processRecordedVideo(file: File, mirrorVideo: Boolean = false) {
         holdingShutter = false
         processingVideo = true
-        scope.launch {
+        // Enter the same review composition immediately using a real held
+        // frame, but never expose a non-normalized MP4 as a send/save payload.
+        val provisional = recordingEndFrame
+        if (provisional != null && screenActive) {
+            videoReviewPending = true
+            capturedBitmap = provisional
+        }
+        videoPreparationJob = scope.launch {
             var resultFile = file
             try {
                 // Both engines use the same actual square upload payload.
@@ -1203,11 +1218,21 @@ fun CameraScreen(
                 if (thumbnail == null || !screenActive) {
                     resultFile.delete()
                     file.delete()
-                    if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video")
+                    if (screenActive) {
+                        if (videoReviewPending) {
+                            videoReviewPending = false
+                            capturedBitmap = null
+                        }
+                        com.locket.app.ui.components.reportFailure("Không đọc được video")
+                    }
                 } else {
                     if (resultFile != file) file.delete()
+                    videoThumbnail = thumbnail
                     capturedVideo = resultFile
-                    capturedBitmap = thumbnail
+                    // Keep the review identity stable (caption, recipients,
+                    // and pending send) while swapping to the actual video.
+                    if (!videoReviewPending) capturedBitmap = thumbnail
+                    videoReviewPending = false
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 resultFile.delete()
@@ -1216,10 +1241,17 @@ fun CameraScreen(
             } catch (e: Exception) {
                 resultFile.delete()
                 file.delete()
-                if (screenActive) com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
+                if (screenActive) {
+                    if (videoReviewPending) {
+                        videoReviewPending = false
+                        capturedBitmap = null
+                    }
+                    com.locket.app.ui.components.reportFailure("Không đọc được video: ${e.message}")
+                }
             } finally {
                 if (screenActive) restorePhotoSession()
                 recordingEndFrame = null
+                videoPreparationJob = null
                 processingVideo = false
             }
         }
@@ -1311,6 +1343,7 @@ fun CameraScreen(
                     val reachedLimit = event.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED ||
                         event.error == VideoRecordEvent.Finalize.ERROR_FILE_SIZE_LIMIT_REACHED
                     if (!screenActive || (event.hasError() && !reachedLimit)) {
+                        recordingEndFrame = null
                         file.delete()
                         android.util.Log.w("LocketCamera", "Video finalize error=${event.error}, HDR=$recordingHdr", event.cause)
                         val encoderError = event.error == VideoRecordEvent.Finalize.ERROR_NO_VALID_DATA ||
@@ -1548,17 +1581,15 @@ fun CameraScreen(
     val endHold by rememberUpdatedState<() -> Unit>({
         holdingShutter = false
         val activeRecording = recording
-        if (activeRecording != null) activeRecording.stop()
-        else if (camera2Recording) {
-            // Keep the last displayed recording frame while the square MP4
-            // is finalized instead of flashing the restored photo session.
-            if (recordingStartedAt != 0L) {
-                recordingEndFrame = previewSnapshot()?.let { frame ->
-                    if (hasPreviewPixels(frame)) frame else { frame.recycle(); null }
-                }
+        if ((activeRecording != null || camera2Recording) && recordingStartedAt != 0L) {
+            // One real frame bridges recorder finalization and the review;
+            // keep the same geometry and never show a processing overlay.
+            recordingEndFrame = previewSnapshot()?.let { frame ->
+                if (hasPreviewPixels(frame)) frame else { frame.recycle(); null }
             }
-            camera2Engine?.stopRecording()
         }
+        if (activeRecording != null) activeRecording.stop()
+        else if (camera2Recording) camera2Engine?.stopRecording()
         else if (!processingVideo) restorePhotoSession()
     })
 
@@ -1714,7 +1745,7 @@ fun CameraScreen(
     }
 
     val review = capturedBitmap?.let { bitmap ->
-        val isPhoto = capturedVideo == null
+        val isPhoto = capturedVideo == null && !videoReviewPending
         val gallerySource = galleryCrop
         val cropState = remember(gallerySource) { gallerySource?.let { GalleryReviewCropState(it.bitmap) } }
         val crop = cropState?.crop
@@ -1739,7 +1770,8 @@ fun CameraScreen(
             finally { unpublished?.recycle() }
         }
         val selection = cropResult?.takeIf { it.first == crop && !adjustingCrop }?.second
-        val photoSource = if (gallerySource != null) selection?.bitmap else bitmap
+        val photoSource = if (gallerySource != null) selection?.bitmap
+            else if (!isPhoto) videoThumbnail ?: bitmap else bitmap
         val original = if (gallerySource != null) selection?.original else capturedUploadOriginal
         var prepareAttempt by remember(bitmap) { mutableIntStateOf(0) }
         val encodingStats = remember(photoSource, isPhoto, original, prepareAttempt) {
@@ -1803,7 +1835,7 @@ fun CameraScreen(
         val ownStreak = if (showCameraStreak) cameraStreak else 0
         rememberMomentReviewSlots(
             bitmap = bitmap,
-            previewBitmap = if (isPhoto) uploadPreview else bitmap,
+            previewBitmap = if (isPhoto) uploadPreview else videoThumbnail ?: bitmap,
             previewFailed = previewFailed || cropFailed,
             galleryCropState = cropState,
             cropReady = gallerySource == null || (selection != null && !adjustingCrop),
@@ -1823,6 +1855,7 @@ fun CameraScreen(
             captureToPreviewMs = captureToPreviewMs,
             uploadColorSpace = uploadPreview?.colorSpace?.name,
             videoFile = capturedVideo,
+            videoPreparing = videoReviewPending,
             friends = friends,
             groups = groups.orEmpty(),
             recipientsReady = groups != null,
@@ -1837,7 +1870,7 @@ fun CameraScreen(
                 viewModel.setReplyToFriend(null)
             },
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
-                if (photoSource != null && !persistingUpload && !previewFailed && !cropFailed &&
+                if (photoSource != null && !videoReviewPending && !persistingUpload && !previewFailed && !cropFailed &&
                     (cropState == null || (!cropState.adjusting && cropState.crop == crop)) &&
                     (!isPhoto || uploadPreview != null)) {
                     persistingUpload = true
@@ -2218,10 +2251,10 @@ fun CameraScreen(
                     }
                 }
                 DevelopingMediaOverlay(
-                    active = creativeCompositing || processingVideo,
+                    active = creativeCompositing,
                     bitmap = processingFrame,
                     modifier = Modifier.matchParentSize(),
-                    label = if (processingVideo) "Đang xử lý…" else null
+                    label = null
                 )
                 // Visual shutter pulse only; the captured bitmap never includes this overlay.
                 if (boothFilling != null) {
