@@ -53,6 +53,12 @@ fun HomeGridScreen(
     val historyLoading by viewModel.historyLoading.collectAsStateWithLifecycle()
     val historyHasMore by viewModel.historyHasMore.collectAsStateWithLifecycle()
     val historyError by viewModel.historyError.collectAsStateWithLifecycle()
+    val selectedFriend by viewModel.selectedFriend.collectAsStateWithLifecycle()
+    val friendHistoryExhausted by viewModel.friendHistoryExhausted.collectAsStateWithLifecycle()
+    // A selected friend pages their own filtered history, which can still
+    // have rows after the shared feed is exhausted (and vice versa).
+    val friendHasMore = selectedFriend?.let { it.uid !in friendHistoryExhausted } ?: false
+    val canLoadMore = historyHasMore || friendHasMore
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     val mediaActive = com.locket.app.ui.components.LocalTabMediaActive.current && transition?.expanding != true
     LaunchedEffect(gridState, moments, cellPx, mediaActive) {
@@ -78,14 +84,17 @@ fun HomeGridScreen(
     // Tai them lich su khi cuon gan het luoi (con ~9 anh = 3 hang cuoi).
     // Chi goi khi chua het, khong dang tai, khong loi; ViewModel tu chan
     // goi trung (loadOlderMoments return ngay khi dang tai).
-    val nearEnd by remember(moments.size) {
+    val nearEnd by remember(moments.size, selectedFriend?.uid, friendHasMore) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            moments.isNotEmpty() && lastVisible >= (moments.size - 9).coerceAtLeast(0)
+            // An empty filtered grid must still load: requiring a first item
+            // left friends with nothing cached on a permanently blank grid.
+            (moments.isNotEmpty() && lastVisible >= (moments.size - 9).coerceAtLeast(0)) ||
+                (moments.isEmpty() && friendHasMore)
         }
     }
-    LaunchedEffect(nearEnd, historyLoading, historyHasMore, historyError, mediaActive) {
-        if (mediaActive && nearEnd && historyHasMore && !historyLoading && historyError == null) {
+    LaunchedEffect(nearEnd, historyLoading, canLoadMore, historyError, mediaActive) {
+        if (mediaActive && nearEnd && canLoadMore && !historyLoading && historyError == null) {
             viewModel.loadOlderMoments()
         }
     }
@@ -150,6 +159,19 @@ fun HomeGridScreen(
                     }
                 }
             }
+        }
+
+        // Only a confirmed end of the friend's filtered history may claim
+        // the grid is empty; while loading or after a failure it stays blank
+        // or shows the retry footer above instead.
+        if (moments.isEmpty() && selectedFriend != null && !friendHasMore &&
+            !historyLoading && historyError == null) {
+            Text(
+                "Chưa có ảnh nào",
+                color = LocketTextDim,
+                fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
 
         ScrollUnderTabHeader(

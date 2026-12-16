@@ -386,6 +386,20 @@ class LocketViewModel(
     val historyError: StateFlow<String?> = _historyProblem.map { it?.message }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    // Per-friend history paging: a filtered grid pages that friend's own
+    // server history instead of scanning the shared feed and counting only
+    // new IDs. The shared scan stalls on duplicate-only windows (rows
+    // already hydrated from cache) even for friends who post often, because
+    // the feed cursor restarts near the newest row on every app launch.
+    private class FriendHistory {
+        var cursor: LocketApiClient.HistoryCursor? = null
+        var hasMore = true
+        var duplicateWindows = 0
+    }
+    private val friendHistory = mutableMapOf<String, FriendHistory>()
+    private val _friendHistoryExhausted = MutableStateFlow<Set<String>>(emptySet())
+    internal val friendHistoryExhausted = _friendHistoryExhausted.asStateFlow()
+
     private val viewedMomentUids = ArrayDeque<String>()
     private val momentViewsInFlight = mutableSetOf<Pair<String, String>>()
     private var receiptAccount: Pair<String, Long>? = null
@@ -825,35 +839,44 @@ class LocketViewModel(
     fun loadOlderMoments() = loadOlderMoments(48)
 
     /** Fetch up to three 24-row server pages, counting newly visible IDs rather
-     * than raw rows. Cache hits still take priority over additional network reads. */
+     * than raw rows. Cache hits still take priority over additional network reads.
+     * With a friend selected, pages come from that friend's filtered history
+     * with its own cursor; the shared feed cursor is left untouched. */
     private fun loadOlderMoments(minResults: Int) {
-        if (!_isLoggedIn.value || _historyLoading.value || !_historyHasMore.value) return
+        val selection = _selectedFriend.value?.uid
+        val friendState = selection?.let { friendHistory.getOrPut(it) { FriendHistory() } }
+        if (!_isLoggedIn.value || _historyLoading.value) return
+        if (friendState != null && !friendState.hasMore) return
+        if (friendState == null && !_historyHasMore.value) return
+        // A manual retry after a stall gets a fresh duplicate-window budget;
+        // paging still resumes from the saved per-friend cursor.
+        if (_historyProblem.value is HistoryPagingProblem.Stalled) friendState?.duplicateWindows = 0
         _historyLoading.value = true
         _historyProblem.value = null
         val account = sessionManager.currentUser.uid
         val generation = sessionManager.avatarGeneration
-        val selection = _selectedFriend.value?.uid
         fun active() = activeAccount(account) && sessionManager.avatarGeneration == generation
         historyJob = viewModelScope.launch {
             try {
                 cacheReady.await()
                 if (!active()) return@launch
                 cacheClearJob?.join()
-                if (!active() || loadCachedHistory(account, ownOnly = false) || !active() || !serverFeedHasMore) return@launch
+                if (!active() || loadCachedHistory(account, ownOnly = false) || !active()) return@launch
+                if (friendState == null && !serverFeedHasMore) return@launch
                 var added = 0
                 var requests = 0
                 val seenCursors = HashSet<LocketApiClient.HistoryCursor?>()
-                while (active() && serverFeedHasMore && _historyProblem.value == null &&
+                while (active() && (friendState?.hasMore ?: serverFeedHasMore) && _historyProblem.value == null &&
                     _selectedFriend.value?.uid == selection && requests < 3 && added < minResults.coerceIn(1, 48)) {
                     currentCoroutineContext().ensureActive()
-                    val cursor = historyCursor
+                    val cursor = friendState?.cursor ?: historyCursor
                     if (!seenCursors.add(cursor)) {
                         _historyProblem.value = HistoryPagingProblem.Stalled("Phân trang lịch sử bị lặp; hãy thử lại")
                         break
                     }
                     requests++
                     val count = historyReads.track { outdated ->
-                        val page = apiClient.fetchHistoryPage(cursor).getOrThrow()
+                        val page = apiClient.fetchHistoryPage(cursor, friendUid = selection).getOrThrow()
                         if (!active()) return@track 0
                         val friends = _friends.value.associateBy { it.uid }
                         val incoming = page.moments.map { m ->
@@ -879,10 +902,18 @@ class LocketViewModel(
                         } else if (next != null && next in seenCursors) {
                             _historyProblem.value = HistoryPagingProblem.Stalled("Máy chủ trả lại con trỏ lịch sử đã đọc")
                         } else {
-                            historyCursor = next
-                            serverFeedHasMore = next != null
-                            publishHistoryAvailability()
-                            cache.recordPaging(account, "history", exhausted = next == null)
+                            if (friendState != null && selection != null) {
+                                if (active()) {
+                                    friendState.cursor = next
+                                    friendState.hasMore = next != null
+                                    if (next == null) _friendHistoryExhausted.value += selection
+                                }
+                            } else {
+                                historyCursor = next
+                                serverFeedHasMore = next != null
+                                publishHistoryAvailability()
+                                cache.recordPaging(account, "history", exhausted = next == null)
+                            }
                             if (active()) cache.touchProfiles(account, resolved.map { it.userUid })
                         }
                         val updated = momentIndex.value
@@ -894,11 +925,25 @@ class LocketViewModel(
                     }
                     added += count
                 }
+                if (added > 0) friendState?.duplicateWindows = 0
                 // A sparse or duplicate-only window must not trigger an
                 // unbounded chain of automatic requests from a near-end grid.
-                if (active() && requests == 3 && added == 0 && serverFeedHasMore &&
+                if (active() && requests == 3 && added == 0 &&
                     _historyProblem.value == null && _selectedFriend.value?.uid == selection) {
-                    _historyProblem.value = HistoryPagingProblem.Stalled("Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại")
+                    if (friendState == null) {
+                        if (serverFeedHasMore) {
+                            _historyProblem.value = HistoryPagingProblem.Stalled("Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại")
+                        }
+                    } else if (friendState.hasMore && ++friendState.duplicateWindows >= 20) {
+                        // 20 duplicate-only windows are 1,440 filtered rows
+                        // already known; stop the automatic chain here and let
+                        // a manual retry continue from the saved cursor.
+                        _historyProblem.value = HistoryPagingProblem.Stalled("Chưa tìm thấy thêm ảnh phù hợp; hãy thử lại")
+                    }
+                    // Otherwise the problem stays clear on purpose: the
+                    // near-end grid retriggers loadOlderMoments when loading
+                    // flips off, so filtered paging walks past already-known
+                    // rows by itself instead of dead-ending on a banner.
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -3691,6 +3736,8 @@ class LocketViewModel(
         serverFeedHasMore = true
         historyJob?.cancel()
         historyCursor = null
+        friendHistory.clear()
+        _friendHistoryExhausted.value = emptySet()
         _historyHasMore.value = true
         _historyProblem.value = null
         _historyLoading.value = false

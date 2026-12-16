@@ -1,2 +1,2 @@
-Build Dev: retain Home grid across tab swipes and keep photo taps in place
-Base: 86aa61439e569af29e918f75b9e582baf9a312e6
+Build Dev: page filtered friend grid from per-friend history instead of scanning shared feed
+Base: c89035e7ac98a8d92c4abba0d87883aff982fcce
