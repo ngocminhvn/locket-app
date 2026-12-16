@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -217,15 +218,22 @@ internal fun GroupMemberGridItem(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .then(
+                if (ringOnly) Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                ) else Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+            )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val ringProgress = rememberLocketSelection(selected)
-        Box(modifier = Modifier.size(88.dp).locketSelectionRing(ringProgress, LocketYellow, 3.dp)) {
+        Box(modifier = Modifier.size(88.dp).locketSelectionRing(
+            ringProgress, LocketYellow, if (ringOnly) 2.5.dp else 3.dp
+        )) {
             val avatarModifier = Modifier.fillMaxSize()
-                .locketSelectionScale(ringProgress, 1f, 80f / 88f)
+                .locketSelectionScale(ringProgress, 1f, if (ringOnly) 82f / 88f else 80f / 88f)
                 .clip(CircleShape)
             AvatarAsyncImage(
                 model = avatarUrl,
@@ -445,14 +453,16 @@ private fun ChatPickerActionLabel(label: String) {
     var displayed by remember { mutableStateOf(label) }
     val reveal = remember { Animatable(1f) }
     LaunchedEffect(label) {
-        if (label == "Tiếp tục") {
+        // Keep the complete group action visible as soon as the selection
+        // reaches two people. Only the single-recipient label reveals its
+        // characters; never rewind the outgoing label or show partial "Nhóm".
+        if (label == "Tiếp tục" || label == "Nhóm mới") {
             displayed = label
             reveal.snapTo(1f)
         } else if (displayed != label) {
-            if (displayed != "Tiếp tục") reveal.animateTo(0.45f, tween(75))
+            reveal.snapTo(0.30f)
             displayed = label
-            reveal.snapTo(if (label == "Nhóm mới") 0.65f else 0.30f)
-            reveal.animateTo(1f, tween(if (label == "Nhóm mới") 90 else 230))
+            reveal.animateTo(1f, tween(200))
         } else {
             reveal.animateTo(1f, tween(120))
         }
