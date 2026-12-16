@@ -92,7 +92,7 @@ object CaptionOverlays {
         if (!isSupported(kind)) return null
         val payload = obj(data, "payload")
         val icon = obj(data, "icon")
-        val foreground = color(string(data, "text_color"), -1)
+        val foreground = color(string(data, "text_color"), 0xE6FFFFFF.toInt())
         val colors = obj(data, "background")?.get("colors")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.takeIf { it.size() <= 16 && it.all { entry -> entry.isJsonPrimitive && entry.asJsonPrimitive.isString } }
             ?.map { color(it.asString, 0x99000000.toInt()) }.orEmpty()
@@ -110,7 +110,7 @@ object CaptionOverlays {
             },
             if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
             kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition"))),
-            boundedText(data, "material_blur"),
+            boundedText(obj(data, "background"), "material_blur").ifBlank { boundedText(data, "material_blur") },
             boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty()
         )
     }

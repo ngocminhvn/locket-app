@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.locket.app.ui.components.locketPressScale
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Icon
@@ -87,7 +90,10 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
     // Maps with the address, link opens its URL.
     val targetUrl = spotifyUrl ?: data?.takeIf { it.kind in setOf("link", "music", "location") }
         ?.linkUrl?.takeIf { it.isNotBlank() }
-    val action = if (targetUrl != null) Modifier.clickable {
+    val press = remember { MutableInteractionSource() }
+    val action = if (targetUrl != null) Modifier.locketPressScale(press).clickable(
+        interactionSource = press, indication = null
+    ) {
         runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(targetUrl))) }
             .onFailure { com.locket.app.ui.components.reportFailure("Không mở được liên kết") }
     } else Modifier
@@ -99,15 +105,16 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val type = data?.kind
     val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
-    val foreground = data?.let { Color(it.foreground) } ?: Color.White
-    val shape = CircleShape
+    val foreground = data?.let { Color(it.foreground) } ?: Color(0xE6FFFFFF)
+    val shape = if (type == "streak") CircleShape else RoundedCornerShape(20.dp)
     val review = type == "review"
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
-    val surface = modifier.clip(shape).then(
+    val bounded = modifier.widthIn(max = 315.dp)
+    val surface = bounded.clip(shape).then(
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
-        else Modifier.background(colors.firstOrNull() ?: captionMaterialBackground(data?.blur))
+        else Modifier.background(colors.firstOrNull() ?: captionMaterialBackground(data?.blur?.takeIf { it.isNotBlank() } ?: "ultra_thin"))
     )
     if (review && rating > 0f) {
         Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -119,28 +126,28 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
             }
             val comment = data?.comment.orEmpty()
             if (comment.isNotBlank()) Text("“$comment”", color = Color.White, fontSize = 17.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(bottom = 8.dp))
         }
         return
     }
     val backgroundImage = data?.backgroundImage.orEmpty()
     if (backgroundImage.isNotBlank()) {
-        Box(modifier.clip(shape)) {
+        Box(bounded.clip(shape)) {
             MediaAsyncImage(backgroundImage, null, Modifier.matchParentSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            PillContent(data, type, label, foreground, Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+            PillContent(data, type, label, foreground, Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp))
         }
         return
     }
     PillContent(data, type, label, foreground,
-        surface.weatherDecoration(data).heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp))
+        surface.weatherDecoration(data).heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp))
 }
 
 @Composable
 private fun PillContent(data: CaptionOverlay?, type: String?, label: String, foreground: Color, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         val name = data?.iconData.orEmpty()
         val iconColor = data?.let { Color(it.iconColor) } ?: foreground
         val symbol = captionSymbol(type.orEmpty(), data?.iconKind.orEmpty(), name)
@@ -166,14 +173,14 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
                 else -> iconColor
             }
             if (vector == null) CaptionClockIcon()
-            else Icon(vector, null, modifier = Modifier.size(22.dp), tint = tint)
+            else Icon(vector, null, modifier = Modifier.size(21.dp), tint = tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
-            "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(22.dp),
+            "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(21.dp),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-            else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(20.dp))
+            else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(21.dp))
         }
-        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        Text(label, color = foreground, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
             maxLines = data?.maxLines ?: 4,
             overflow = TextOverflow.Ellipsis)
     }

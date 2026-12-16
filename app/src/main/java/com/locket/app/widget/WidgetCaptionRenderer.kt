@@ -22,7 +22,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 10
+    const val RENDER_VERSION = 11
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -30,8 +30,7 @@ internal object WidgetCaptionRenderer {
     ): Bitmap? {
         val data = moment.overlay
         val type = data?.kind.orEmpty()
-        val styledCaption = type == "standard" || type == "static_content"
-        val colors = if (styledCaption || type == "weather") data?.colors.orEmpty() else emptyList()
+        val colors = data?.colors.orEmpty()
         val rating = data?.rating ?: 0f
         val review = type == "review" && rating > 0f
         val comment = data?.comment.orEmpty()
@@ -52,7 +51,7 @@ internal object WidgetCaptionRenderer {
             CaptionSymbol.SLEET -> "🌨"
             null -> if (data?.iconKind == "emoji") symbol else ""
         }
-        val label = if (review) comment else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        val label = if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
@@ -61,7 +60,7 @@ internal object WidgetCaptionRenderer {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14f
             typeface = FontStylePrefs.widgetTypeface(context, bold = true)
-            this.color = data?.foreground?.takeIf { styledCaption } ?: 0xFFFFFFFF.toInt()
+            this.color = data?.foreground ?: 0xE6FFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
@@ -79,7 +78,7 @@ internal object WidgetCaptionRenderer {
             .setIncludePad(false)
             // Compact baseline spacing for long plain captions; retain the existing review layout.
             .setLineSpacing(if (wraps && !review) -2f else 0f, 1f)
-            .setMaxLines(3)
+            .setMaxLines(if (review) 1 else data?.maxLines ?: 4)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build() else null
         val multiline = (textLayout?.lineCount ?: 0) > 1
@@ -99,11 +98,10 @@ internal object WidgetCaptionRenderer {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 review -> 0xB3000000.toInt()
-                multiline -> 0x59000000.toInt()
                 // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
                 data?.blur == "regular" -> 0xCC333333.toInt()
                 data?.blur == "ultra_thin" -> 0x66333333.toInt()
-                else -> 0x40000000.toInt()
+                else -> 0x66333333.toInt()
             }
             if (colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, colors.toIntArray(), null, Shader.TileMode.CLAMP)

@@ -94,6 +94,8 @@ struct OverlayData<'a> {
 #[derive(Deserialize)]
 struct OverlayBackground<'a> {
     #[serde(borrow, default)]
+    material_blur: Raw<'a>,
+    #[serde(borrow, default)]
     colors: Option<Vec<&'a RawValue>>,
     #[serde(borrow, default)]
     image: Raw<'a>,
@@ -208,7 +210,7 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
         .and_then(|p| number_raw(p.rating))
         .unwrap_or_default()
         .clamp(0.0, 5.0) as f32;
-    let foreground = color_raw(data.text_color, 0xffff_ffff);
+    let foreground = color_raw(data.text_color, 0xe6ff_ffff);
     let colors = data
         .background
         .as_ref()
@@ -265,7 +267,10 @@ fn parse_caption_raw(row: &OverlayRow<'_>) -> Option<CaptionOverlay> {
                             | "wintryMix"
                     )
                 )),
-        blur: text_raw(data.material_blur),
+        blur: {
+            let nested = text_raw(data.background.as_ref().and_then(|bg| bg.material_blur));
+            if nested.trim().is_empty() { text_raw(data.material_blur) } else { nested }
+        },
         background_image: {
             let image = text_raw(data.background.as_ref().and_then(|bg| bg.image));
             if image.starts_with("https://") {
@@ -369,7 +374,7 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
     let rating = number(&payload["rating"])
         .unwrap_or_default()
         .clamp(0.0, 5.0) as f32;
-    let foreground = color(&data["text_color"], 0xffff_ffff);
+    let foreground = color(&data["text_color"], 0xe6ff_ffff);
     let colors = data["background"]["colors"]
         .as_array()
         .filter(|values| values.len() <= MAX_COLORS && values.iter().all(Value::is_string))
@@ -413,7 +418,10 @@ fn parse_caption(value: &Value) -> Option<CaptionOverlay> {
                             | "wintryMix"
                     )
                 )),
-        blur: text(&data["material_blur"]),
+        blur: {
+            let nested = text(&data["background"]["material_blur"]);
+            if nested.trim().is_empty() { text(&data["material_blur"]) } else { nested }
+        },
         background_image: {
             let image = text(&data["background"]["image"]);
             if image.starts_with("https://") {
@@ -548,6 +556,27 @@ mod tests {
         assert_eq!(caption.blur, "regular");
         assert_eq!(caption.background_image, "https://cdn.example/bg.jpg");
         assert_eq!(caption.cloud_cover_bits.map(f32::from_bits), Some(0.4f32));
+    }
+
+    #[test]
+    fn nested_material_blur_matches_both_decoders() {
+        for (background, expected) in [
+            (json!({"material_blur": "regular"}), "regular"),
+            (json!({"material_blur": ""}), "ultra_thin"),
+            (json!({}), "ultra_thin"),
+        ] {
+            let overlays = json!([{"overlay_type": "caption", "data": {
+                "type": "standard", "text": "caption", "material_blur": "ultra_thin",
+                "background": background
+            }}]);
+            let raw = serde_json::value::RawValue::from_string(overlays.to_string()).unwrap();
+            let (_, dom) = decode(Some(&overlays));
+            let (_, typed) = decode_raw(Some(&raw));
+            assert_eq!(dom, typed);
+            let caption = dom.unwrap();
+            assert_eq!(caption.blur, expected);
+            assert_eq!(caption.foreground, 0xe6ff_ffff);
+        }
     }
 
     #[test]

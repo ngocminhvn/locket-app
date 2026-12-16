@@ -191,41 +191,43 @@ fun HomeMomentScreen(
 
             Spacer(modifier = Modifier.height(25.dp))
 
-            // User info; caption is shown only once inside the image.
+            // Identity and music source are derived from existing profile/overlay data.
             if (currentMoment != null) {
+                val own = currentMoment.userUid == currentUser.uid
+                val name = if (own) currentUser.displayName.ifBlank { currentUser.username }
+                    else currentMoment.userName.trim()
+                val overlay = currentMoment.overlay
+                val provider = remember(overlay) {
+                    if (overlay?.kind != "music") null
+                    else if (SpotifyCaptionSource.canonicalTrack(overlay.spotifyUrl) != null) "Spotify"
+                    else if (overlay.linkUrl.isNotBlank()) "Apple Music"
+                    else null
+                }
                 Row(
-                    modifier = Modifier.alpha(if (pinching) 0f else 1f),
+                    modifier = Modifier.alpha(if (pinching) 0f else 1f).padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (currentMoment.userUid != currentUser.uid) Box(
-                        modifier = Modifier
-                            .size(27.dp)
-                            .clip(CircleShape)
-                            .background(LocketAvatarBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(), name = if (currentMoment.userUid == currentUser.uid) currentUser.displayName.ifBlank { currentUser.username } else currentMoment.userName, uid = currentMoment.userUid)
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(LocketAvatarBg),
+                        contentAlignment = Alignment.Center) {
+                        AvatarAsyncImage(currentMoment.userAvatarUrl, null, Modifier.fillMaxSize(),
+                            name = name, uid = currentMoment.userUid)
                     }
-
-                    Text(
-                        text = if (currentMoment.userUid == currentUser.uid) "Bạn" else currentMoment.userName.trim().substringBefore(' ').ifBlank { currentMoment.userUid },
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Text(
-                        text = if (currentMoment.userUid == currentUser.uid) java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault()).format(java.util.Date(currentMoment.timestampSeconds * 1000)) else momentAge(currentMoment.timestampSeconds),
-                        color = Color.White.copy(alpha = 0.44f),
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(name.ifBlank { if (own) "Bạn" else currentMoment.userUid },
+                            color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val age = momentAge(currentMoment.timestampSeconds)
+                        Text(if (own) "Bạn • $age" else age,
+                            color = Color.White.copy(alpha = 0.55f), fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (provider != null) {
+                        Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.4f)))
+                        Text(provider, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
                 }
-
-
             }
 
             Spacer(modifier = Modifier.weight(1f))
