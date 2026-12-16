@@ -223,7 +223,13 @@ internal fun prefetchAmbientPalettes(context: android.content.Context, urls: Lis
 internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
     val active = LocalTabMediaActive.current
-    fun PhotoAmbient.forMode(): AmbientPalette = if (mode == AmbientMode.HOME) unified else regional
+    fun PhotoAmbient.forMode(): AmbientPalette = when (mode) {
+        AmbientMode.HOME -> unified
+        // Memories use a single full-image hue instead of switching between
+        // independent top/middle/bottom hue winners.
+        AmbientMode.MEMORY -> AmbientPalette(unified.middle, unified.middle, unified.middle)
+        else -> regional
+    }
     var palette by remember(mode) { mutableStateOf(url?.let { paletteCache.get(paletteKey(it))?.forMode() } ?: neutral) }
     LaunchedEffect(context, url, active, mode) {
         if (!active) return@LaunchedEffect

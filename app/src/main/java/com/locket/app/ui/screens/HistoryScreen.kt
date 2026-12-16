@@ -1374,6 +1374,7 @@ fun MemoryDetailDialog(
                         }
                     },
                         pageSize = PageSize.Fixed(photoSize),
+                        reverseLayout = true,
                         contentPadding = PaddingValues(horizontal = (viewportWidth - photoSize) / 2),
                         pageSpacing = 16.dp,
                         beyondViewportPageCount = 1,
@@ -1429,7 +1430,7 @@ fun MemoryDetailDialog(
                 val slotWidth = viewportWidth / 5
                 val dragRatio = (photoSize + 16.dp) / slotWidth
                 val dragState = rememberDraggableState { delta ->
-                    pager.dispatchRawDelta(-delta * dragRatio)
+                    pager.dispatchRawDelta(delta * dragRatio)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 23.dp)
                     .height(60.dp).clipToBounds()
@@ -1444,8 +1445,8 @@ fun MemoryDetailDialog(
                         onDragStopped = { velocity ->
                             try {
                                 val direction = when {
-                                    velocity < -600f -> 1
-                                    velocity > 600f -> -1
+                                    velocity < -600f -> -1
+                                    velocity > 600f -> 1
                                     else -> 0
                                 }
                                 val target = (pager.currentPage + direction).coerceIn(0, photos.lastIndex)
@@ -1467,7 +1468,7 @@ fun MemoryDetailDialog(
                                 distance < 2f -> (41f - 9f * (distance - 1f)).dp
                                 else -> 32.dp
                             }
-                            Box(Modifier.offset(x = slotWidth * position).size(60.dp),
+                            Box(Modifier.offset(x = -slotWidth * position).size(60.dp),
                                 contentAlignment = Alignment.Center) {
                                 MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx, PhotoRequestPurpose.Ui).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))

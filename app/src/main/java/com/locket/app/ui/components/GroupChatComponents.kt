@@ -1,5 +1,9 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,17 +17,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -211,8 +226,24 @@ internal fun GroupMemberGridItem(
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(modifier = Modifier.size(88.dp)) {
-            val avatarModifier = if (selected) {
+        val ringProgress = animateFloatAsState(
+            if (selected && ringOnly) 1f else 0f, tween(140), label = "member-selection"
+        )
+        Box(modifier = Modifier.size(88.dp).then(if (ringOnly) Modifier.drawBehind {
+            val progress = ringProgress.value
+            if (progress > 0f) {
+                val stroke = 3.dp.toPx()
+                drawCircle(LocketYellow, radius = size.minDimension / 2f - stroke / 2f,
+                    alpha = progress, style = Stroke(stroke))
+            }
+        } else Modifier)) {
+            val avatarModifier = if (ringOnly) {
+                Modifier.fillMaxSize().graphicsLayer {
+                    val scale = 1f - (8f / 88f) * ringProgress.value
+                    scaleX = scale
+                    scaleY = scale
+                }.clip(CircleShape)
+            } else if (selected) {
                 Modifier
                     .fillMaxSize()
                     .border(3.dp, LocketYellow, CircleShape)
@@ -384,6 +415,16 @@ internal fun GroupMemberPickerSheet(
                     }
                 }
                 if (confirmLabel != null && (onConfirm != null || onConfirmWithExit != null)) {
+                    val disabledBackground = ambientOverlayColor(ambientBase,
+                        if (composeChatStyle) Color(0xFF484848) else Color(0xFF262628), 0.10f)
+                    val animatedBackground by animateColorAsState(
+                        if (confirmEnabled) LocketYellow else disabledBackground,
+                        tween(120), label = "picker-button-background"
+                    )
+                    val animatedContent by animateColorAsState(
+                        if (confirmEnabled) Color.Black else Color(0xFF8E8E93),
+                        tween(120), label = "picker-button-content"
+                    )
                     Button(
                         onClick = {
                             if (onConfirmWithExit != null) onConfirmWithExit(close)
@@ -399,23 +440,72 @@ internal fun GroupMemberPickerSheet(
                             .height(54.dp),
                         shape = RoundedCornerShape(28.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = LocketYellow,
-                            contentColor = Color.Black,
-                            disabledContainerColor = ambientOverlayColor(ambientBase, Color(0xFF262628), 0.10f),
-                            disabledContentColor = Color(0xFF6E6E73)
+                            containerColor = if (composeChatStyle) animatedBackground else LocketYellow,
+                            contentColor = if (composeChatStyle) animatedContent else Color.Black,
+                            disabledContainerColor = if (composeChatStyle) animatedBackground else disabledBackground,
+                            disabledContentColor = if (composeChatStyle) animatedContent else Color(0xFF6E6E73)
                         )
                     ) {
-                        Text(
-                            text = confirmLabel,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (composeChatStyle) {
+                            ChatPickerActionLabel(confirmLabel)
+                        } else {
+                            Text(
+                                text = confirmLabel,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** Reveal the label progressively without moving or resizing the action button.
+ * Grapheme boundaries keep Vietnamese diacritics and emoji intact. */
+@Composable
+private fun ChatPickerActionLabel(label: String) {
+    var displayed by remember { mutableStateOf(label) }
+    val reveal = remember { Animatable(1f) }
+    LaunchedEffect(label) {
+        if (label == "Tiếp tục") {
+            displayed = label
+            reveal.snapTo(1f)
+        } else if (displayed != label) {
+            if (displayed != "Tiếp tục") reveal.animateTo(0.45f, tween(75))
+            displayed = label
+            reveal.snapTo(if (label == "Nhóm mới") 0.65f else 0.30f)
+            reveal.animateTo(1f, tween(if (label == "Nhóm mới") 90 else 230))
+        } else {
+            reveal.animateTo(1f, tween(120))
+        }
+    }
+    val boundaries = remember(displayed) {
+        val iterator = android.icu.text.BreakIterator.getCharacterInstance()
+        iterator.setText(displayed)
+        buildList {
+            var end = iterator.first()
+            while (end != android.icu.text.BreakIterator.DONE) {
+                add(end)
+                end = iterator.next()
+            }
+        }
+    }
+    val count = ((boundaries.lastIndex * reveal.value).toInt()).coerceIn(0, boundaries.lastIndex)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.clearAndSetSemantics { contentDescription = label }
+    ) {
+        if (displayed == "Nhóm mới") {
+            Icon(Icons.Default.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Text(displayed.substring(0, boundaries[count]), fontSize = 16.sp,
+            fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false))
     }
 }
 

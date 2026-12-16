@@ -533,10 +533,11 @@ internal fun GroupsBrowseDialog(
                 else if (selected.size < 15) selected + f.uid else selected
             },
             onDismiss = { back() },
-            title = null,
+            title = if (composeChat) "Trò chuyện mới" else null,
             confirmLabel = when {
-                selected.isEmpty() -> null
+                selected.isEmpty() -> if (composeChat) "Tiếp tục" else null
                 composeChat && singleFriend != null -> "Trò chuyện với ${singleFriend.displayName.ifBlank { singleFriend.username }.ifBlank { "bạn bè" }}"
+                composeChat -> "Nhóm mới"
                 else -> "Nhóm mới (${selected.size})"
             },
             confirmEnabled = !busy && (selected.size >= 2 || (composeChat && singleFriend != null)),
