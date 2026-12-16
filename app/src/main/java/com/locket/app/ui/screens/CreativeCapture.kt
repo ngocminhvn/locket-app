@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import com.locket.app.ui.components.rememberLocketStateColor
 import com.locket.app.ui.components.locketSelectionBorder
 import android.graphics.Bitmap
@@ -226,9 +230,10 @@ private fun CameraOptionsRow(content: @Composable RowScope.() -> Unit) {
 @Composable
 private fun CameraCircleOption(label:String,symbol:String,selected:Boolean,onClick:()->Unit) {
     val foreground by rememberLocketStateColor(if(selected)LocketYellow else MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.width(74.dp).selectable(selected=selected,onClick=onClick),
+    val press = remember { MutableInteractionSource() }
+    Column(Modifier.width(74.dp).selectable(selected=selected, interactionSource=press, indication=null, onClick=onClick),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+        Box(Modifier.size(58.dp).locketPressScale(press).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
             .locketSelectionBorder(selected, CircleShape, LocketYellow, Color.Transparent, 2.dp, 0.dp),
             contentAlignment=Alignment.Center) {
             Text(symbol,fontSize=25.sp)

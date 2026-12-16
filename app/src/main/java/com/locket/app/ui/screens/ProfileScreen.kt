@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -974,13 +978,15 @@ private fun ShareActionItem(
             }.getOrNull()
         }
     }
+    val press = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.widthIn(min = 76.dp).clickable(onClick = onClick)
+        modifier = Modifier.widthIn(min = 76.dp).clickable(interactionSource = press, indication = null, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .size(56.dp)
+                .locketPressScale(press)
                 .clip(CircleShape)
                 .background(Color(0xFF414143)),
             contentAlignment = Alignment.Center

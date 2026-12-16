@@ -705,6 +705,7 @@ private fun CameraEngineOptions(
             .forEach { (engine, title) ->
                 Row(
                     Modifier.weight(1f).selectable(
+                        interactionSource = null, indication = null,
                         selected = selected == engine,
                         onClick = { if (selected != engine) onSelect(engine) },
                         role = Role.RadioButton

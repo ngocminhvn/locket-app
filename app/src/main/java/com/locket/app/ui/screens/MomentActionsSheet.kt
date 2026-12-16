@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import com.locket.app.ui.components.rememberLocketSheetExit
 import android.content.ClipData
 import android.content.ContentValues
@@ -191,12 +195,13 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
             targets.chunked(3).forEach { group ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     group.forEach { target ->
-                        Column(Modifier.weight(1f).clickable(enabled = !busy) { execute(target) }.padding(vertical = 8.dp),
+                        val press = remember { MutableInteractionSource() }
+                        Column(Modifier.weight(1f).clickable(enabled = !busy, interactionSource = press, indication = null) { execute(target) }.padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             val appIcon = remember(target.pkg) {
                                 target.pkg?.let { runCatching { context.packageManager.getApplicationIcon(it).toBitmap(64,64).asImageBitmap() }.getOrNull() }
                             }
-                            Box(Modifier.size(56.dp).clip(CircleShape).background(iconBackground), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(56.dp).locketPressScale(press).clip(CircleShape).background(iconBackground), contentAlignment = Alignment.Center) {
                                 if (appIcon != null) Image(appIcon, null, Modifier.size(42.dp))
                                 else Icon(target.icon, null, tint = if (target.action in listOf("report", "block", "delete")) LocketRed else Color.White, modifier = Modifier.size(27.dp))
                             }

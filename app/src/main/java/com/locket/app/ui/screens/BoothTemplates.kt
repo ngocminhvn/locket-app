@@ -326,7 +326,7 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
     LazyRow(state = rowState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item(key = "normal") {
             Column(horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(80.dp).clickable { onSelect(null) }) {
+                modifier = Modifier.width(80.dp).clip(shape).clickable { onSelect(null) }) {
                 Box(Modifier.size(80.dp).clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .locketSelectionBorder(selected == null, shape,

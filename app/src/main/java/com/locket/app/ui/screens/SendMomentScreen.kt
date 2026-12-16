@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
 import com.locket.app.ui.components.rememberLocketSelection
 import com.locket.app.ui.components.locketSelectionScale
 import com.locket.app.ui.components.locketSelectionBorder
@@ -1071,9 +1073,10 @@ private fun RecipientAvatar(
     val progress = rememberLocketSelection(selected)
     val labelColor by rememberLocketStateColor(if (selected) selectionColor else Color.White.copy(alpha = 0.44f))
     val surfaceColor by rememberLocketStateColor(Color.White.copy(alpha = if (selected) 0.25f else 0.12f))
-    Column(Modifier.width(itemWidth).semantics { contentDescription = name }.clickable(enabled = enabled, onClick = onClick),
+    val press = remember { MutableInteractionSource() }
+    Column(Modifier.width(itemWidth).semantics { contentDescription = name }.clickable(enabled = enabled, interactionSource = press, indication = null, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(46.dp).locketPressScale(press), contentAlignment = Alignment.Center) {
             Box(Modifier.size(44.dp)
                 .locketSelectionScale(progress, 35f / 44f, 1f)
                 .locketSelectionBorder(selected, CircleShape, selectionColor,

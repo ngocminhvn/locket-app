@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import com.locket.app.ui.components.rememberLocketSelection
 import com.locket.app.ui.components.locketSelectionPresence
 import com.locket.app.ui.components.locketSelectionBorder
@@ -202,7 +206,8 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         items(AppearancePrefs.displayOrder.size, key = { AppearancePrefs.displayOrder[it] }) { pos ->
                             val i = AppearancePrefs.displayOrder[pos]
-                            Column(Modifier.clickable(enabled = !iconBusy) {
+                            val press = remember { MutableInteractionSource() }
+                            Column(Modifier.clickable(enabled = !iconBusy, interactionSource = press, indication = null) {
                                 if (!iconBusy && (!iconVerified || icon != i)) {
                                     iconBusy = true
                                     iconScope.launch {
@@ -221,7 +226,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                                     }
                                 }
                             }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(15.dp))
+                                val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).locketPressScale(press).clip(RoundedCornerShape(15.dp))
                                 if (i == 0) {
                                     val bitmap = remember(context) { context.getDrawable(AppearancePrefs.icons[0])?.toBitmap(144, 144)?.asImageBitmap() }
                                     if (bitmap != null) Image(bitmap, "Biểu tượng mặc định", previewModifier)
@@ -277,8 +282,9 @@ internal fun AppearanceSheet(page: String, viewModel: LocketViewModel, onDismiss
                     LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         items(AppearancePrefs.frames.size) { i ->
-                            Column(Modifier.clickable { frame = i; AppearancePrefs.setFrame(context, i) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(22.dp)).background(LocketSheetSurface), contentAlignment = Alignment.Center) {
+                            val press = remember { MutableInteractionSource() }
+                            Column(Modifier.clickable(interactionSource = press, indication = null) { frame = i; AppearancePrefs.setFrame(context, i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(1f).locketPressScale(press).clip(RoundedCornerShape(22.dp)).background(LocketSheetSurface), contentAlignment = Alignment.Center) {
                                     if (i == 0) Text("Không có", color = Color.White, fontWeight = FontWeight.Bold)
                                     else WidgetFramePreview(i, 22.dp, AppearancePrefs.frames[i], settings,
                                         if (i == WidgetFrameRenderer.ADAPTIVE) previewPhoto else null)

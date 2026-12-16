@@ -328,7 +328,7 @@ internal fun ChatMessageContent(
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
     val shape = RoundedCornerShape(28.dp)
     val interaction = if (onLongClick != null) {
-        Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick)
+        Modifier.combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick)
     } else Modifier
     val surface = if (emojiOnly) {
         Modifier.padding(horizontal = 4.dp)

@@ -109,6 +109,21 @@ internal object LocketSprings {
     val SheetSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 700f)
 }
 
+/** Draw feedback only on the visible control; the caller keeps the full hit target. */
+@Composable
+internal fun Modifier.locketPressScale(interaction: MutableInteractionSource): Modifier {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = LocketSprings.PressRelease,
+        label = "locket control press"
+    )
+    return graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
 @Composable
 internal fun Modifier.locketCaptionPress(interaction: MutableInteractionSource): Modifier {
     val pressed by interaction.collectIsPressedAsState()

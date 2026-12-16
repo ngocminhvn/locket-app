@@ -1,5 +1,9 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.locketPressScale
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Intent
 import android.widget.Toast
 import androidx.lifecycle.Lifecycle
@@ -840,13 +844,15 @@ private fun SocialShareButton(
     icon: @Composable () -> Unit,
     onClick: () -> Unit
 ) {
+    val press = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
+        modifier = Modifier.clickable(interactionSource = press, indication = null, onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .size(50.dp)
+                .locketPressScale(press)
                 .clip(CircleShape)
                 .background(backgroundColor),
             contentAlignment = Alignment.Center

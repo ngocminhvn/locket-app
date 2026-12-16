@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.Manifest
 import com.locket.app.model.MomentVideoLimits
 import android.content.Context
@@ -2342,6 +2344,8 @@ fun CameraScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val galleryPress = remember { MutableInteractionSource() }
+                val flipPress = remember { MutableInteractionSource() }
                 // Left: keep the same measured gallery slot. Restored or failed
                 // uploads take precedence without creating a new media copy.
                 Box(
@@ -2350,12 +2354,13 @@ fun CameraScreen(
                         .locketHeaderTransition(chromeProgress)
                         .graphicsLayer { alpha = recordingSideAlpha.value }
                         .clickable(
+                            interactionSource = galleryPress, indication = null,
                             enabled = review == null && chromeReady && !creativeBusy && !holdingShutter && !isRecording && !processingVideo && !capturingPhoto,
                             onClickLabel = if (nextUpload != null) "Ảnh chưa gửi xong" else "Thư viện"
                         ) {
                             if (nextUpload != null) pendingPickerOpen = true
                             else openGallery()
-                        },
+                        }.locketPressScale(galleryPress),
                     contentAlignment = Alignment.Center
                 ) {
                     if (nextUpload == null) {
@@ -2456,7 +2461,7 @@ fun CameraScreen(
                         .size(56.dp)
                         .locketHeaderTransition(chromeProgress)
                         .graphicsLayer { alpha = recordingSideAlpha.value }
-                        .clickable(enabled = review == null && chromeReady &&
+                        .clickable(interactionSource = flipPress, indication = null, enabled = review == null && chromeReady &&
                             (!creativeBusy || creativeMode == CreativeCaptureMode.BOOTH) &&
                             !holdingShutter && !isRecording && !processingVideo && !capturingPhoto) {
                             // Booth capture reads and snapshots the bitmap and lens on the main
@@ -2473,7 +2478,7 @@ fun CameraScreen(
                             videoStreamReady = false
                             frontCamera = !frontCamera
                             flashMode = ImageCapture.FLASH_MODE_OFF
-                        },
+                        }.locketPressScale(flipPress),
                     contentAlignment = Alignment.Center
                 ) {
                     ReferenceIcon(ReferenceGlyph.Flip, "Đổi camera", Color.White, Modifier.size(38.dp))
@@ -2490,6 +2495,7 @@ fun CameraScreen(
 
             Spacer(modifier = Modifier.weight(1.05f))
             Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+                val historyPress = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier.graphicsLayer {
                             alpha = (1f - reviewChromeProgress / 0.35f).coerceIn(0f, 1f)
@@ -2497,7 +2503,7 @@ fun CameraScreen(
                         }
                         .locketHeaderTransition(chromeProgress)
                         .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
-                        .clickable(enabled = review == null && chromeReady) { openLatest() }.padding(horizontal = 14.dp),
+                        .clickable(interactionSource = historyPress, indication = null, enabled = review == null && chromeReady) { openLatest() }.locketPressScale(historyPress).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
