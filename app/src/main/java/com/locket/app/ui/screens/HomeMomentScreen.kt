@@ -595,24 +595,30 @@ internal fun OwnMomentActivityBar(
     val mediaActive = LocalTabMediaActive.current
     val seenKeys by viewModel.seenReactionKeys.collectAsStateWithLifecycle()
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var reactions by remember(account.uid, moment.id) { mutableStateOf<List<com.locket.app.api.LocketApiClient.MomentReaction>?>(null) }
+    val snapshots by viewModel.momentReactionSnapshots.collectAsStateWithLifecycle()
+    val reactions = snapshots[moment.id]
+    var reactionCurrent by remember(account.uid, moment.id) { mutableStateOf(false) }
     var reactionError by remember(account.uid, moment.id) { mutableStateOf(false) }
     var retryReaction by remember(account.uid, moment.id) { mutableStateOf(0) }
     LaunchedEffect(account.uid, moment.id, showViews, retryReaction, lifecycle, mediaActive) {
         if (showViews && mediaActive && !moment.isLocal && account.uid.isNotBlank() && moment.userUid == account.uid) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                reactions = null
+                reactionCurrent = false
                 reactionError = false
+                val generation = viewModel.sessionManager.avatarGeneration
                 try {
-                    viewModel.apiClient.listenOwnMomentReactions(account.uid, moment).collect { reactions = it }
+                    viewModel.apiClient.listenOwnMomentReactions(account.uid, moment).collect {
+                        viewModel.cacheMomentReactions(account.uid, generation, moment, it)
+                        reactionCurrent = true
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { reactionError = true }
                 catch (_: LinkageError) { reactionError = true }
             }
         }
     }
-    LaunchedEffect(open, reactions, mediaActive, account.uid) {
-        if (open && mediaActive) viewModel.markActivityReactionsViewed(moment, reactions.orEmpty())
+    LaunchedEffect(open, reactions, mediaActive, account.uid, reactionCurrent) {
+        if (open && mediaActive && reactionCurrent) viewModel.markActivityReactionsViewed(moment, reactions.orEmpty())
     }
     val unseen = reactions.orEmpty().any { !it.viewed && viewModel.reactionVersion(moment.id, it) !in seenKeys }
     val friends by viewModel.friends.collectAsStateWithLifecycle()
@@ -632,7 +638,7 @@ internal fun OwnMomentActivityBar(
         }
     }
     val emojis = reactionsByPerson.values.flatten().sortedByDescending { it.createdAt }.map { it.emoji }.distinct().take(if (pollVotes.isEmpty()) 3 else 2)
-    val knownEmpty = reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
+    val knownEmpty = reactionCurrent && reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
         !reactionError && errors[moment.id] == null && moment.id !in loading
     if (showViews && !moment.isLocal) {
         Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {

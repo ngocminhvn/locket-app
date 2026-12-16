@@ -121,12 +121,17 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
         if (pollViewModel != null) {
             val account by pollViewModel.currentUser.collectAsStateWithLifecycle()
             val votes by pollViewModel.pollVotes.collectAsStateWithLifecycle()
+            val snapshots by pollViewModel.momentReactionSnapshots.collectAsStateWithLifecycle()
             val cached = remember(account.uid, moment.id) { pollViewModel.cachedPollVote(account.uid, moment.id) }
             val vote = votes[moment.id]
             val enabled = pollEnabled && account.uid.isNotBlank() && moment.userUid.isNotBlank() &&
                 account.uid != moment.userUid && !moment.isLocal && vote?.pending != true
+            val ownerVotes = if (account.uid == moment.userUid) snapshots[moment.id]?.filter { it.emoji in listOf(poll.first, poll.second) }
+                ?.distinctBy { it.uid } else null
+            val counts = ownerVotes?.let { listOf(it.count { row -> row.emoji == poll.first }, it.count { row -> row.emoji == poll.second }) }
             PollCaptionContent(data?.text.orEmpty(), poll, vote?.selected ?: cached, modifier,
-                onVote = if (enabled) { emoji -> pollViewModel.voteMoment(moment, emoji) } else null)
+                onVote = if (enabled) { emoji -> pollViewModel.voteMoment(moment, emoji) } else null, counts = counts,
+                partialCounts = (snapshots[moment.id]?.size ?: 0) >= 100)
         } else PollCaptionContent(data?.text.orEmpty(), poll, null, modifier)
     } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action), credits)
     if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
@@ -134,20 +139,23 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
 
 @Composable
 internal fun PollCaptionContent(question: String, options: Pair<String, String>, selected: String?,
-    modifier: Modifier = Modifier, onVote: ((String) -> Unit)? = null) {
+    modifier: Modifier = Modifier, onVote: ((String) -> Unit)? = null, counts: List<Int>? = null, partialCounts: Boolean = false) {
     Column(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
         .background(Color(0xFF685AF7)).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (question.isNotBlank()) Text(question, color = Color(0xF0FFFFFF), fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(options.first, options.second).forEach { emoji ->
+            listOf(options.first, options.second).forEachIndexed { index, emoji ->
                 val press = remember { MutableInteractionSource() }
                 Box(Modifier.widthIn(min = 88.dp).height(35.dp).locketCaptionPress(press).clip(RoundedCornerShape(18.dp))
                     .background(if (emoji == selected) Color.White else Color.White.copy(alpha = 0.18f))
                     .then(if (onVote != null) Modifier.clickable(interactionSource = press, indication = null) { onVote(emoji) } else Modifier)
                     .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(emoji, fontSize = 20.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(emoji, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        counts?.getOrNull(index)?.let { Text((if (partialCounts) "≥" else "") + it, color = Color.White, fontSize = 15.sp) }
+                    }
                 }
             }
         }

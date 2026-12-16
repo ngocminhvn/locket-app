@@ -10,16 +10,16 @@ private fun linear(v: Int): Double { val x = v / 255.0; return if (x <= 0.04045)
 private fun srgb(v: Double): Int = ((if (v <= 0.0031308) v * 12.92 else 1.055 * v.pow(1.0 / 2.4) - 0.055) * 255).roundToInt().coerceIn(0, 255)
 private fun lab(rgb: Int): DoubleArray {
     val r = linear(rgb shr 16 and 255); val g = linear(rgb shr 8 and 255); val b = linear(rgb and 255)
-    val l = Math.cbrt(.4122214708*r + .5363325363*g + .0514459929*b)
-    val m = Math.cbrt(.2119034982*r + .6806995451*g + .1073969566*b)
-    val s = Math.cbrt(.0883024619*r + .2817188376*g + .6299787005*b)
-    return doubleArrayOf(.2104542553*l + .7936177850*m - .0040720468*s,
-        1.9779984951*l - 2.4285922050*m + .4505937099*s,
-        .0259040371*l + .7827717662*m - .8086757660*s)
+    val l = Math.cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
+    val m = Math.cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
+    val s = Math.cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
+    return doubleArrayOf(0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
+        1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
+        0.0259040371*l + 0.7827717662*m - 0.8086757660*s)
 }
 private fun distance(a: DoubleArray, b: DoubleArray): Double =
     (a[0]-b[0]).let { it*it } + (a[1]-b[1]).let { it*it } + (a[2]-b[2]).let { it*it }
-private fun luminance(rgb: Int) = .299*(rgb shr 16 and 255) + .587*(rgb shr 8 and 255) + .114*(rgb and 255)
+private fun luminance(rgb: Int) = 0.299*(rgb shr 16 and 255) + 0.587*(rgb shr 8 and 255) + 0.114*(rgb and 255)
 private fun hue(rgb: Int): FloatArray = FloatArray(3).also { Color.colorToHSV(rgb or 0xff000000.toInt(), it) }
 private fun hueGroup(h: Float): Int = when { h < 20 || h >= 345 -> 0; h < 50 -> 1; h < 85 -> 2; h < 170 -> 3; h < 280 -> 4; else -> 5 }
 
@@ -34,8 +34,8 @@ internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
         val n = minOf(96, side)
         val histogram = linkedMapOf<Int, Int>()
         for (y in 0 until n) for (x in 0 until n) {
-            val pixel = bitmap.getPixel(left + ((x+.5)*side/n).toInt().coerceAtMost(side-1),
-                top + ((y+.5)*side/n).toInt().coerceAtMost(side-1))
+            val pixel = bitmap.getPixel(left + ((x+0.5)*side/n).toInt().coerceAtMost(side-1),
+                top + ((y+0.5)*side/n).toInt().coerceAtMost(side-1))
             if (Color.alpha(pixel) < 13) continue
             val rgb = pixel and 0xffffff
             histogram[rgb] = (histogram[rgb] ?: 0) + 1
@@ -79,7 +79,7 @@ internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
         }.sortedByDescending { it.weight }.map { it.copy(lab = lab(it.rgb)) }
         val merged = mutableListOf<PalettePoint>()
         for (point in candidates) {
-            val i = merged.indexOfFirst { distance(it.lab, point.lab) < .03*.03 }
+            val i = merged.indexOfFirst { distance(it.lab, point.lab) < 0.03*0.03 }
             if (i < 0) merged.add(point)
             else {
                 val old = merged[i]; val w = old.weight + point.weight
@@ -94,11 +94,11 @@ internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
         while (pool.isNotEmpty() && picked.size < 5) {
             val next = pool.maxBy { candidate ->
                 val diversity = if (picked.isEmpty()) 0.0 else sqrt(picked.minOf { distance(it.lab,candidate.lab) })
-                .2*candidate.weight/total + .8*minOf(1.0,diversity/.5)
+                0.2*candidate.weight/total + 0.8*minOf(1.0,diversity/0.5)
             }
             picked.add(next); pool.remove(next)
         }
-        val result = picked.sortedWith(compareBy<PalettePoint> { hue(it.rgb)[1] < .08f }
+        val result = picked.sortedWith(compareBy<PalettePoint> { hue(it.rgb)[1] < 0.08f }
             .thenBy { hueGroup(hue(it.rgb)[0]) }.thenBy { luminance(it.rgb) }
             .thenBy { hue(it.rgb)[0] }.thenBy { it.rgb }).map { String.format(Locale.ROOT,"#%06X",it.rgb) }.toMutableList()
         while (result.isNotEmpty() && result.size < 5) result.add(result.last())

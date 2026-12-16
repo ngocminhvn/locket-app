@@ -2080,10 +2080,10 @@ class LocketApiClient(
                 ?.takeIf { it in 0..999_999_999 } ?: 0) / 1_000_000)
     }
 
-    suspend fun reactToMoment(momentUid: String, ownerUid: String, reaction: String, intensity: Double = 1.0): Result<Boolean> = withContext(Dispatchers.IO) {
+    suspend fun reactToMoment(momentUid: String, ownerUid: String, reaction: String, intensity: Double = 1.0, expectedAccount: String? = getUid()): Result<Boolean> = withContext(Dispatchers.IO) {
         try {
             val account = getUid()
-            check(!account.isNullOrBlank() && ownerUid.isNotBlank() && ownerUid != account &&
+            check(!account.isNullOrBlank() && account == expectedAccount && ownerUid.isNotBlank() && ownerUid != account &&
                 momentUid.length in 1..128 && reaction.isNotBlank() && reaction.length <= 64 &&
                 intensity.isFinite() && intensity in 0.0..1.0) { "Biểu cảm không hợp lệ" }
             val payload = JsonObject().apply {
@@ -3476,6 +3476,7 @@ class LocketApiClient(
             propagateFailure = true, cancellable = true, expectedUid = expectedOwner, onHttpCode = { httpCode = it })
             ?: error("Không nhận được phản hồi máy chủ")
         val root = gson.fromJson(bytes.toString(Charsets.UTF_8), JsonElement::class.java)
+        check(getUid() == expectedOwner) { "Phiên đăng nhập đã thay đổi" }
         if (DeleteConfirmation.confirms(root, expectedId, policy)) return Result.success(true)
         android.util.Log.w("LocketApi", "$endpoint did not return a valid deletion acknowledgement")
         return Result.failure(Exception(momentResponseDiagnostic(endpoint, httpCode, bytes.toString(Charsets.UTF_8), fallback)))

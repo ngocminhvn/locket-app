@@ -1,2 +1,2 @@
-Build Dev: Android 2.4.1 caption motion, preview, activity and widget artwork
-Base: f7c114e3ec9769faecf05efbeeac9fcccc6e52c3
+Build Dev: verified poll, reaction ACK, views, Oklab palette and scoped music metadata
+Base: 02860ff434bd7351efc1d525a483eaa7d216ead2

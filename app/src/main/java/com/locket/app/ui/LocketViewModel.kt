@@ -454,6 +454,12 @@ class LocketViewModel(
     // UI an chip, khong hien so gia.
     private val _momentViewCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     val momentViewCounts: StateFlow<Map<String, Int>> = _momentViewCounts.asStateFlow()
+    private val _momentReactionSnapshots = MutableStateFlow<Map<String, List<LocketApiClient.MomentReaction>>>(emptyMap())
+    internal val momentReactionSnapshots = _momentReactionSnapshots.asStateFlow()
+    internal fun cacheMomentReactions(owner: String, generation: Long, moment: Moment, items: List<LocketApiClient.MomentReaction>) {
+        if (activeAccount(owner) && generation == sessionManager.avatarGeneration && moment.userUid == owner && !moment.isLocal)
+            _momentReactionSnapshots.update { boundedActivity(it, moment.id, items) }
+    }
     private val _momentViewers = MutableStateFlow<Map<String, List<Friend>>>(emptyMap())
     val momentViewers = _momentViewers.asStateFlow()
     private val _momentViewErrors = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -2675,7 +2681,7 @@ class LocketViewModel(
         _pollVotes.update { it + (moment.id to PollVoteState(emoji, true)) }
         viewModelScope.launch {
             try {
-                val result = apiClient.reactToMoment(moment.id, moment.userUid, emoji, 0.0)
+                val result = apiClient.reactToMoment(moment.id, moment.userUid, emoji, 0.0, expectedAccount = owner)
                 if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return@launch
                 if (result.getOrDefault(false)) {
                     sessionManager.writeAux(owner, "poll-vote:" + android.net.Uri.encode(moment.id), emoji)
@@ -2694,7 +2700,7 @@ class LocketViewModel(
     fun reactToMoment(momentId: String, ownerUid: String, reaction: String) {
         val account = sessionManager.currentUser.uid
         viewModelScope.launch {
-            apiClient.reactToMoment(momentId, ownerUid, reaction).onFailure {
+            apiClient.reactToMoment(momentId, ownerUid, reaction, expectedAccount = account).onFailure {
                 if (it is CancellationException) throw it
                 if (activeAccount(account)) com.locket.app.ui.components.reportFailure(it.message ?: "Lỗi gửi biểu cảm", "Gửi biểu cảm thất bại")
             }
@@ -3242,6 +3248,7 @@ class LocketViewModel(
                 _pollVotes.update { it - moment.id }
                 sessionManager.writeAux(owner, "poll-vote:" + android.net.Uri.encode(moment.id), null)
                 _momentViewCounts.update { it - moment.id }
+                _momentReactionSnapshots.update { it - moment.id }
                 _momentViewers.update { it - moment.id }
                 _momentViewErrors.update { it - moment.id }
                 _momentViewsLoading.update { it - moment.id }
@@ -3827,6 +3834,7 @@ class LocketViewModel(
         pendingReactionVersions.clear()
         _seenReactionKeys.value = emptySet()
         _momentViewCounts.value = emptyMap()
+        _momentReactionSnapshots.value = emptyMap()
         _momentViewers.value = emptyMap()
         _momentViewErrors.value = emptyMap()
         _momentViewsLoading.value = emptySet()
