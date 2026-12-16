@@ -912,7 +912,7 @@ fun CameraScreen(
         // temporarily selects the supported metering regions before auto cancel.
         val action = FocusMeteringAction.Builder(point,
             FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE or FocusMeteringAction.FLAG_AWB)
-            .setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+            .disableAutoCancel().build()
         focusRegionSupported = camera.cameraInfo.isFocusMeteringSupported(action)
         if (focusRegionSupported) camera.cameraControl.startFocusAndMetering(action)
         if (focusRegionSupported || exposureRange != null) {
@@ -2314,7 +2314,7 @@ fun CameraScreen(
             }
 
             val recordingSideAlpha = animateFloatAsState(
-                if (isRecording) 0.72f else 1f,
+                if (isRecording) 0.3f else 1f,
                 LocketSprings.ControlAlpha,
                 label = "recording side actions"
             )

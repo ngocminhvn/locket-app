@@ -93,10 +93,18 @@ internal fun resolveTouchAxis(dx: Float, dy: Float, slop: Float): TouchAxis {
 }
 
 
+/** Convert iOS-style (responseMs, damping) to Compose spring (VERIFIED_DEX cl2.d). */
+internal fun locketSpring(responseMs: Float, damping: Float, visibilityThreshold: Float = 0.001f) =
+    spring<Float>(
+        dampingRatio = damping,
+        stiffness = ((6283.185307179586 / responseMs) * (6283.185307179586 / responseMs)).toFloat(),
+        visibilityThreshold = visibilityThreshold
+    )
+
 internal object LocketSprings {
-    val ControlPresence = spring<Float>(dampingRatio = 0.7f, stiffness = 341.5f)
-    val ControlAlpha = spring<Float>(dampingRatio = 0.85f, stiffness = 440f)
-    val PressRelease = spring<Float>(dampingRatio = 1f, stiffness = 680f)
+    val ControlPresence = locketSpring(responseMs = 340f, damping = 0.7f)
+    val ControlAlpha = locketSpring(responseMs = 300f, damping = 0.85f)
+    val PressRelease = locketSpring(responseMs = 220f, damping = 1f)
     val CaptionPress = spring<Float>(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
     val SheetSettle = spring<Float>(dampingRatio = 0.90f, stiffness = 700f)
 }
