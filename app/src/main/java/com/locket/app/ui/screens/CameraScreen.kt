@@ -1190,7 +1190,7 @@ fun CameraScreen(
         }
     }
 
-    fun processRecordedVideo(file: File, mirrorVideo: Boolean = false) {
+    fun processRecordedVideo(file: File, mirrorVideo: Boolean = false, nativeEngine: Camera2Engine? = null) {
         holdingShutter = false
         processingVideo = true
         // Enter the same review composition immediately using a real held
@@ -1216,6 +1216,7 @@ fun CameraScreen(
                     } finally { retriever.release() }
                 }
                 if (thumbnail == null || !screenActive) {
+                    if (thumbnail == null) nativeEngine?.rejectInvalidSquareRecording()
                     resultFile.delete()
                     file.delete()
                     if (screenActive) {
@@ -1239,6 +1240,7 @@ fun CameraScreen(
                 file.delete()
                 throw e
             } catch (e: Exception) {
+                nativeEngine?.rejectInvalidSquareRecording()
                 resultFile.delete()
                 file.delete()
                 if (screenActive) {
@@ -1294,7 +1296,7 @@ fun CameraScreen(
                             com.locket.app.ui.components.reportFailure("Không thể quay video")
                         }
                     } else {
-                        processRecordedVideo(file, mirrorVideo)
+                        processRecordedVideo(file, mirrorVideo, engine)
                     }
                 }
             )

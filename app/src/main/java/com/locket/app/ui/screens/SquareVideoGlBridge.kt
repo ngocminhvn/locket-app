@@ -32,6 +32,8 @@ internal class SquareVideoGlBridge(
     private var closed = false
     private var enabled = false
     private var lastTimestamp = Long.MIN_VALUE
+    private var timestampOffsetNs: Long? = null
+    private var lastPresentationNs = Long.MIN_VALUE
     private val matrix = FloatArray(16)
     private val positions = floats(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private val coords = floats(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
@@ -131,9 +133,26 @@ internal class SquareVideoGlBridge(
             GLES20.glVertexAttribPointer(uv, 2, GLES20.GL_FLOAT, false, 0, coords)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             check(GLES20.glGetError() == GLES20.GL_NO_ERROR)
-            check(EGLExt.eglPresentationTimeANDROID(display, window, timestamp))
+            // SurfaceTexture may use BOOTTIME or a sensor-specific clock.
+            // MediaRecorder's encoder/audio pipeline uses monotonic time.
+            // Map once per recording, preserving the real frame intervals.
+            val now = System.nanoTime()
+            val offset = timestampOffsetNs ?: run {
+                val bootNow = android.os.SystemClock.elapsedRealtimeNanos()
+                val fromBoot = timestamp - (bootNow - now)
+                val mapped = when {
+                    kotlin.math.abs(timestamp - now) < 1_000_000_000L -> timestamp
+                    kotlin.math.abs(fromBoot - now) < 1_000_000_000L -> fromBoot
+                    else -> now
+                }
+                (mapped - timestamp).also { timestampOffsetNs = it }
+            }
+            val presentation = (timestamp + offset).coerceAtMost(now)
+                .coerceAtLeast(lastPresentationNs + 1L)
+            check(EGLExt.eglPresentationTimeANDROID(display, window, presentation))
             check(EGL14.eglSwapBuffers(display, window))
             lastTimestamp = timestamp
+            lastPresentationNs = presentation
         } catch (failure: Throwable) {
             if (enabled) {
                 enabled = false

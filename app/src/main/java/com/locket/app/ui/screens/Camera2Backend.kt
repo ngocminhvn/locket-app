@@ -115,6 +115,16 @@ internal class Camera2Engine(
     private var photoPreviewSize = previewSize
     private var recordingPreviewSize = videoSize
     private var directSquareAvailable = false
+    @Volatile private var lastRecordingMode = 0
+    // A broken optimized output is not retried on this lens during this process,
+    // including after the camera engine is recreated for photo/review.
+    fun rejectInvalidSquareRecording() {
+        val mode = lastRecordingMode
+        if (mode != 0) {
+            rejectedSquareModes.add(frontCamera to mode)
+            Log.w(TAG, "Rejecting square recording mode $mode for this lens")
+        }
+    }
     private var gpuInputSize: Size? = null
     private var gpuSquareRejected = false
     private var squareBridge: SquareVideoGlBridge? = null
@@ -467,6 +477,7 @@ internal class Camera2Engine(
             onFinalize("not-ready")
             return
         }
+        lastRecordingMode = 0
         recordStarted = onStarted
         recordFinalize = onFinalize
         val gen = generation
@@ -478,6 +489,7 @@ internal class Camera2Engine(
             // Only switch paths before the recorder actually starts. GPU mode
             // is automatically eligible for ordinary rear SDR capture.
             val gpuEligible = !frontCamera && !mirrorVideo && !gpuSquareRejected &&
+                (frontCamera to 2) !in rejectedSquareModes &&
                 gpuInputSize != null && !highQualityStill && extensionSpec == null &&
                 runCatching { supportsSquareAvc(fpsRange(recording = true)?.upper?.coerceIn(1, 30) ?: 30) }.getOrDefault(false)
             // 0 = standard, 1 = direct HAL square, 2 = EGL square.
@@ -489,6 +501,7 @@ internal class Camera2Engine(
                 fun failed(reason: String) {
                     if (mode != 0 && !closed.get() && gen == generation && recordFinalize != null) {
                         if (direct) directSquareAvailable = false else gpuSquareRejected = true
+                        rejectedSquareModes.add(frontCamera to mode)
                         recordingActive = false
                         runCatching { session?.stopRepeating() }
                         runCatching { session?.close() }
@@ -557,6 +570,7 @@ internal class Camera2Engine(
                                 applyCommon(builder, recording = true)
                                 checkNotNull(session).setRepeatingRequest(builder.build(), null, handler)
                                 rec.start()
+                                lastRecordingMode = mode
                                 recordingActive = true
                                 squareBridge?.start()
                                 if (gpu) handler?.postDelayed({
@@ -584,7 +598,7 @@ internal class Camera2Engine(
             }
             // Selfie mirroring still requires a pixel transform, so keep the
             // established path for mirrored recordings.
-            attempt(if (directSquareAvailable && !mirrorVideo) 1 else if (gpuEligible) 2 else 0)
+            attempt(if (directSquareAvailable && !mirrorVideo && (frontCamera to 1) !in rejectedSquareModes) 1 else if (gpuEligible) 2 else 0)
         }
     }
 
@@ -607,6 +621,7 @@ internal class Camera2Engine(
                     stopError = true
                 }
             }
+            if (stopError) rejectInvalidSquareRecording()
             if (squareBridge != null) {
                 runCatching { session?.close() }
                 session = null
@@ -1210,6 +1225,7 @@ internal class Camera2Engine(
 
     private companion object {
         const val TAG = "LocketCamera2"
+        val rejectedSquareModes = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<Boolean, Int>>()
     }
 }
 

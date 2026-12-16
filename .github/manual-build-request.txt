@@ -1,2 +1,2 @@
-Build Dev: seamless video review and deferred exact-payload send
-Source: d33fc58c9ffac0c121e2d5a3a71dfb88e0be07a3
+Build Dev: normalize GPU recording timestamps and reject invalid optimized routes
+Source: 43221ee6bc63e9f96cd8dedb49212513b56b8f59

@@ -134,7 +134,10 @@ private fun readVideoGeometry(file: File): VideoGeometry {
         val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
         val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
         val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-        check(width > 0 && height > 0 && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video không hợp lệ hoặc quá 20 giây" }
+        android.util.Log.d("LocketVideo", "MP4 metadata: ${width}x${height}, durationMs=$duration, bytes=${file.length()}")
+        check(width > 0 && height > 0) { "Video thiếu khung hình hợp lệ (${width}x${height})" }
+        check(duration > 0L) { "Video không có thời lượng hợp lệ ($duration ms)" }
+        check(duration <= MomentVideoLimits.MAX_DURATION_MS) { "Video vượt quá 20 giây ($duration ms)" }
         val extractor = MediaExtractor()
         var hasAudio = false
         val hdr = try {
