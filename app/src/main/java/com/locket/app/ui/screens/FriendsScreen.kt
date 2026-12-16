@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.storage.AvatarImages
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.LocketBackButton
+import com.locket.app.ui.components.LocketEmptyState
 import com.locket.app.model.Friend
 import com.locket.app.model.User
 import com.locket.app.ui.LocketViewModel
@@ -735,6 +736,18 @@ fun FriendsScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                 )
+                if (friends.isEmpty()) {
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LocketEmptyState(
+                            icon = Icons.Default.PeopleOutline,
+                            title = "Chưa có bạn bè",
+                            subtitle = "Tìm bạn bè bằng tên hoặc chia sẻ liên kết mời."
+                        )
+                    }
+                } else {
                 LazyColumn(
                     state = friendsListState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -813,6 +826,7 @@ fun FriendsScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

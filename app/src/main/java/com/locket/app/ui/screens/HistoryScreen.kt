@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.LocketMicroMotion
+import com.locket.app.ui.components.locketShimmer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithCache
@@ -900,7 +901,7 @@ private fun MonthCardDynamic(
                                     CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
                                 }
                                 future -> Box(Modifier.fillMaxSize().clip(shape).background(dayColor))
-                                isLoading -> Unit
+                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).locketShimmer())
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
                             // Decoration only: never intercept the Moment or capture tap.

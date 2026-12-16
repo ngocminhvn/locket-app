@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.locket.app.storage.AvatarImages
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
+import com.locket.app.ui.components.LocketEmptyState
 import java.time.Instant
 import java.time.ZoneId
 import com.locket.app.ui.normalizeGroupTimestampMs
@@ -175,6 +177,21 @@ fun ConversationsScreen(
                         )
                     }
             }
+            if (unifiedEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LocketEmptyState(
+                        icon = Icons.Default.ChatBubbleOutline,
+                        title = "Chưa có cuộc trò chuyện",
+                        subtitle = "Thêm bạn bè để bắt đầu nhắn tin trên Locket."
+                    )
+                }
+            } else {
             LazyColumn(
                 state = conversationListState,
                 modifier = Modifier
@@ -307,6 +324,7 @@ fun ConversationsScreen(
                         }
                     }
                 }
+            }
             }
         }
 
