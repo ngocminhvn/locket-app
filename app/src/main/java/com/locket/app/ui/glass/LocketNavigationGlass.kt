@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -23,31 +24,40 @@ private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
 // Use exactly the central bar's optical material and directional lighting.
 // Auxiliary actions get a restrained touch glow, without moving their bounds
 // or acting as draggable tab selectors.
-private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): GlassTabBarStyle =
-    when {
-        base == null -> navigationStyle
-        !strongAmbientTint -> navigationStyle.copy(
-            bar = navigationStyle.bar.copy(tint = base.copy(alpha = navigationStyle.bar.tint.alpha))
-        )
-        // Calm's measured shader adds 32/255 of neutral light after blending tint.
-        // The ambient color already contains a lift, so avoid counting it twice.
-        // The measured shader also adds Fresnel and a fixed inward glow.
-        // Collapse the resting bevel to a hairline; keep the held lens unchanged.
-        else -> navigationStyle.copy(
-            bar = navigationStyle.bar.copy(
-                tint = momentChromeTint(base, navigationStyle.bar.tint, alpha = 0.80f, lift = 0.055f),
-                tintLift = 0f,
-                specular = 0f,
-                edgeLight = 0f,
-                fresnel = 0f,
-                bevel = 0.dp,
-                capFold = 0f,
-                contactShadow = 0f,
-                innerShadow = 0f
-            ),
-            pill = navigationStyle.pill.copy(tintLift = 0f)
-        )
-    }
+private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): GlassTabBarStyle {
+    val resolvedBase = base ?: LocketBlack
+    val bar = navigationStyle.bar
+    val pill = navigationStyle.pill
+    val restingBar = bar.copy(
+        tint = momentChromeTint(resolvedBase, bar.tint, alpha = bar.tint.alpha, lift = 0.055f),
+        tintLift = bar.tintLift * 0.30f,
+        specular = bar.specular * 0.30f,
+        edgeLight = bar.edgeLight * 0.30f,
+        fresnel = bar.fresnel * 0.30f,
+        bevel = bar.bevel * 0.35f,
+        capFold = bar.capFold * 0.30f
+    )
+    val restingPill = pill.copy(
+        tint = lerp(pill.tint, resolvedBase.copy(alpha = pill.tint.alpha), 0.40f),
+        tintLift = 0f
+    )
+    // Moment already has its own ambient lift. Preserve the existing flat
+    // resting material there; keep Calm geometry, lighting and held-lens gestures.
+    return navigationStyle.copy(
+        bar = if (strongAmbientTint) restingBar.copy(
+            tint = momentChromeTint(resolvedBase, bar.tint, alpha = 0.80f, lift = 0.055f),
+            tintLift = 0f,
+            specular = 0f,
+            edgeLight = 0f,
+            fresnel = 0f,
+            bevel = 0.dp,
+            capFold = 0f,
+            contactShadow = 0f,
+            innerShadow = 0f
+        ) else restingBar,
+        pill = restingPill
+    )
+}
 
 @Composable
 internal fun rememberLocketSideNavigationGlass(base: Color?, strongAmbientTint: Boolean = false): Glass = remember(base, strongAmbientTint) {

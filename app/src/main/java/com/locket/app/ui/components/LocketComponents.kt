@@ -94,20 +94,27 @@ internal fun Modifier.locketHeaderTransition(progress: () -> Float): Modifier = 
     scaleY = scaleX
 }
 
+// Keep resting chrome close to the resolved theme, with a faint neutral rim.
+private val headerChromeRim = Color.White.copy(alpha = 0.045f)
+
+private fun headerChromeTint(base: Color?): Color =
+    ambientOverlayColor(base ?: LocketBlack, LocketBlack, lift = 0.075f)
+
 /** Blend the existing camera and feed header surfaces in the draw phase. */
 private fun Modifier.homeHeaderSurface(
     feedFraction: () -> Float,
     ambientColor: () -> Color?
 ): Modifier = clip(CircleShape).drawBehind {
     val fraction = feedFraction().coerceIn(0f, 1f)
-    val feedTint = momentChromeTint(ambientColor(), Color.White.copy(alpha = 0.10f), lift = 0.075f)
-    drawRect(lerp(Color(0xFF292823), feedTint, fraction))
+    val base = ambientColor()
+    val feedTint = momentChromeTint(base, Color.White.copy(alpha = 0.075f), lift = 0.055f)
+    drawRect(lerp(headerChromeTint(base), feedTint, fraction))
     val stroke = 0.8.dp.toPx()
     if (fraction < 1f && size.width > stroke && size.height > stroke) {
         val inset = stroke / 2f
         val radius = (minOf(size.width, size.height) / 2f - inset).coerceAtLeast(0f)
         drawRoundRect(
-            color = Color(0xFF45433D).copy(alpha = 1f - fraction),
+            color = headerChromeRim.copy(alpha = headerChromeRim.alpha * (1f - fraction)),
             topLeft = Offset(inset, inset),
             size = Size(size.width - stroke, size.height - stroke),
             cornerRadius = CornerRadius(radius, radius),
@@ -145,8 +152,8 @@ private fun LocketLeadingAction(
         modifier = Modifier.size(46.dp)
             .locketHeaderTransition(containerProgress)
             .then(if (homeFeedFraction != null) Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
-                else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
-                else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
+                else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.075f), lift = 0.055f))
+                else Modifier.clip(CircleShape).background(headerChromeTint(ambientBase)).border(0.8.dp, headerChromeRim, CircleShape))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -212,8 +219,8 @@ fun LocketTopBar(
                 .locketHeaderTransition(transitionProgress)
                 .then(if (plainTitle) Modifier.clip(CircleShape)
                     else if (homeFeedFraction != null) Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
-                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.10f), lift = 0.075f))
-                    else Modifier.clip(CircleShape).background(Color(0xFF292823)).border(0.8.dp, Color(0xFF45433D), CircleShape))
+                    else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.075f), lift = 0.055f))
+                    else Modifier.clip(CircleShape).background(headerChromeTint(ambientBase)).border(0.8.dp, headerChromeRim, CircleShape))
                 .clickable(onClick = onTitleClick)
                 .padding(horizontal = if (plainTitle) 4.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
