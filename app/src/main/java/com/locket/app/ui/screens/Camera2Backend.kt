@@ -1090,9 +1090,10 @@ internal class Camera2Engine(
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { codec ->
             codec.isEncoder && runCatching {
                 val caps = codec.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                val video = caps.videoCapabilities ?: return@runCatching false
                 caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
-                    caps.videoCapabilities.areSizeAndRateSupported(720, 720, frameRate.toDouble()) &&
-                    caps.videoCapabilities.bitrateRange.contains(4_000_000)
+                    video.areSizeAndRateSupported(720, 720, frameRate.toDouble()) &&
+                    video.bitrateRange.contains(4_000_000)
             }.getOrDefault(false)
         }
 

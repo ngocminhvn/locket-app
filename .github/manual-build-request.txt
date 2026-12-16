@@ -1,2 +1,2 @@
-Build Dev: Camera2 direct square recording with standard fallback
-Source: 5d224a6db933856d0b22cb63da9da517d696f62b
+Build Dev: fix nullable video capabilities in direct square recording
+Source: b144f840ad27d92c9c62b6c79132dbb08073a6a7
