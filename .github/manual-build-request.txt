@@ -1,2 +1,2 @@
-Build Dev: audit fixes (shimmer active gate + timeout retry, keep Theme defaults unchanged)
-Base: aebd5f88f1c7902981abd7a30b76f702abf0d3bd
+Build Dev: fix chat route display metrics compilation
+Base: e315a097fb8c38457c608f18205d699aa46d5db3

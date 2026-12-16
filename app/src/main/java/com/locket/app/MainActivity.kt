@@ -768,10 +768,10 @@ class MainActivity : ComponentActivity() {
                             // Adjacent full-width pages slide together with no parallax;
                             // frame updates stay in graphicsLayer. Keep both trees retained,
                             // and defer opening until the first frame.
-                            val chatRouteDurationMs = remember(context) {
-                                val dm = context.resources.displayMetrics
-                                locketChatRouteDurationMs(dm.widthPixels, dm.densityDpi)
-                            }
+                            val chatDisplayMetrics = this@MainActivity.resources.displayMetrics
+                            val chatRouteDurationMs = locketChatRouteDurationMs(
+                                chatDisplayMetrics.widthPixels, chatDisplayMetrics.densityDpi
+                            )
                             val chatProgress = remember {
                                 Animatable(if (chatRoute == "none") 0f else 1f)
                             }
