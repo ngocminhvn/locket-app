@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="sharedpref" path="locket_prefs.xml" />
+        <include domain="sharedpref" path="appearance.xml" />
+        <include domain="sharedpref" path="camera_settings.xml" />
+        <include domain="sharedpref" path="locket_video_playback.xml" />
+        <include domain="sharedpref" path="video_upload_settings.xml" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="locket_prefs.xml" />
+        <include domain="sharedpref" path="appearance.xml" />
+        <include domain="sharedpref" path="camera_settings.xml" />
+        <include domain="sharedpref" path="locket_video_playback.xml" />
+        <include domain="sharedpref" path="video_upload_settings.xml" />
     </device-transfer>
 </data-extraction-rules>

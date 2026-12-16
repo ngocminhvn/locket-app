@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -37,9 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.LocketOnYellow
+import com.locket.app.ui.theme.LocketSpacing
+import com.locket.app.ui.theme.LocketTheme
 import com.locket.app.ui.theme.LocketYellow
 import com.locket.app.ui.theme.locketTextStyle
 import kotlinx.coroutines.delay
@@ -107,7 +113,7 @@ internal fun LocketEmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 24.dp),
+            .padding(horizontal = LocketSpacing.xxxl, vertical = LocketSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -124,7 +130,7 @@ internal fun LocketEmptyState(
             style = locketTextStyle(22.sp, 27.72.sp, FontWeight.Bold),
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(LocketSpacing.sm))
         Text(
             text = subtitle,
             color = Color.White.copy(alpha = 0.5f),
@@ -132,7 +138,7 @@ internal fun LocketEmptyState(
             textAlign = TextAlign.Center
         )
         if (!actionLabel.isNullOrBlank() && onAction != null) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(LocketSpacing.xl))
             Button(
                 onClick = onAction,
                 shape = CircleShape,
@@ -140,13 +146,30 @@ internal fun LocketEmptyState(
                     containerColor = LocketYellow,
                     contentColor = LocketOnYellow
                 ),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+                contentPadding = PaddingValues(horizontal = LocketSpacing.xxl, vertical = LocketSpacing.md)
             ) {
                 Text(
                     text = actionLabel,
                     style = locketTextStyle(16.sp, 20.sp, FontWeight.Bold)
                 )
             }
+        }
+    }
+}
+
+@Preview(name = "Empty chat", widthDp = 360, showBackground = true)
+@Preview(name = "Empty chat, large text", widthDp = 320, fontScale = 2f, showBackground = true)
+@Composable
+private fun LocketEmptyStatePreview() {
+    LocketTheme {
+        Box(Modifier.background(LocketBlack)) {
+            LocketEmptyState(
+                icon = Icons.Default.ChatBubbleOutline,
+                title = "Chưa có cuộc trò chuyện",
+                subtitle = "Kết bạn để bắt đầu trò chuyện.",
+                actionLabel = "Thêm bạn",
+                onAction = {}
+            )
         }
     }
 }

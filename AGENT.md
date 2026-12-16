@@ -44,7 +44,7 @@ Source of truth for dependency versions: `app/build.gradle.kts`, root Gradle fil
 
 | Area | Current architecture |
 | --- | --- |
-| Android | minSdk 26, targetSdk 36, compile SDK 37.1; JDK 17 |
+| Android | minSdk 26, targetSdk 34, compile SDK 37.1; JDK 17 |
 | UI | Kotlin, Jetpack Compose, Material 3 Expressive, Liquid Glass |
 | Capture / playback | CameraX, AndroidX Media3 |
 | Network | OkHttp, Gson, Firestore REST and full Protobuf/gRPC Listen |
@@ -118,6 +118,9 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 
 ## 7. UI, navigation and interaction contracts
 
+- The fixed dark palette, portrait layout, Liquid Glass tabs and shallow route state are product choices. Material 3 supplies controls and semantic theme roles. Preserve the measured spacing and corner radii, including values outside an 8 dp grid.
+- Retain the existing route timings and selective springs. Compose transitions follow system animator scale. Gate decorative frame loops separately where Compose does not apply that scale.
+
 - Keep one persistent `LocketScaffold` in `MainActivity` for Camera, Feed, Grid, History and Chat. Shared top/bottom/overlay slots must remain outside changing pager content. Grid is content-only.
 - Use one native horizontal pager for the three primary tabs, with the independent vertical `HomePagerScreen` for camera and moments. Keep gesture arbitration for nested scrolling, pinch zoom and review.
 - Home camera: leading horn opens Rollcall. Photo viewer: hide the leading Back/horn action and preserve the centered title with an equal-size empty slot. Enter the grid using its bottom action. Grid: leading Back returns to Home camera; opening a photo or returning to the previously viewed photo through other intended actions must retain its own semantics.
@@ -144,6 +147,8 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 - On device, verify tap, held press, release, drag cancellation, label taps and disabled/selected states. No rectangular flash, clipped content, changed idle appearance or smaller hit target. A source review or successful build alone does not prove this visual regression is resolved.
 
 ## 8. Cache, realtime, background work and widgets
+
+- Cloud backup and device transfer restore only appearance, camera, playback and video encoder preferences. Session state, Room data, permission prompts, widget bindings and private media stay device-local. Keep the two backup rule resources in sync.
 
 - Render cached account-scoped data first; reconcile with network results using stable IDs and incremental updates. Keep existing paging, indexes and Room migrations intact.
 - Share image request/cache infrastructure where practical. Use stable cache identity, correctly sized bitmaps and bounded memory/disk budgets. Revisiting a cached image should not require an avoidable network download.
@@ -183,7 +188,7 @@ cargo check --manifest-path rust-core/Cargo.toml --locked
 
 Run the checks relevant to the change when the environment supports them. Do not claim compilation success when Gradle, Android SDK, Rust, credentials or device access is unavailable.
 
-The owner removed `docs/`, `tests/`, Android unit tests, Rust test modules and benchmark-only code. Do not recreate permanent test/report directories, test dependencies or benchmark infrastructure unless requested. Use temporary local checks or authorized device verification as appropriate; keep generated outputs outside tracked source.
+The Build Dev workflow runs the Android JVM regression suite. Keep tests for pure logic in `app/src/test` and shared component previews with their components. Keep generated reports and device captures outside tracked source.
 
 For device-dependent fixes, verify the affected path on a real device when available: signed/minified startup, navigation, camera binding/rebinding, capture, preview and send, realtime and push, widget updates or account switching as applicable. Compilation alone is not runtime verification.
 

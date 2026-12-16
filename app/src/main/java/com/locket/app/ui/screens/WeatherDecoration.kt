@@ -1,5 +1,6 @@
 package com.locket.app.ui.screens
 
+import android.animation.ValueAnimator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -39,16 +40,17 @@ internal fun Modifier.weatherDecoration(data: CaptionOverlay?): Modifier {
     }
     val elapsed = remember(data) { mutableFloatStateOf(0f) }
     LaunchedEffect(data, snow) {
-        if (snow) {
+        if (snow && ValueAnimator.areAnimatorsEnabled()) {
             delay((params[3] * 1000).toLong())
             val start = withFrameNanos { it }
-            while (true) {
+            while (ValueAnimator.areAnimatorsEnabled()) {
                 delay(33)
                 val frame = withFrameNanos { it }
                 val t = (frame - start) / 1_000_000_000f
                 elapsed.floatValue = t
                 if (t >= 7.5f) break
             }
+            elapsed.floatValue = 0f
         }
     }
     return drawBehind {

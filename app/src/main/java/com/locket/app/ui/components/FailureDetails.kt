@@ -48,6 +48,7 @@ private data class UiFailure(
     val title: String,
     val message: String,
     val retry: (() -> Unit)?,
+    val retryLabel: String,
     val occurrence: Any = Any()
 )
 private val pendingFailures = MutableStateFlow<List<UiFailure>>(emptyList())
@@ -62,13 +63,21 @@ private object FailureTopPosition : PopupPositionProvider {
     ): IntOffset = IntOffset((windowSize.width - popupContentSize.width) / 2, 0)
 }
 
-internal fun reportFailure(message: String, title: String = "Thao tác thất bại", onRetry: (() -> Unit)? = null) {
-    val failure = UiFailure(title, safeMomentDiagnostic(message.ifBlank { "Không có thông tin chi tiết" }), onRetry)
+internal fun reportFailure(
+    message: String,
+    title: String = "Thao tác thất bại",
+    retryLabel: String = "Thử lại",
+    onRetry: (() -> Unit)? = null
+) {
+    val failure = UiFailure(title, safeMomentDiagnostic(message.ifBlank { "Không có thông tin chi tiết" }), onRetry, retryLabel)
     pendingFailures.update { rows ->
         val index = rows.indexOfFirst { it.title == failure.title && it.message == failure.message }
         when {
             index >= 0 -> rows.toMutableList().apply {
-                this[index] = failure.copy(retry = failure.retry ?: rows[index].retry)
+                this[index] = if (failure.retry != null) failure else failure.copy(
+                    retry = rows[index].retry,
+                    retryLabel = rows[index].retryLabel
+                )
             }
             rows.size >= 5 -> rows
             else -> rows + failure
@@ -266,6 +275,7 @@ internal fun FailureHost(priority: Int = 0) {
             properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false)) {
             FailureBanner(title = failure.title, message = failure.message, onDismiss = dismiss,
                 onRetry = failure.retry?.let { retry -> { dismiss(); retry() } },
+                retryLabel = failure.retryLabel,
                 occurrence = failure.occurrence,
                 modifier = Modifier.statusBarsPadding().padding(horizontal = 14.dp, vertical = 8.dp))
         }

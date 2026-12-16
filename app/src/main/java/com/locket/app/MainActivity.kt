@@ -163,7 +163,6 @@ class MainActivity : ComponentActivity() {
         }
         val permissions = buildList {
             add(Manifest.permission.CAMERA)
-            add(Manifest.permission.RECORD_AUDIO)
             if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (permissions.isEmpty()) {

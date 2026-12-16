@@ -208,10 +208,12 @@ fun CameraScreen(
         )
     }
 
+    var cameraPermissionDenied by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        cameraPermissionDenied = !granted
     }
 
     var frontCamera by remember { mutableStateOf(true) }
@@ -268,6 +270,25 @@ fun CameraScreen(
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasAudioPermission = it
+        if (!it) {
+            reportFailure(
+                "Giữ nút chụp lần nữa để quay video không tiếng.",
+                title = "Chưa cấp quyền micrô",
+                retryLabel = "Mở Cài đặt"
+            ) { context.openAppPermissionSettings() }
+        }
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                hasCameraPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                hasAudioPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // State for captured or selected photo review
@@ -2172,25 +2193,35 @@ fun CameraScreen(
                             .background(LocketSheetBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val requiresSettings = cameraPermissionDenied && activity != null &&
+                            !activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
+                        Column(
+                            Modifier.padding(LocketSpacing.lg),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.CameraAlt,
                                 contentDescription = null,
                                 tint = LocketYellow,
                                 modifier = Modifier.size(56.dp)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(Modifier.height(LocketSpacing.sm))
                             Text(
-                                text = "Chạm để cấp quyền Camera",
-                                color = Color.White,
-                                fontSize = 14.sp
+                                "Cấp quyền máy ảnh để chụp ảnh hoặc quay video.",
+                                color = LocketTextWhite,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(Modifier.height(LocketSpacing.sm))
                             Button(
-                                onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                                onClick = {
+                                    if (requiresSettings) context.openAppPermissionSettings()
+                                    else permissionLauncher.launch(Manifest.permission.CAMERA)
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = LocketYellow)
                             ) {
-                                Text("Cấp quyền", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Text(if (requiresSettings) "Mở Cài đặt" else "Cấp quyền",
+                                    color = LocketOnYellow, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -2409,8 +2440,14 @@ fun CameraScreen(
                         .size(98.dp)
                         .locketHeaderTransition(chromeProgress)
                         .semantics {
+                            role = Role.Button
                             contentDescription = "Chụp ảnh, giữ để quay video"
-                            onClick { if (review == null && chromeReady) { tapShutter(); true } else false }
+                            if (isRecording) stateDescription = "Đang quay"
+                            if (review == null && chromeReady && engineReady) {
+                                onClick(label = "Chụp ảnh") { tapShutter(); true }
+                            } else {
+                                disabled()
+                            }
                         }
                         .then(if (review == null && chromeReady) Modifier.pointerInput(Unit) {
                             var held = false

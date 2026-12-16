@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="sharedpref" path="locket_prefs.xml" />
+    <include domain="sharedpref" path="appearance.xml" />
+    <include domain="sharedpref" path="camera_settings.xml" />
+    <include domain="sharedpref" path="locket_video_playback.xml" />
+    <include domain="sharedpref" path="video_upload_settings.xml" />
 </full-backup-content>

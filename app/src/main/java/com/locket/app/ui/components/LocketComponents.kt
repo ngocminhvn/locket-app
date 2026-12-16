@@ -29,6 +29,12 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -355,37 +361,60 @@ fun FeedBottomBar(
         // Same Calm selector/held lens and release-to-select gesture as TKB SV.
         // The upstream bar owns touch dispatch; its items must not add IconButtons.
         val selected = when (currentScreen) { "history" -> 0; "chat" -> 2; else -> 1 }
+        val selectTab: (Int) -> Unit = { index ->
+            when (index) {
+                0 -> onHistoryClick()
+                1 -> onShutterClick()
+                2 -> onChatClick()
+                else -> Unit
+            }
+        }
         LocketGlassTabBar(
-                itemCount = 3,
-                selectedIndex = selected,
-                onSelected = { index ->
-                    when (index) {
-                        0 -> onHistoryClick()
-                        1 -> onShutterClick()
-                        2 -> onChatClick()
+            itemCount = 3,
+            selectedIndex = selected,
+            onSelected = selectTab,
+            modifier = Modifier.weight(1f),
+            ambientBase = ambientBase,
+            strongAmbientTint = strongAmbientTint
+        ) { index, isSelected ->
+            val tint = if (isSelected) LocketTextWhite else inactive
+            val label = when (index) {
+                0 -> "Kỷ niệm"
+                1 -> "Trang chủ"
+                else -> "Trò chuyện"
+            }
+            val countDescription = when {
+                index == 1 && newMoments > 0 -> ", $newMoments khoảnh khắc mới"
+                index == 2 && unreadConversations > 0 -> ", $unreadConversations cuộc trò chuyện chưa đọc"
+                else -> ""
+            }
+            Box(
+                Modifier.size(48.dp).clearAndSetSemantics {
+                    role = Role.Tab
+                    this.selected = isSelected
+                    contentDescription = label + countDescription
+                    onClick {
+                        selectTab(index)
+                        true
                     }
                 },
-                modifier = Modifier.weight(1f),
-                ambientBase = ambientBase,
-                strongAmbientTint = strongAmbientTint
-            ) { index, isSelected ->
-                val tint = if (isSelected) Color.White else inactive
-                when (index) {
-                    0 -> ReferenceIcon(ReferenceGlyph.Calendar, "Kỷ niệm", tint, Modifier.size(24.dp))
-                    1 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        ReferenceIcon(ReferenceGlyph.Home,
-                            if (newMoments > 0) "Trang chủ, ${if (newMoments > 99) "99+" else newMoments.toString()} khoảnh khắc mới" else "Trang chủ",
-                            tint, Modifier.size(25.dp))
-                        NavigationCountBadge(newMoments, Modifier.align(Alignment.TopEnd))
-                    }
-                    2 -> Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        ReferenceIcon(ReferenceGlyph.Chat,
-                            if (unreadConversations > 0) "Trò chuyện, $unreadConversations cuộc trò chuyện chưa đọc" else "Trò chuyện",
-                            tint, Modifier.size(25.dp))
-                        NavigationCountBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    when (index) {
+                        0 -> ReferenceIcon(ReferenceGlyph.Calendar, null, tint, Modifier.size(24.dp))
+                        1 -> {
+                            ReferenceIcon(ReferenceGlyph.Home, null, tint, Modifier.size(25.dp))
+                            NavigationCountBadge(newMoments, Modifier.align(Alignment.TopEnd))
+                        }
+                        2 -> {
+                            ReferenceIcon(ReferenceGlyph.Chat, null, tint, Modifier.size(25.dp))
+                            NavigationCountBadge(unreadConversations, Modifier.align(Alignment.TopEnd))
+                        }
                     }
                 }
             }
+        }
         Spacer(Modifier.size(54.dp))
     }
     // The side surfaces must be composed inside the overlay, not registered

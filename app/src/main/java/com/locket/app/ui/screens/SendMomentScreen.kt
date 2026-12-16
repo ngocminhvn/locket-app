@@ -462,7 +462,11 @@ internal fun rememberMomentReviewSlots(
             if (CaptionLocationData.hasPermission(context)) {
                 if (target == CaptionKind.LOCATION) openLocationPicker() else refreshCaption(target)
             }
-            else Toast.makeText(context, "Cần quyền vị trí để lấy địa danh hoặc thời tiết. Có thể cấp trong Cài đặt.", Toast.LENGTH_LONG).show()
+            else com.locket.app.ui.components.reportFailure(
+                "Cấp quyền vị trí để thêm địa danh hoặc thời tiết vào khoảnh khắc.",
+                title = "Chưa cấp quyền vị trí",
+                retryLabel = "Mở Cài đặt"
+            ) { context.openAppPermissionSettings() }
         }
     }
 

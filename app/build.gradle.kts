@@ -118,6 +118,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    // Pin the verified Expressive component APIs and behavior independently of the Compose BOM.
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.animation:animation")
     implementation("dev.shayxo.liquidglass:liquidglass:1.0.0")
@@ -165,8 +167,8 @@ dependencies {
     // QR that cho link moi (ZXing core — chi core, khong them lib thua)
     implementation("com.google.zxing:core:3.5.4")
 
-    // Secure Storage
-    implementation("androidx.security:security-crypto:1.1.0")
+    // Pure JVM regression tests
+    testImplementation("junit:junit:4.13.2")
 
     // Room: cache that (SQLite) cho moments/ban be/tro chuyen,
     // thay SharedPreferences JSON lam nguon hien thi chinh

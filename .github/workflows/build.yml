@@ -112,6 +112,10 @@ jobs:
           set -euo pipefail
           ./scripts/build-rust-android.sh
 
+      - name: Run Android JVM unit tests
+        if: env.LOCKET_CHANNEL == 'dev'
+        run: gradle testDebugUnitTest --stacktrace --no-daemon
+
       - name: Verify Kotlin compilation
         if: inputs.verify_only
         run: gradle compileDebugKotlin --stacktrace --no-daemon

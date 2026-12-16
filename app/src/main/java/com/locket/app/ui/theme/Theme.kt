@@ -21,8 +21,17 @@ import androidx.compose.ui.graphics.Color
 private val DarkColorScheme = darkColorScheme(
     primary = LocketYellow,
     onPrimary = LocketOnYellow,
+    primaryContainer = LocketGoldBanner,
+    onPrimaryContainer = LocketGoldLight,
+    inversePrimary = LocketOnYellow,
     secondary = LocketYellow,
     onSecondary = LocketOnYellow,
+    secondaryContainer = LocketSheetSurface,
+    onSecondaryContainer = LocketTextWhite,
+    tertiary = LocketGoldLight,
+    onTertiary = LocketOnYellow,
+    tertiaryContainer = LocketGoldBanner,
+    onTertiaryContainer = LocketGoldLight,
     background = LocketBlack,
     onBackground = LocketTextWhite,
     surface = LocketDarkGray,
@@ -30,7 +39,34 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = LocketCardGray,
     error = LocketRed,
     onError = Color.Black,
-    onSurfaceVariant = LocketTextDim
+    errorContainer = LocketErrorSurface,
+    onErrorContainer = LocketErrorText,
+    onSurfaceVariant = LocketTextDim,
+    surfaceTint = LocketYellow,
+    surfaceDim = LocketBlack,
+    surfaceBright = LocketAvatarBg,
+    surfaceContainerLowest = LocketBlack,
+    surfaceContainerLow = LocketModalBg,
+    surfaceContainer = LocketSheetBg,
+    surfaceContainerHigh = LocketSheetSurface,
+    surfaceContainerHighest = LocketAvatarBg,
+    inverseSurface = LocketTextWhite,
+    inverseOnSurface = LocketBlack,
+    outline = LocketPlaceholderText,
+    outlineVariant = LocketAvatarBg,
+    scrim = Color.Black,
+    primaryFixed = LocketGoldLight,
+    primaryFixedDim = LocketYellow,
+    onPrimaryFixed = LocketOnYellow,
+    onPrimaryFixedVariant = LocketGoldBanner,
+    secondaryFixed = LocketTextWhite,
+    secondaryFixedDim = LocketTextDim,
+    onSecondaryFixed = LocketBlack,
+    onSecondaryFixedVariant = LocketSheetSurface,
+    tertiaryFixed = LocketGoldHighlightEnd,
+    tertiaryFixedDim = LocketGoldHighlightStart,
+    onTertiaryFixed = LocketOnYellow,
+    onTertiaryFixedVariant = LocketGoldBanner
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -59,6 +95,7 @@ fun LocketTheme(content: @Composable () -> Unit) {
         MaterialExpressiveTheme(
             colorScheme = DarkColorScheme,
             typography = typography,
+            shapes = LocketShapes,
             content = content
         )
     }
