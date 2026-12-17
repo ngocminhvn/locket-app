@@ -1,4 +1,4 @@
-# AGENT.md — Locket Android development rules
+# AGENT.md — LocketX Android development rules
 
 Repository: [ngocminhvn/locket-app](https://github.com/ngocminhvn/locket-app)
 
@@ -6,7 +6,7 @@ This is the authoritative guide for AI coding agents and developers working on t
 
 ## 1. Mission and priorities
 
-Locket is an unofficial native Android client for the existing Locket service. It uses Kotlin, Jetpack Compose, CameraX and a selective Rust/JNI core. The goal is a responsive, reliable, efficient Android experience that preserves the intended Locket-style interface.
+LocketX is an unofficial native Android client for the existing LocketX service. It uses Kotlin, Jetpack Compose, CameraX and a selective Rust/JNI core. The goal is a responsive, reliable, efficient Android experience that preserves the intended LocketX-style interface.
 
 In order of priority:
 
@@ -57,25 +57,33 @@ Main paths (relative to `app/src/main/java/com/locket/app/`):
 
 | Path | Responsibility |
 | --- | --- |
-| `MainActivity.kt` | Root routes, shared navigation scaffold, deep links, widget entry |
-| `LocketApplication.kt` | Application-level initialization |
-| `api/` | Auth, callable contracts, Firestore, social actions, media transport |
-| `storage/SessionManager.kt`, `storage/db/` | Sessions, account cache, Room database |
-| `ui/LocketViewModel.kt` | State ownership, sync, media jobs, realtime coordination |
-| `ui/MomentPhotoEncoding.kt`, `ui/AdaptiveVideoEncoding.kt` | Android photo/video preparation |
-| `ui/MomentUploadStore.kt`, `ui/MomentUploadRecovery.kt` | Durable media upload state and recovery |
-| `ui/MomentIndex.kt`, `ui/MomentDelta.kt`, `ui/MomentPrefetchPlan.kt` | Incremental indexes, deltas and prefetch |
-| `ui/screens/` | Camera, review, feed, grid, history, chat, friends, profile, Mod Center |
-| `ui/components/`, `ui/glass/`, `ui/theme/` | Shared controls, navigation, errors and visual system |
-| `widget/` | Home-screen widget rendering, configuration and refresh |
-| `rust/RustLocketCore.kt` | Kotlin/native boundary |
-| `push/` | Notification routing and shared push jobs |
+| `MainActivity.kt` | Activity lifecycle, intents, permissions, account switching (FQCN kept stable) |
+| `app/navigation/RootNavigation.kt` | Root routes, shared navigation scaffold, deep links, widget entry |
+| `app/LocketXApplication.kt` | Application-level initialization |
+| `app/LocketXViewModel.kt` | State ownership facade; feature logic in `feature/*/*Sync.kt` extension files |
+| `app/session/` | Account switching and session actions (`SessionManager` itself is in `core/storage/`) |
+| `core/network/` | Transport core (`LocketXApiClient`) plus endpoint groups (`AuthApi`, `FeedApi`, `ChatApi`, `GroupChatApi`, `SocialApi`, `ProfileApi`, `RollcallApi`, `StreakApi`, `MediaUploadApi`, `PushApi`, `RealtimeApi`) |
+| `core/database/`, `core/storage/` | Room database, account cache, preferences |
+| `core/model/`, `core/media/`, `core/common/` | Shared models (including caption overlay/upload models), photo/video preparation and image requests, shared helpers |
+| `core/nativebridge/RustLocketXCore.kt` | Kotlin/native boundary |
+| `designsystem/` | Theme, components, motion, Liquid Glass, ambient palette, icons |
+| `feature/` | auth, camera, capture, moment, caption, upload, feed, chat, history, rollcall, streak, friends, profile, settings |
+| `feature/upload/UploadCoordinator.kt` | Durable upload queue, journal restore, retry/discard, upload previews |
+| `feature/feed/MomentIndex.kt`, `MomentDelta.kt`, `MomentPrefetchPlan.kt` | Incremental indexes, deltas and prefetch |
+| `integration/widget/` | Home-screen widget rendering, configuration and refresh |
+| `integration/push/` | Notification routing and shared push jobs |
+| `integration/update/` | In-app update check, download and install |
+
+Architecture documents live in `docs/architecture/` (README, SOURCE_MAP,
+DEPENDENCY_RULES, DATA_FLOW, MEDIA_PIPELINE, REFACTOR_REPORT). The brand
+name in identifiers, UI strings and file names is LocketX; package names,
+application ID and persisted keys keep their original values.
 
 Other paths: `app/src/pushDev/` and `app/src/pushDisabled/` provide the configured and no-FCM variants; `rust-core/src/` contains the native core; `scripts/` contains native build and publication helpers.
 
 ## 5. API contracts and mutations
 
-The existing API client communicates with the Locket service, Firebase authentication, Firestore and media storage. Inspect the actual endpoint implementation and authorized request/response evidence before changing its contract. Preserve existing authentication configuration and secure transport; do not modify identity headers or package/certificate configuration casually.
+The existing API client communicates with the LocketX service, Firebase authentication, Firestore and media storage. Inspect the actual endpoint implementation and authorized request/response evidence before changing its contract. Preserve existing authentication configuration and secure transport; do not modify identity headers or package/certificate configuration casually.
 
 - Callable requests commonly use a `data` envelope, with a `result` response. Unwrap the actual result before validation.
 - HTTP 200 is transport success, not necessarily business success. A result can contain a failure status or errors inside HTTP 200.
@@ -91,7 +99,7 @@ The existing API client communicates with the Locket service, Firebase authentic
 
 ## 6. Camera, capture, preview and upload
 
-Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt`, `AdaptiveVideoEncoding.kt` and the media upload store/recovery path.
+Primary files: `feature/camera/CameraScreen.kt`, `feature/capture/MomentReviewSlots.kt`, `core/media/MomentPhotoEncoding.kt`, `core/media/AdaptiveVideoEncoding.kt` and the media upload store/recovery path in `feature/upload/`.
 
 ### Camera lifecycle
 
@@ -121,18 +129,18 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 - The fixed dark palette, portrait layout, Liquid Glass tabs and shallow route state are product choices. Material 3 supplies controls and semantic theme roles. Preserve the measured spacing and corner radii, including values outside an 8 dp grid.
 - Retain the existing route timings and selective springs. Compose transitions follow system animator scale. Gate decorative frame loops separately where Compose does not apply that scale.
 
-- Keep one persistent `LocketScaffold` in `MainActivity` for Camera, Feed, Grid, History and Chat. Shared top/bottom/overlay slots must remain outside changing pager content. Grid is content-only.
+- Keep one persistent `LocketXScaffold` in `MainActivity` for Camera, Feed, Grid, History and Chat. Shared top/bottom/overlay slots must remain outside changing pager content. Grid is content-only.
 - Use one native horizontal pager for the three primary tabs, with the independent vertical `HomePagerScreen` for camera and moments. Keep gesture arbitration for nested scrolling, pinch zoom and review.
 - Home camera: leading horn opens Rollcall. Photo viewer: hide the leading Back/horn action and preserve the centered title with an equal-size empty slot. Enter the grid using its bottom action. Grid: leading Back returns to Home camera; opening a photo or returning to the previously viewed photo through other intended actions must retain its own semantics.
-- Friends is a standalone full-screen scrollable page with `LocketBackButton`, no drag handle and no bottom Close button. Keep lazy list behavior and a stable header.
-- Use canonical `LocketTopBar`, `LocketBackButton`, `FeedBottomBar`, `LocketProfileAvatar`, `FeedFriendPopup` and shared caption/avatar/error components. Do not duplicate the whole header just to reuse a button.
+- Friends is a standalone full-screen scrollable page with `LocketXBackButton`, no drag handle and no bottom Close button. Keep lazy list behavior and a stable header.
+- Use canonical `LocketXTopBar`, `LocketXBackButton`, `FeedBottomBar`, `LocketXProfileAvatar`, `FeedFriendPopup` and shared caption/avatar/error components. Do not duplicate the whole header just to reuse a button.
 - Preserve the upstream Liquid Glass 1.0.0 Calm navigation material and its held-lens drag/release behavior. Keep the 54 dp bar, 4 dp content padding and 4 dp pill inset unless the owner requests a design change. Side buttons use the same optical preset with restrained illumination, not selector drag.
 - Keep the selector on the committed route, not a transient pager index. Use alpha-only Fade Through for fixed-size icon changes and the established 85–100% scale/fade for appearing or disappearing chrome. No extra spring, bounce, haptics, window scaling or overscroll stretch.
 - Regression guard for Grid/Share: Liquid Glass 1.0.0 ordinary glassEffect entries render in a separate overlay and ignore ancestor alpha; scaling their ancestor can also clip the circle. Compose these side actions directly in GlassOverlay, retain the 54 dp surface and original hit target, reserve 8 dp around it for optical outsets, and apply the header fade/scale to the padded drawing layer. Do not change the central bar. Verify the full lower arc and opacity at intermediate swipe positions in both directions on a device.
 - Do not force 120 Hz, a fixed refresh rate or a display mode.
 - Preserve image aspect ratios, caption styling, animation timing, keyboard behavior, selection state and scroll anchors. Avoid whole-screen recomposition from frame-by-frame motion; defer rapidly changing progress to drawing/graphics layers.
 - Sunghyun Sans is the reference for UI typography and spacing. Preserve its nominal sizes, line-height ratios and layouts across the other selectable fonts. Fit compact labels to available width with bounded sizing, not global font shrinking or forced wrapping; allow long user content and explanatory text to wrap naturally. Verify all four fonts with Vietnamese diacritics and system font scaling on narrow screens.
-- Use the verified Android Locket static palette in `Color.kt` for shared surfaces and controls (2.4.1; older chat alpha where explicitly documented). Keep custom themes, image/avatar-derived ambient tint, Liquid Glass optics, caption presets and geometry separate. Do not restore baseline Material purple or globally remap colors. Preserve contrast and the press-feedback regression guard.
+- Use the verified Android LocketX static palette in `Color.kt` for shared surfaces and controls (2.4.1; older chat alpha where explicitly documented). Keep custom themes, image/avatar-derived ambient tint, Liquid Glass optics, caption presets and geometry separate. Do not restore baseline Material purple or globally remap colors. Preserve contrast and the press-feedback regression guard.
 - Use real semantic color pairs for foreground/background. Error banners must use a readable opaque surface, explicit matching text/icon colors, readable expanded diagnostic text and contrast-aware actions. Preserve retry, copy and swipe-up dismissal; redact sensitive data.
 - Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, uppercase initials without changing the displayed name or losing diacritics, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
 - Do not hardcode personal names or sample records into production UI.
@@ -141,7 +149,7 @@ Primary files: `CameraScreen.kt`, `SendMomentScreen.kt`, `MomentPhotoEncoding.kt
 
 - Never allow a default rectangular ripple, pressed-state overlay or focus/hover highlight to spill outside the visible shape of a custom control. In particular, a circular icon/avatar with a separate text label must never flash a rectangular background over the entire Column or Row.
 - Keep the existing layout, dimensions, spacing, typography, colors, selected borders and full touch target (including the label). Do not move the click handler to the smaller icon just to hide a ripple.
-- For composite icon/label controls, share a remembered MutableInteractionSource between the outer clickable/selectable (indication = null) and the visible inner surface. Reuse Modifier.locketPressScale(interaction) from LocketMotion.kt for restrained 100% → 96% → 100% draw-layer feedback. Preserve existing selection animations and avoid stacking duplicate press animations.
+- For composite icon/label controls, share a remembered MutableInteractionSource between the outer clickable/selectable (indication = null) and the visible inner surface. Reuse Modifier.locketXPressScale(interaction) from LocketXMotion.kt for restrained 100% → 96% → 100% draw-layer feedback. Preserve existing selection animations and avoid stacking duplicate press animations.
 - If ripple is appropriate for a visibly shaped control, clip to its actual CircleShape or rounded shape before clickable/selectable/combinedClickable; clipping a child does not constrain its parent's indication. Keep intentional list-row feedback and existing Liquid Glass gestures/material unchanged. Never disable ripple globally.
 - Preserve accessibility roles, selected/enabled semantics, click labels, keyboard/focus accessibility, long-press callbacks, and scroll/gesture cancellation. Do not replace semantic click modifiers with raw pointer handlers merely to suppress ripple.
 - Review every new or modified clickable, combinedClickable, selectable, toggleable, or custom press indication for modifier ordering and matching visible bounds. Regression examples: CameraCircleOption (filters, adjustments, effects, timer), recipient avatars, share actions, appearance previews, camera gallery/flip/history, Photobooth, chat bubbles and camera engine options.
@@ -200,7 +208,7 @@ For device-dependent fixes, verify the affected path on a real device when avail
 - Dev: `release=false`, `verify_only=false`; version `1.0.<run>dev`.
 - Release: `release=true`, `verify_only=false`; version `1.0.<run>R`.
 - Do not create GitHub Releases, git tags, automatic triggers or alternate distribution channels without instruction.
-- Published APKs default to `com.locket.app`; the FIS `X-Android-Package` header is patched to `com.locket.Locket` so the original Locket sender still issues FCM tokens. The APK is signed with the established persistent repository certificate (`c25ce...`) and then patched by `scripts/sigkiller` so Firebase Installations reads the original Locket certificate (`187A27D3...`) at runtime. Keep the signing-certificate pin, package check and integrity checks in CI; SignatureKiller is an intentional, owner-approved exception for the original-sender build.
+- Published APKs default to `com.locket.app`; the FIS `X-Android-Package` header is patched to `com.locket.Locket` so the original LocketX sender still issues FCM tokens. The APK is signed with the established persistent repository certificate (`c25ce...`) and then patched by `scripts/sigkiller` so Firebase Installations reads the original LocketX certificate (`187A27D3...`) at runtime. Keep the signing-certificate pin, package check and integrity checks in CI; SignatureKiller is an intentional, owner-approved exception for the original-sender build.
 - Build the original `com.locket.Locket` identity explicitly with `LOCKET_APPLICATION_ID=com.locket.Locket`. The committed `app/google-services.json` already contains client entries for both `com.locket.app` and `com.locket.Locket`, so no config edit is needed. Do not mix a different project's config with these entries.
 - The committed `app/google-services.json` belongs to `locket-4252a`. It contains a public Firebase API key, not a secret. CI validates it and does not overwrite it from `LOCKET_FCM_CONFIG`.
 - FIS sends `X-Android-Package` from the installed package name, so a renamed `applicationId` is rejected by the original project even with the right certificate. `sigkiller.py --fis-package com.locket.Locket` rewrites only that header; the certificate header still uses the real (spoofed) `PackageInfo`. `--package` must stay the real installed package so the `PackageInfo` spoof matches. If no FIS header is found, the script fails rather than shipping a build that cannot register.
@@ -232,4 +240,4 @@ Keep the repository focused on source and necessary build assets. Preserve READM
 
 The project's own licensable source is GPL-3.0-only. Keep `LICENSE` as verbatim GNU GPL v3 text; do not add custom license restrictions or recreate a supplemental NOTICE unless requested. Respect third-party licenses, existing copyright notices, and rights already granted under previous licenses.
 
-Do not claim this is an official Locket application or that the project owns third-party trademarks, assets or services.
+Do not claim this is an official LocketX application or that the project owns third-party trademarks, assets or services.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sample an installed Locket build or collect an ART profile on an API 34+ test device."""
+"""Sample an installed LocketX build or collect an ART profile on an API 34+ test device."""
 
 import argparse
 import json
@@ -133,7 +133,7 @@ def collect_profile(args):
             adb("pull", f"/data/misc/profman/{args.package}-primary.prof.txt", str(path))
             rules = path.read_text()
         if not any(line.lstrip("HSP").startswith("Lcom/locket/app/") for line in rules.splitlines()):
-            raise RuntimeError("No Locket rules were captured. Check the build and repeat the signed-in journey.")
+            raise RuntimeError("No LocketX rules were captured. Check the build and repeat the signed-in journey.")
         with args.output.open("x", encoding="utf-8") as output:
             output.write(rules)
     finally:
@@ -154,7 +154,7 @@ def main():
     profile = commands.add_parser(
         "collect-profile",
         help="Generate text rules on a dedicated API 34+ test device",
-        epilog="Build with ./gradlew -PlocketProfileCapture=true :app:assembleProfileCapture. "
+        epilog="Build with ./gradlew -PlocketXProfileCapture=true :app:assembleProfileCapture. "
         "Install that APK, then pass --package com.locket.app.profile before collect-profile.",
     )
     profile.add_argument("--output", type=Path, required=True)

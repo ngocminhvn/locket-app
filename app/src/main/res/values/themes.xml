@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Locket" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.LocketX" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">#060505</item>
         <item name="android:navigationBarColor">#060505</item>
         <item name="android:windowBackground">#060505</item>

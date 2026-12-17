@@ -5,7 +5,7 @@ plugins {
 }
 
 // Capture profiles locally with a side-by-side package and no push registration.
-val profileCapture = providers.gradleProperty("locketProfileCapture").orNull == "true"
+val profileCapture = providers.gradleProperty("locketXProfileCapture").orNull == "true"
 // Both distribution channels enable FCM when a real Firebase config is supplied.
 val pushConfigured = !profileCapture && file("google-services.json").isFile
 val pushDiagnostic = providers.environmentVariable("LOCKET_FCM_DIAGNOSTIC").orNull == "true"
@@ -41,7 +41,7 @@ android {
 
     defaultConfig {
         applicationId = applicationIdOverride
-        manifestPlaceholders["locketFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
+        manifestPlaceholders["locketXFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
         targetSdk = 34

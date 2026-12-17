@@ -9,7 +9,7 @@ channel = os.environ["LOCKET_CHANNEL"]
 assert channel in ("release", "dev")
 build = int(os.environ["GITHUB_RUN_NUMBER"])
 version = f"1.0.{build}" + ("R" if channel == "release" else "dev")
-apk = Path("output") / f"Locket-{version}.apk"
+apk = Path("output") / f"LocketX-{version}.apk"
 package = Path(str(apk) + ".xz")
 
 

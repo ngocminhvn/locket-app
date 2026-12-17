@@ -1,8 +1,8 @@
 <div align="center">
 
-# 💛 Locket for Android
+# 💛 LocketX for Android
 
-**An open-source, unofficial native Android client for Locket Camera.**
+**An open-source, unofficial native Android client for LocketX Camera.**
 
 Built with Kotlin, Jetpack Compose and Rust.
 
@@ -22,7 +22,7 @@ Built with Kotlin, Jetpack Compose and Rust.
 
 ## About
 
-An independent native Android client for the existing Locket service. Sign in with an existing Locket account; registration is not supported. Android 8.0+ (API 26).
+An independent native Android client for the existing LocketX service. Sign in with an existing LocketX account; registration is not supported. Android 8.0+ (API 26).
 
 ## Download
 
@@ -51,7 +51,7 @@ See [AGENT.md](AGENT.md) for architecture and development rules. Report reproduc
 
 ## License
 
-The project's own licensable code is [GPL-3.0-only](LICENSE). Earlier grants and third-party licenses remain valid. This is an unofficial client, not affiliated with Locket Camera.
+The project's own licensable code is [GPL-3.0-only](LICENSE). Earlier grants and third-party licenses remain valid. This is an unofficial client, not affiliated with LocketX Camera.
 
 ## Topics
 

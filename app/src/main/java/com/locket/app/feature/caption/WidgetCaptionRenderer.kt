@@ -1,0 +1,225 @@
+package com.locket.app.feature.caption
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.RectF
+import android.graphics.Paint
+import android.graphics.Path
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import kotlin.math.cos
+import kotlin.math.sin
+import com.locket.app.core.model.Moment
+import com.locket.app.designsystem.theme.FontStylePrefs
+import com.locket.app.core.model.CaptionOverlays
+import com.locket.app.core.model.CaptionSymbol
+import com.locket.app.core.model.captionSymbol
+
+internal object WidgetCaptionRenderer {
+    const val RENDER_VERSION = 17
+    fun render(
+        context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
+        photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
+        bottom: Float = 0f, avatarSize: Float = 0f,
+        captionIcon: Bitmap? = null, captionBackground: Bitmap? = null
+    ): Bitmap? {
+        val data = moment.overlay
+        val type = data?.kind.orEmpty()
+        val colors = data?.colors.orEmpty()
+        if (type == "color_palette" && colors.isNotEmpty()) {
+            val scale = context.resources.displayMetrics.density * (if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
+            val swatches = colors.take(5)
+            val width = minOf(maxWidth * context.resources.displayMetrics.density, (14f + swatches.size * 17f) * scale).toInt().coerceAtLeast(1)
+            val height = (32f * scale).toInt().coerceAtLeast(1)
+            val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0xCC333333.toInt()
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, paint)
+            val spacing = width.toFloat() / swatches.size
+            swatches.forEachIndexed { i, tint -> paint.color = tint; canvas.drawCircle(spacing * (i + 0.5f), height / 2f, minOf(6.5f * scale, spacing * 0.4f), paint) }
+            return output
+        }
+        val rating = data?.rating ?: 0f
+        val review = type == "review" && rating > 0f
+        val comment = data?.comment.orEmpty()
+        val symbol = data?.iconData.orEmpty()
+        val captionSymbol = captionSymbol(type, data?.iconKind.orEmpty(), symbol)
+        val clockLabel = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { moment.caption }
+        val clock = if (captionSymbol == CaptionSymbol.CLOCK) captionClockTime(clockLabel) else null
+        val weather = data?.weatherSymbol
+        val prefix = if (weather != null) "" else when (captionSymbol) {
+            CaptionSymbol.LOCATION -> "📍"
+            CaptionSymbol.CLOCK -> if (clock == null) "🕒" else ""
+            CaptionSymbol.FLAME -> "🔥"
+            CaptionSymbol.SUN -> "☀"
+            CaptionSymbol.MOON -> "☾"
+            CaptionSymbol.PARTLY_CLOUDY -> "🌤"
+            CaptionSymbol.SNOW -> "❄"
+            CaptionSymbol.RAIN -> "☂"
+            CaptionSymbol.THUNDER -> "⛈"
+            CaptionSymbol.CLOUD -> "☁"
+            CaptionSymbol.WIND -> "💨"
+            CaptionSymbol.FOG -> "🌫"
+            CaptionSymbol.SLEET -> "🌨"
+            null -> if (data?.iconKind == "emoji") symbol else ""
+        }
+        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null || weather != null) clockLabel else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+            .ifBlank { CaptionOverlays.label(moment) }
+        if (!review && label.isBlank()) return null
+        // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
+        val newerStyle = type == "music" || type == "poll" || type == "color_palette"
+        val captionScale = if (!newerStyle) widgetScale * 0.89f
+            else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
+        val scale = context.resources.displayMetrics.density * captionScale
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = if (newerStyle) 13f else 14f
+            typeface = FontStylePrefs.widgetTypeface(context, bold = true)
+            this.color = data?.foreground ?: if (newerStyle) 0xE6FFFFFF.toInt() else 0xFFFFFFFF.toInt()
+        }
+        val limit = (maxWidth / captionScale).coerceAtLeast(12f)
+        // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
+        val iconSpace = if ((clock != null || weather != null) && limit >= 44f) 18f
+            else if (captionIcon != null && !review && limit >= 44f) 24f else 0f
+        val padding = if (newerStyle) 7f else 8f
+        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 2 * padding + iconSpace
+        // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
+        val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
+        val widthLimit = if (multilineCandidate && photoSide > 0f)
+            minOf(limit, (photoSide * .60f / captionScale).coerceAtLeast(12f)) else limit
+        val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, widthLimit)
+        val horizontalPadding = minOf(padding, (width - 1f) / 2f)
+        val drawnIconSpace = if (width >= 44f) iconSpace else 0f
+        val textWidth = (width - 2 * horizontalPadding - drawnIconSpace).toInt().coerceAtLeast(1)
+        val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
+        val textLayout = if (label.isNotBlank()) StaticLayout.Builder.obtain(label, 0, label.length, paint, textWidth)
+            .setAlignment(if (wraps) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            // Compact baseline spacing for long plain captions; retain the existing review layout.
+            .setLineSpacing(if (wraps && !review) -2f else 0f, 1f)
+            .setMaxLines(if (review || type == "poll") 1 else data?.maxLines ?: 4)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .build() else null
+        val multiline = (textLayout?.lineCount ?: 0) > 1
+        val textHeight = (textLayout?.height ?: 0).toFloat()
+        val height = when {
+            review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
+            review -> 30f
+            multiline -> maxOf(30f, textHeight + 14f)
+            else -> if (newerStyle) maxOf(32f, textHeight + 14f) else maxOf(30f, textHeight + 16f)
+        }
+        val cornerRadius = if (newerStyle) minOf(17f, height / 2f)
+            else if (multiline) minOf(18f, height / 2f) else height / 2f
+        val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        bitmap.density = context.resources.displayMetrics.densityDpi
+        val canvas = Canvas(bitmap)
+        canvas.scale(scale, scale)
+        // Draw only the translucent pill; never resample/blur the photo under it.
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = when {
+                review -> 0xB3000000.toInt()
+                !newerStyle && multiline -> 0x59000000.toInt()
+                // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
+                data?.blur == "regular" -> 0xCC333333.toInt()
+                data?.blur == "ultra_thin" -> 0x66333333.toInt()
+                else -> if (newerStyle) 0x66333333.toInt() else 0x40000000.toInt()
+            }
+            if (colors.size >= 2) {
+                shader = LinearGradient(0f, 0f, 0f, height, colors.toIntArray(), null, Shader.TileMode.CLAMP)
+            } else if (colors.isNotEmpty()) color = colors.first()
+        }
+        canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, bg)
+        if (captionBackground != null) {
+            val save = canvas.save()
+            canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) })
+            canvas.drawBitmap(captionBackground, null, RectF(0f, 0f, width, height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(save)
+        }
+        if (clock != null && drawnIconSpace > 0f) {
+            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - 14f) / 2f, 14f)
+        } else if (weather != null && drawnIconSpace > 0f) {
+            CaptionWeatherFace(weather).draw(canvas, horizontalPadding, (height - 14f) / 2f, 14f)
+        } else if (captionIcon != null && drawnIconSpace > 0f) {
+            val top = (height - 20f) / 2f
+            canvas.drawBitmap(captionIcon, null, RectF(horizontalPadding, top, horizontalPadding + 20f, top + 20f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        }
+        if (type == "weather" && data != null) {
+            val save = canvas.save()
+            val clip = Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            val cover = data.cloudCover ?: 0f
+            if (cover > 0f) {
+                val cloud = Paint(Paint.ANTI_ALIAS_FLAG)
+                for (i in 0..3) {
+                    val x = width * (0.16f + i * 0.25f)
+                    val y = height * (0.8f + (i % 2) * 0.12f)
+                    val radius = height * 0.65f
+                    cloud.shader = RadialGradient(x, y, radius, ((cover * 0.24f * 255).toInt() shl 24) or 0xFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+                    canvas.drawCircle(x, y, radius, cloud)
+                }
+            }
+            if (data.snow) {
+                val snow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 6f }
+                for (i in 0..5) canvas.drawText("❄", width * (i + 0.5f) / 6f, if (i % 2 == 0) 6f else height - 1f, snow)
+            }
+            canvas.restoreToCount(save)
+        }
+        if (review) {
+            val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = 0xFFFFC107.toInt()
+            }
+            repeat(5) { i ->
+                val spacing = minOf(26f * 30f / 36f, (width - 13.33f).coerceAtLeast(1f) / 5f)
+                val radiusOuter = spacing * 0.37f
+                val cx = width / 2f + (i - 2) * spacing
+                val cy = if (comment.isBlank()) height / 2f else 15f
+                val points = List(10) { j ->
+                    val angle = -Math.PI / 2 + j * Math.PI / 5
+                    val radius = radiusOuter * if (j % 2 == 0) 1f else 0.49f
+                    android.graphics.PointF(cx + (cos(angle) * radius).toFloat(), cy + (sin(angle) * radius).toFloat())
+                }
+                val path = Path().apply {
+                    points.forEachIndexed { j, point ->
+                        val previous = points[(j + 9) % 10]
+                        val next = points[(j + 1) % 10]
+                        val beforeX = point.x + (previous.x - point.x) * 0.20f
+                        val beforeY = point.y + (previous.y - point.y) * 0.20f
+                        val afterX = point.x + (next.x - point.x) * 0.20f
+                        val afterY = point.y + (next.y - point.y) * 0.20f
+                        if (j == 0) moveTo(beforeX, beforeY) else lineTo(beforeX, beforeY)
+                        quadTo(point.x, point.y, afterX, afterY)
+                    }
+                    close()
+                }
+                val filled = (rating - i).coerceIn(0f, 1f)
+                starPaint.style = Paint.Style.FILL
+                starPaint.alpha = 97
+                canvas.drawPath(path, starPaint)
+                starPaint.alpha = 255
+                if (filled > 0f) {
+                    val save = canvas.save()
+                    canvas.clipRect(cx - radiusOuter, cy - radiusOuter, cx - radiusOuter + 2f * radiusOuter * filled, cy + radiusOuter)
+                    starPaint.style = Paint.Style.FILL
+                    canvas.drawPath(path, starPaint)
+                    canvas.restoreToCount(save)
+                }
+            }
+        }
+        if (textLayout != null) {
+            val top = if (review) 26f + (height - 26f - textHeight) / 2f
+                else (height - textHeight) / 2f
+            val save = canvas.save()
+            canvas.translate(horizontalPadding + drawnIconSpace, top)
+            textLayout.draw(canvas)
+            canvas.restoreToCount(save)
+        }
+        return bitmap
+    }
+
+}

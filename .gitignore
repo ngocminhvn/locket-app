@@ -10,7 +10,7 @@
 .cxx
 *.apk
 *.aab
-Locket.apk
+LocketX.apk
 video_frames/
 .kotlin/
 /rust-core/target/

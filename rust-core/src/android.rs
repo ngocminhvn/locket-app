@@ -13,7 +13,7 @@ use jni::sys::jbyteArray;
 use jni::{jni_str, Env, EnvUnowned};
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseFeedNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_parseFeedNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
@@ -91,7 +91,7 @@ fn long_array(env: &Env<'_>, values: &JLongArray<'_>) -> Result<Vec<i64>, crate:
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseHistoryNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_parseHistoryNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
@@ -113,7 +113,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseHistoryNativ
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseChatNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_parseChatNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
@@ -128,7 +128,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseChatNative(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_buildSendChatMessagePayloadNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_buildSendChatMessagePayloadNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     receiver_uid: JString<'_>,
@@ -150,7 +150,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_buildSendChatMess
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManifestNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_verifyUpdateManifestNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
@@ -189,7 +189,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_verifyUpdateManif
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffsetNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_motionVideoOffsetNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     path: JString<'_>,
@@ -210,7 +210,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_motionVideoOffset
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseSocialNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_parseSocialNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     input: JByteArray<'_>,
@@ -224,7 +224,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_parseSocialNative
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_recoveryDateNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_recoveryDateNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     timestamps: JLongArray<'_>,
@@ -362,7 +362,7 @@ fn float_array(env: &Env<'_>, values: &JFloatArray<'_>) -> Option<Vec<f32>> {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_renderPhotoNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_renderPhotoNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,
@@ -418,7 +418,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_renderPhotoNative
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_applyEffectNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_applyEffectNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,
@@ -441,7 +441,7 @@ pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_applyEffectNative
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_locket_app_rust_RustLocketCore_sampleColorsNative(
+pub extern "system" fn Java_com_locket_app_core_nativebridge_RustLocketXCore_sampleColorsNative(
     mut env: EnvUnowned<'_>,
     _this: JObject<'_>,
     bitmap: JObject<'_>,

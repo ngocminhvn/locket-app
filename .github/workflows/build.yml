@@ -1,4 +1,4 @@
-name: Build Locket Android APK
+name: Build LocketX Android APK
 
 on:
   # Ordinary source pushes never build. This marker is updated only on explicit request.
@@ -149,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$LOCKET_DEBUG_KEYSTORE_B64" ]]; then
-            echo "::error::Persistent Locket signing key is required."
+            echo "::error::Persistent LocketX signing key is required."
             exit 1
           fi
           umask 077
@@ -159,7 +159,7 @@ jobs:
           unset LOCKET_DEBUG_KEYSTORE_B64
           expected="$(keytool -exportcert -keystore "$key" -alias androiddebugkey -storepass android | sha256sum | cut -d' ' -f1)"
           if [[ "${expected,,}" != "$EXPECTED_CERT_SHA256" ]]; then
-            echo "::error::Signing key does not match the established Locket certificate."
+            echo "::error::Signing key does not match the established LocketX certificate."
             exit 1
           fi
 
@@ -195,7 +195,7 @@ jobs:
           [[ "$LOCKET_CHANNEL" != release ]] || suffix=R
           version="1.0.${GITHUB_RUN_NUMBER}${suffix}"
           mkdir -p output
-          patched="output/Locket-$version.apk"
+          patched="output/LocketX-$version.apk"
 
           echo "::group::Patch signature with SignatureKiller"
           origin_args=()

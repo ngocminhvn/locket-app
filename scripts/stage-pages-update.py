@@ -30,7 +30,7 @@ def gh(*args):
 
 def fetch(url, target, optional=False):
     request = urllib.request.Request(url + "?t=" + str(time.time_ns()),
-        headers={"Cache-Control": "no-cache", "User-Agent": "Locket-Pages-Publisher"})
+        headers={"Cache-Control": "no-cache", "User-Agent": "LocketX-Pages-Publisher"})
     for attempt in range(3):
         try:
             with urllib.request.urlopen(request, timeout=90) as response, target.open("wb") as out:
@@ -54,7 +54,7 @@ def filenames(name, manifest):
     assert manifest["status"] == name and manifest["versionName"] == version
     assert manifest["certificateSha256"].lower() == cert
     assert manifest["compression"] == "xz"
-    apk = f"Locket-{version}.apk"
+    apk = f"LocketX-{version}.apk"
     assert manifest["apkFile"] == apk and manifest["xzFile"] == apk + ".xz"
     return apk, apk + ".xz"
 
@@ -162,7 +162,7 @@ for name in ordered:
 (pages / "index.html").write_text(
     """<!doctype html><html lang="vi"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Locket downloads</title><style>
+<title>LocketX downloads</title><style>
 :root{color-scheme:light dark;font-family:system-ui,sans-serif}
 body{max-width:480px;margin:0 auto;padding:24px}
 h1{margin-bottom:6px} .intro{opacity:.75;margin-bottom:24px}
@@ -173,7 +173,7 @@ section{border:1px solid #8886;border-radius:16px;padding:18px;margin:12px 0}
 .download{display:block;background:#ffb703;color:#171717;border-radius:10px;
 padding:12px;text-align:center;text-decoration:none;font-weight:700}
 .download:focus-visible{outline:2px solid currentColor;outline-offset:3px}
-</style></head><body><main><h1>Locket</h1>
+</style></head><body><main><h1>LocketX</h1>
 <p class="intro">Tải bản Android mới nhất hoặc chọn bản ổn định.</p>"""
     + "".join(cards) + "</main></body></html>",
     encoding="utf-8",

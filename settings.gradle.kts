@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Locket"
+rootProject.name = "LocketX"
 include(":app")
