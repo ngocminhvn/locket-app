@@ -652,9 +652,6 @@ class LocketViewModel(
         val owner = sessionManager.currentUser.uid
         val generation = sessionManager.avatarGeneration
         val decoded = window.photos.filter { it.isNotBlank() && it !in deletedMediaUrls }.distinct().take(2)
-        if (foreground && activeAccount(owner)) {
-            com.locket.app.ui.screens.prefetchAmbientPalettes(app, decoded)
-        }
         // The nearest full-size requests run first; distant files never fill
         // the decoded memory cache. Keep the existing shared concurrency bound.
         kotlinx.coroutines.coroutineScope {
@@ -665,6 +662,9 @@ class LocketViewModel(
                     }
                 }
             }
+        }
+        if (foreground && activeAccount(owner) && sessionManager.avatarGeneration == generation) {
+            com.locket.app.ui.screens.prefetchAmbientPalettes(app, decoded.filterNot { it in deletedMediaUrls })
         }
         val queue = window.diskPhotos.asSequence().filter { it.isNotBlank() && it !in decoded }
             .distinct().take(10).iterator()

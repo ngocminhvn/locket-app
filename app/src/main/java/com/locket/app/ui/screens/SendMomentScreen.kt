@@ -608,37 +608,44 @@ internal fun rememberMomentReviewSlots(
     val selectedCaption = snapshot(kind)
     val captionReady = (kind == CaptionKind.TEXT || selectedCaption.overlay != null) &&
         fetchingCaption != kind && permissionTarget != kind
-    val canSend = captionReady && paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val audienceReady = selfUid.isNotBlank() && when {
+        streakRecovery || selfOnly || sendAll -> true
+        selectedGroupId != null -> groups.any { it.id == selectedGroupId }
+        else -> selected.isNotEmpty() && selected.all { uid -> recipientFriends.any { it.uid == uid } }
+    }
+    val canConfirm = captionReady && paletteReady && recipientsReady && audienceReady &&
+        !previewFailed && !isPosting && !saving && !pager.isScrollInProgress &&
+        galleryCropState?.adjusting != true && !editingText && !imeVisible &&
+        !sheet && !customOpen && !zodiacOpen && !musicPicker && !locationPicker &&
+        !pollEditor && !reviewCommentOpen && permissionTarget == null
+    val canSend = canConfirm && !videoPreparing && cropReady && (videoFile != null || previewBitmap != null)
     val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
-    // Tapping Send while the photo is still processing queues
-    // the send instead of doing nothing: it fires the moment
-    // the exact upload file is ready, with the recipient and
-    // caption state as they stand then. Closing review first
-    // discards the queue with this composition.
-    var pendingSend by remember(bitmap) { mutableStateOf(false) }
-    fun performSend() {
-        if (!canSend) return
-        val recipients = when {
-            streakRecovery -> emptyList()
-            selfOnly || selectedGroupId != null -> emptyList()
-            sendAll -> emptyList()
-            else -> selected.toList()
-        }
-        onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-            selectedCaption.wireJson, selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+    // Freeze the reviewed content and audience at the tap, not at media completion.
+    val reviewedSend = ReviewedMomentSend(
+        kind = kind,
+        caption = if (kind == CaptionKind.TEXT) text.trim() else "",
+        recipients = if (streakRecovery || selfOnly || selectedGroupId != null || sendAll) emptyList() else selected.sorted(),
+        overlaysJson = selectedCaption.wireJson,
+        selfOnly = selfOnly,
+        owner = selfUid,
+        groupId = if (streakRecovery) null else selectedGroupId,
+        sendAll = sendAll,
+        streakRecovery = streakRecovery,
+        crop = galleryCropState?.crop
+    )
+    var pendingSend by remember(bitmap, selfUid, streakRecovery) { mutableStateOf<ReviewedMomentSend?>(null) }
+    fun performSend(reviewed: ReviewedMomentSend) {
+        if (!canSend || reviewed != reviewedSend) return
+        onSend(reviewed.caption, reviewed.recipients, reviewed.overlaysJson,
+            reviewed.selfOnly, reviewed.owner, reviewed.groupId)
     }
-    LaunchedEffect(pendingSend, kind, paletteColors) {
-        if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 5 } == true) {
-            pendingSend = false
-        }
-    }
-    LaunchedEffect(pendingSend, kind, captionReady) {
-        if (pendingSend && !captionReady && kind != CaptionKind.COLOR_PALETTE) pendingSend = false
-    }
-    LaunchedEffect(pendingSend, canSend, editingText) {
-        if (pendingSend && canSend && !editingText) {
-            pendingSend = false
-            performSend()
+    LaunchedEffect(pendingSend, reviewedSend, canConfirm, canSend) {
+        val pending = pendingSend ?: return@LaunchedEffect
+        if (pending != reviewedSend || !canConfirm) {
+            pendingSend = null
+        } else if (canSend) {
+            pendingSend = null
+            performSend(pending)
         }
     }
 
@@ -805,11 +812,15 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 MomentSendButton(
-                    enabled = !editingText && !imeVisible && (canSend || (preparingMedia && (captionReady || kind == CaptionKind.COLOR_PALETTE))),
-                    normalAppearance = canSend || (preparingMedia && (captionReady || kind == CaptionKind.COLOR_PALETTE)) || isPosting,
-                    posting = isPosting || pendingSend,
+                    enabled = pendingSend == null && (canSend || (preparingMedia && canConfirm)),
+                    normalAppearance = canSend || (preparingMedia && canConfirm) || isPosting,
+                    posting = isPosting || pendingSend != null,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
-                    onClick = { if (preparingMedia) pendingSend = true else performSend() }
+                    onClick = {
+                        if (pendingSend == null && canConfirm) {
+                            if (preparingMedia) pendingSend = reviewedSend else performSend(reviewedSend)
+                        }
+                    }
                 )
                 IconButton(onClick = { sheet = true }, enabled = !editingText && !imeVisible && !isPosting, modifier = Modifier.size(56.dp)) {
                     Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {

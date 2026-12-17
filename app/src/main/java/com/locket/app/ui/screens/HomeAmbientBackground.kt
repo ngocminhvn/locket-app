@@ -36,14 +36,15 @@ import com.locket.app.ui.components.photoMemoryKey
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.sampleMomentColors
 import com.locket.app.ui.theme.sampleMomentColorsBitmap
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 internal data class AmbientPalette(val top: Color, val middle: Color, val bottom: Color) {
@@ -146,7 +147,11 @@ private val chatAvatarTintCache = LruCache<String, Color>(128)
 private fun paletteKey(url: String): String = url.substringBefore('?').substringBefore('#')
 
 private val paletteScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-private val paletteInFlight = ConcurrentHashMap<String, Deferred<PhotoAmbient?>>()
+private data class PaletteFlight(val task: Deferred<PhotoAmbient?>, var consumers: Int = 0)
+private data class PaletteFlightKey(val account: AvatarProfiles.Account, val asset: String)
+private val paletteFlightLock = Any()
+private val paletteInFlight = mutableMapOf<PaletteFlightKey, PaletteFlight>()
+private val palettePrefetchSlots = Semaphore(1)
 
 private fun chatTintKey(url: String): String = "chat-tint:" + url
 
@@ -154,21 +159,38 @@ private suspend fun loadAmbientPalette(
     context: android.content.Context, url: String, chatTint: Boolean = false
 ): PhotoAmbient? {
     val key = if (chatTint) chatTintKey(url) else paletteKey(url)
-    paletteCache.get(key)?.let { return it }
-    // Dedupe per photo, never serialize across photos: swiping fast must not
-    // queue the visible moment's color behind moments already swiped past.
-    val deferred = paletteInFlight.computeIfAbsent(key) {
-        paletteScope.async { fetchAmbientPalette(context, url, key, chatTint) }
+    val profiles = (context.applicationContext as LocketApplication).avatarProfiles
+    val account = profiles.account() ?: return null
+    paletteCache.get(key)?.let { return it.takeIf { profiles.isActive(account) } }
+    val flightKey = PaletteFlightKey(account, key)
+    // A flight is owned by its current consumers. Cancellation by one page must
+    // not remove a shared flight still awaited by another page.
+    val flight = synchronized(paletteFlightLock) {
+        paletteCache.get(key)?.let { return it.takeIf { profiles.isActive(account) } }
+        paletteInFlight.getOrPut(flightKey) {
+            PaletteFlight(paletteScope.async(start = CoroutineStart.LAZY) {
+                if (!profiles.isActive(account)) null
+                else fetchAmbientPalette(context, url, chatTint).takeIf { profiles.isActive(account) }
+                    ?.also { paletteCache.put(key, it) }
+            })
+        }.also { it.consumers++ }
     }
     try {
-        return deferred.await()
+        val result = flight.task.await()
+        return result.takeIf { profiles.isActive(account) }
     } finally {
-        paletteInFlight.remove(key, deferred)
+        synchronized(paletteFlightLock) {
+            flight.consumers--
+            if (flight.consumers == 0) {
+                if (paletteInFlight[flightKey] === flight) paletteInFlight.remove(flightKey)
+                flight.task.cancel()
+            }
+        }
     }
 }
 
 private suspend fun fetchAmbientPalette(
-    context: android.content.Context, url: String, key: String, chatTint: Boolean
+    context: android.content.Context, url: String, chatTint: Boolean
 ): PhotoAmbient? = try {
     val sampleSide = if (chatTint) 48 else 64
     // Reuse the grid-sized bitmap when it is already resident; otherwise
@@ -200,7 +222,6 @@ private suspend fun fetchAmbientPalette(
             } else makeAmbientPalette(it)
         }
     }
-        ?.also { paletteCache.put(key, it) }
 } catch (cancelled: CancellationException) {
     throw cancelled
 } catch (_: Exception) {
@@ -212,11 +233,17 @@ private suspend fun fetchAmbientPalette(
  * the caller's priority order, so the backdrop color is ready before the
  * swipe lands. Bounded and deduped; failures simply leave the cache cold.
  */
-internal fun prefetchAmbientPalettes(context: android.content.Context, urls: List<String>) {
+internal suspend fun prefetchAmbientPalettes(context: android.content.Context, urls: List<String>) {
     val appContext = context.applicationContext
-    urls.asSequence().filter(String::isNotBlank).distinctBy(::paletteKey).take(7)
-        .filter { paletteCache.get(paletteKey(it)) == null }
-        .forEach { url -> paletteScope.launch { loadAmbientPalette(appContext, url) } }
+    val profiles = (appContext as LocketApplication).avatarProfiles
+    val account = profiles.account() ?: return
+    for (url in urls.asSequence().filter(String::isNotBlank).distinctBy(::paletteKey).take(2)) {
+        palettePrefetchSlots.withPermit {
+            if (profiles.isActive(account) && paletteCache.get(paletteKey(url)) == null) {
+                loadAmbientPalette(appContext, url)
+            }
+        }
+    }
 }
 
 /**
@@ -227,6 +254,8 @@ internal fun prefetchAmbientPalettes(context: android.content.Context, urls: Lis
 @Composable
 internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): AmbientPalette {
     val context = LocalContext.current.applicationContext
+    val profiles = (context as LocketApplication).avatarProfiles
+    val account = profiles.account()
     val active = LocalTabMediaActive.current
     fun PhotoAmbient.forMode(): AmbientPalette = when (mode) {
         AmbientMode.HOME -> home
@@ -235,14 +264,14 @@ internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): Ambi
         AmbientMode.MEMORY -> AmbientPalette(unified.middle, unified.middle, unified.middle)
         else -> regional
     }
-    var palette by remember(mode) { mutableStateOf(url?.let { paletteCache.get(paletteKey(it))?.forMode() } ?: neutral) }
-    LaunchedEffect(context, url, active, mode) {
+    var palette by remember(mode, account) { mutableStateOf(url?.let { paletteCache.get(paletteKey(it))?.forMode() } ?: neutral) }
+    LaunchedEffect(context, account, url, active, mode) {
         if (!active) return@LaunchedEffect
         if (url.isNullOrBlank()) {
             palette = neutral
         } else {
             val next = loadAmbientPalette(context, url)
-            if (next != null) palette = next.forMode()
+            if (next != null && account != null && profiles.isActive(account)) palette = next.forMode()
         }
     }
     fun tone(color: Color): Color = Color(

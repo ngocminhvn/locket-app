@@ -87,9 +87,10 @@ internal class RollcallUploadJob(
                     height = photo.height
                 )
             }
-            postAttempted = true
-            beforePost()
-            api.postRollcall(owner, weekOfYear, year, items).getOrThrow()
+            api.postRollcall(owner, weekOfYear, year, items, beforeRequest = {
+                beforePost()
+                postAttempted = true
+            }).getOrThrow()
             posted = true
             onProgress("Đã đăng Rollcall", 1f)
             return Result.success(Unit)
@@ -98,6 +99,12 @@ internal class RollcallUploadJob(
         } catch (e: Exception) {
             return Result.failure(e)
         }
+    }
+
+    /** Called only after a typed server rejection and durable guard removal. */
+    fun allowRetryAfterRejection(rejection: LocketApiClient.RollcallPostRejected) {
+        check(!posted)
+        postAttempted = false
     }
 
     /** Delete uploaded-but-unposted objects, then the local renditions. */

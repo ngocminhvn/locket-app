@@ -3141,12 +3141,15 @@ class LocketApiClient(
      * carries no error. Callers that need a stronger acknowledgement (a
      * created comment, a refreshed post list) validate it themselves.
      */
-    private suspend fun rollcallCall(endpoint: String, args: JsonObject, owner: String): JsonObject {
+    private suspend fun rollcallCall(
+        endpoint: String, args: JsonObject, owner: String, beforeRequest: suspend () -> Unit = {}
+    ): JsonObject {
         check(owner.isNotBlank() && getUid() == owner && ensureFreshToken() && getUid() == owner) {
             "Chưa đăng nhập hoặc phiên đã thay đổi"
         }
         val payload = JsonObject().apply { add("data", args) }
         var httpCode: Int? = null
+        beforeRequest()
         val bytes = callEndpointBytes(endpoint, payload.toString().toByteArray(Charsets.UTF_8),
             propagateFailure = true, cancellable = true, expectedUid = owner,
             onHttpCode = { httpCode = it })
@@ -3159,7 +3162,7 @@ class LocketApiClient(
             ?: error(momentResponseDiagnostic(endpoint, httpCode,
                 bytes.toString(Charsets.UTF_8), "Máy chủ chưa xác nhận thao tác Rollcall"))
         val status = result.get("status")?.takeUnless { it.isJsonNull }
-            ?.let { runCatching { it.asInt }.getOrNull() }
+            ?.let { runCatching { it.asString.toIntOrNull() }.getOrNull() }
         val hasErrors = listOf(root, result).any { node ->
             val errors = node.get("errors")
             errors != null && !errors.isJsonNull &&
@@ -3170,7 +3173,14 @@ class LocketApiClient(
             error != null && !error.isJsonNull &&
                 !(error.isJsonPrimitive && error.asJsonPrimitive.isString && error.asString.isBlank())
         }
-        check(!hasError && !hasErrors && (status == null || status in 200..299)) {
+        if (endpoint == "postRollcall" && status == 451 && (httpCode == 451 || (httpCode?.let { it in 200..299 } == true))) {
+            // Existing API contract explicitly identifies content rejection.
+            // Other failures remain ambiguous; never infer rejection from timeout.
+            throw RollcallPostRejected(momentResponseDiagnostic(endpoint, httpCode,
+                bytes.toString(Charsets.UTF_8), "Rollcall bị từ chối vì nội dung không phù hợp"))
+        }
+        check((httpCode?.let { it in 200..299 } == true) && !hasError && !hasErrors &&
+            (result.get("status")?.takeUnless { it.isJsonNull } == null || (status != null && status in 200..299))) {
             momentResponseDiagnostic(endpoint, httpCode, bytes.toString(Charsets.UTF_8),
                 if (status == 451) "Rollcall bị từ chối vì nội dung không phù hợp"
                 else "Máy chủ từ chối thao tác Rollcall${status?.let { " (status $it)" } ?: ""}")
@@ -3182,9 +3192,12 @@ class LocketApiClient(
         require(values.all { it.isNotBlank() }) { "Thiếu định danh Rollcall" }
     }
 
+    internal class RollcallPostRejected(message: String) : IllegalStateException(message)
+
     internal suspend fun postRollcall(
         owner: String, weekOfYear: Int, year: Int,
-        items: List<RollcallItemUpload>, taggedUsers: List<String> = emptyList()
+        items: List<RollcallItemUpload>, taggedUsers: List<String> = emptyList(),
+        beforeRequest: suspend () -> Unit = {}
     ): Result<JsonObject> = withContext(Dispatchers.IO) {
         try {
             require(weekOfYear in 1..53 && year in 2024..2099) { "Tuần Rollcall không hợp lệ" }
@@ -3211,7 +3224,7 @@ class LocketApiClient(
                     taggedUsers.distinct().filter { it.isNotBlank() }.forEach { add(it) }
                 })
             }
-            Result.success(rollcallCall("postRollcall", args, owner))
+            Result.success(rollcallCall("postRollcall", args, owner, beforeRequest))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { Result.failure(e) }
     }

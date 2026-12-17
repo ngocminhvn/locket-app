@@ -1712,6 +1712,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         selectedPhotos = emptyList()
         uploadError = null
         uploadMessage = "Đã đăng Rollcall tuần này."
+        ownPosted = true
         if (current != null) {
             posts = current
             ownPosted = true
@@ -1729,7 +1730,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
     }
 
     fun startUpload() {
-        if (uploading || selectedPhotos.size != 2) return
+        if (uploading || ownPosted || selectedPhotos.size != 2) return
         uploading = true
         uploadError = null
         uploadMessage = null
@@ -1777,6 +1778,15 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                     clearRollcallGuard()
                     finishUploadSuccess(null)
                 }.onFailure { failure ->
+                    if (failure is com.locket.app.api.LocketApiClient.RollcallPostRejected) {
+                        if (clearRollcallGuard()) {
+                            job.allowRetryAfterRejection(failure)
+                            uploadError = failure.message ?: "Máy chủ từ chối Rollcall"
+                        } else {
+                            uploadError = "Không lưu được trạng thái từ chối. Hãy kiểm tra lại Rollcall."
+                        }
+                        return@launch
+                    }
                     if (job.postAttempted) {
                         reconcileOwnPost()?.let { current ->
                             clearRollcallGuard()
