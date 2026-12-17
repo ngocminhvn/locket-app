@@ -1151,7 +1151,8 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                                         currentScreen = tabRoutes[headerPage],
-                                        ambientBase = chatRouteColors.palette().bottom,
+                                        // Follow the same live Moment palette as the background, including during a swipe.
+                                        ambientBase = chatRouteColors.palette(homeChromeMotion.palette?.invoke() ?: mainAmbient).bottom,
                                         strongAmbientTint = headerPage == 1 && feedChrome,
                                         showSideActions = !homeGridShown && headerPage == 1 && feedChrome,
                                         unreadConversations = unreadConversations,
