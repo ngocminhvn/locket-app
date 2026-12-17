@@ -283,23 +283,6 @@ internal fun NewChatMessagePill(listState: LazyListState, modifier: Modifier = M
 }
 
 
-internal fun formatChatTimestamp(createdAtMs: Long, timeFirst: Boolean = false): String {
-    if (createdAtMs <= 0L) return ""
-    val zone = java.time.ZoneId.systemDefault()
-    val dateTime = java.time.Instant.ofEpochMilli(createdAtMs).atZone(zone)
-    val today = java.time.LocalDate.now(zone)
-    val time = dateTime.format(ChatClockFormat)
-    return when (dateTime.toLocalDate()) {
-        today -> if (timeFirst) "$time Hôm nay" else "Hôm nay, $time"
-        today.minusDays(1) -> if (timeFirst) "$time Hôm qua" else "Hôm qua, $time"
-        else -> "$time " + dateTime.format(if (dateTime.year == today.year) ChatMonthDayFormat else ChatFullDateFormat)
-    }
-}
-
-private val ChatClockFormat = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-private val ChatMonthDayFormat = java.time.format.DateTimeFormatter.ofPattern("dd/MM")
-private val ChatFullDateFormat = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")
-
 private const val CHAT_TIME_GAP_MS = 15 * 60 * 1000L
 
 internal fun startsChatTimeBlock(newer: Long, older: Long?, zone: java.time.ZoneId): Boolean {

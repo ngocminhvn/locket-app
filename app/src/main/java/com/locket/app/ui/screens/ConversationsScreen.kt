@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.formatChatRelativeTime
+
 import androidx.compose.animation.core.tween
 import com.locket.app.ui.components.LocketMicroMotion
 
@@ -35,8 +37,6 @@ import com.locket.app.storage.AvatarImages
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.ui.components.LocketEmptyState
-import java.time.Instant
-import java.time.ZoneId
 import com.locket.app.ui.normalizeGroupTimestampMs
 import com.locket.app.model.Conversation
 import com.locket.app.model.Friend
@@ -417,22 +417,5 @@ private sealed interface ConversationListEntry {
 private fun conversationDate(conv: Conversation): String =
     formatRelativeTimestamp(conv.lastMessageAtMs, conv.timeAgo)
 
-private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String {
-    if (timestamp == null || timestamp <= 0L) return fallback
-    val zone = ZoneId.systemDefault()
-    val date = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
-    val today = java.time.LocalDate.now(zone)
-    val elapsed = (System.currentTimeMillis() - timestamp).coerceAtLeast(0L)
-    val minutes = elapsed / 60_000L
-    val days = elapsed / 86_400_000L
-    return when {
-        minutes < 1 -> "now"
-        minutes < 60 -> "${minutes}m"
-        minutes < 1440 -> "${minutes / 60}h"
-        days < 7 -> "${days}d"
-        days < 28 -> "${days / 7}w"
-        date.year == today.year -> "${date.dayOfMonth} thg ${date.monthValue}"
-        else -> "${date.dayOfMonth}/${date.monthValue}/${date.year}"
-    }
-}
-
+private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String =
+    timestamp?.takeIf { it > 0L }?.let { formatChatRelativeTime(it) } ?: fallback

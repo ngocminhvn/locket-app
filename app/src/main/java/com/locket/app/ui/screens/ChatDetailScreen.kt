@@ -70,6 +70,7 @@ import com.locket.app.ui.components.NewChatMessagePill
 import com.locket.app.ui.components.rememberUnseenChatMessage
 import com.locket.app.ui.components.startsChatTimeBlock
 import com.locket.app.ui.components.formatChatTimestamp
+import com.locket.app.ui.components.formatChatRelativeTime
 import com.locket.app.ui.components.chatRowSpacing
 import com.locket.app.ui.components.isSingleChatEmoji
 import com.locket.app.ui.components.ChatMessageContent
@@ -809,26 +810,4 @@ private fun ChatAvatar(url: String, uid: String, sizeDp: Int, name: String) {
 }
 
 private fun chatMomentDate(timestampSeconds: Long): String =
-    if (timestampSeconds <= 0L) "" else chatRelativeTime(timestampSeconds * 1000L)
-
-private fun chatRelativeTime(timestampMs: Long): String {
-    if (timestampMs <= 0L) return ""
-    val now = System.currentTimeMillis()
-    val minutes = (now - timestampMs).coerceAtLeast(0L) / 60_000L
-    val hours = minutes / 60L
-    val days = hours / 24L
-    if (minutes < 1L) return "Vừa xong"
-    if (hours < 1L) return "${minutes} phút"
-    if (days < 1L) return "${hours} giờ"
-    val zone = java.time.ZoneId.systemDefault()
-    val start = java.time.Instant.ofEpochMilli(timestampMs).atZone(zone)
-    val end = java.time.Instant.ofEpochMilli(now).atZone(zone)
-    // Use complete calendar months, including short months and leap years.
-    var months = java.time.temporal.ChronoUnit.MONTHS.between(start.toLocalDate().withDayOfMonth(1), end.toLocalDate().withDayOfMonth(1))
-    if (start.plusMonths(months).isAfter(end)) months--
-    if (months < 1L) return if (days < 7L) "${days} ngày" else "${days / 7L} tuần"
-    if (months < 12L) return "${months} tháng"
-    val years = months / 12L
-    val remainingMonths = months % 12L
-    return if (remainingMonths == 0L) "${years} năm" else "${years} năm ${remainingMonths} tháng"
-}
+    if (timestampSeconds <= 0L) "" else formatChatRelativeTime(timestampSeconds * 1000L)
