@@ -1430,12 +1430,9 @@ fun MemoryDetailDialog(
                     }
                     }
                     Spacer(Modifier.height(16.dp))
-                    if (active.groupId != null) {
-                        Box(Modifier.height(44.dp), contentAlignment = Alignment.Center) {
-                            MomentFeedByline(viewModel, active, currentUser.uid,
-                                currentUser.displayName.ifBlank { currentUser.username }, mediaActive && !moving)
-                        }
-                    } else Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    // History uses the same capture-time row for every Moment audience.
+                    // Group identity and music attribution belong to Feed, not this viewer.
+                    Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (canShowActivity) {
                         // Keep the slot fixed during swipes and zooms; never show another photo's viewers.
                         if (!moving && !zoomActive && !share && !delete) {
