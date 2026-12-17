@@ -2439,9 +2439,9 @@ fun CameraScreen(
                         onDismissRequest = { pendingPickerOpen = false },
                         title = {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Hàng đợi · ${unfinishedUploads.size}", modifier = Modifier.weight(1f))
+                                Text("Tiến trình · ${unfinishedUploads.size}", modifier = Modifier.weight(1f))
                                 IconButton(onClick = { pendingPickerOpen = false }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Đóng hàng đợi")
+                                    Icon(Icons.Default.Close, contentDescription = "Đóng tiến trình")
                                 }
                             }
                         },
@@ -2449,14 +2449,7 @@ fun CameraScreen(
                             PendingMomentPreviews(unfinishedUploads, viewModel, animate = true,
                                 tileSize = 112.dp, contentPadding = PaddingValues(0.dp))
                         },
-                        confirmButton = { TextButton(onClick = {
-                            pendingPickerOpen = false
-                            openGallery()
-                        }) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Thư viện")
-                        } }
+                        confirmButton = {}
                     )
                 }
 

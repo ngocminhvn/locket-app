@@ -59,7 +59,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.HelpOutline
@@ -487,7 +486,7 @@ internal fun PendingMomentPreviews(
                 if (failed) {
                     Row(Modifier.align(Alignment.BottomEnd).padding(2.dp)) {
                         PendingMomentAction(
-                            if (uncertain) Icons.Default.Search else Icons.Default.Refresh,
+                            Icons.Default.Refresh,
                             if (uncertain) "Kiểm tra lần đăng trước" else "Gửi tiếp",
                             LocketYellow
                         ) { viewModel.retryMomentUpload(row.id) }
