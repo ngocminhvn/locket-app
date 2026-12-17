@@ -177,7 +177,7 @@ fun ProfileScreen(
             // Name & Edit photo — "Chỉnh ảnh" mo gallery that (upload
             // Storage + changeProfileInfo), "Đổi tên" mo dialog doi ten that.
             Text(
-                text = user.displayName.ifBlank { user.username.ifBlank { "Tài khoản LocketX" } },
+                text = user.displayName.ifBlank { user.username.ifBlank { "Tài khoản Locket" } },
                 color = Color.White,
                 style = profileTextStyle(24.sp, 29.sp, FontWeight.Bold)
             )
@@ -261,7 +261,7 @@ fun ProfileScreen(
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Mời bạn bè tham gia LocketX!", color = Color.White, style = profileTextStyle(16.sp, 20.sp, FontWeight.Bold))
+                        Text("Mời bạn bè tham gia Locket!", color = Color.White, style = profileTextStyle(16.sp, 20.sp, FontWeight.Bold))
                         if (user.username.isNotBlank()) {
                             Text("locket.cam/${user.username}", color = LocketXTextDim, style = profileTextStyle(15.sp, 19.sp, FontWeight.Medium))
                         }
@@ -275,7 +275,7 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Section: LocketX Gold
-            SectionTitle("LocketX Gold")
+            SectionTitle("Locket Gold")
             SettingsItem(
                 icon = {
                     Box(Modifier.size(20.dp).background(LocketXYellow, RoundedCornerShape(3.dp)), contentAlignment = Alignment.Center) {

@@ -140,7 +140,7 @@ fun HistoryScreen(
         try {
             val all = viewModel.loadMonthlyRewind(currentUser.uid, month, zone, refresh = rewindAttempt > 1)
             val selected = if (options.ownOnly) all.filter { it.userUid == currentUser.uid } else all
-            check(selected.isNotEmpty()) { "Không có LocketX phù hợp trong tháng này." }
+            check(selected.isNotEmpty()) { "Không có Locket phù hợp trong tháng này." }
             val sizePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
             val first = selected.first()
             // Confirm the first still is actually decodable, then warm a bounded startup window.
@@ -295,7 +295,7 @@ fun HistoryScreen(
                     MemoryConnector()
                 }
             }
-            // Stats Pill: "💛 {totalCount} LocketX | 🔥 {streak} ngày chuỗi"
+            // Stats Pill: "💛 {totalCount} Locket | 🔥 {streak} ngày chuỗi"
             item {
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
@@ -308,7 +308,7 @@ fun HistoryScreen(
                 ) {
                     Icon(Icons.Default.Favorite, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = totalCount?.let { if (serverHasMore) "$it+ LocketX" else "$it LocketX" } ?: "— LocketX",
+                        text = totalCount?.let { if (serverHasMore) "$it+ Locket" else "$it Locket" } ?: "— Locket",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold

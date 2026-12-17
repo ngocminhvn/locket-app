@@ -77,7 +77,7 @@ internal fun MusicCaptionDialog(initial: CaptionMusic?, onDismiss: () -> Unit, o
                 // The original client drops music pills without artwork or artist,
                 // so refuse here instead of sending an invisible caption.
                 if (completed.artwork == null || completed.artist.isBlank()) {
-                    searchError = "Bài này thiếu ảnh bìa hoặc nghệ sĩ, LocketX gốc sẽ không hiện chú thích nhạc. Hãy chọn bài khác."
+                    searchError = "Bài này thiếu ảnh bìa hoặc nghệ sĩ, Locket gốc sẽ không hiện chú thích nhạc. Hãy chọn bài khác."
                 } else finish(completed)
             } finally { selectedUrl = null }
         }

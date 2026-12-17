@@ -37,10 +37,10 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
     // Repository created_at: 2026-11-27T09:10:35Z (GitHub).
     val features = listOf(
         Triple("🚫", "Không có quảng cáo!", "Không chèn quảng cáo trong ứng dụng"),
-        Triple("🎥", "Video LocketXX", "Ghi lại các video clip ngắn!"),
-        Triple("👀", "Lượt xem LocketX", "Xem hoạt động trên ảnh của bạn khi máy chủ cung cấp dữ liệu"),
+        Triple("🎥", "Video Locket", "Ghi lại các video clip ngắn!"),
+        Triple("👀", "Lượt xem Locket", "Xem hoạt động trên ảnh của bạn khi máy chủ cung cấp dữ liệu"),
         Triple("🖼️", "Tải lên từ cuộn camera", "Chia sẻ các kỷ niệm từ thư viện của bạn"),
-        Triple("❤️‍🔥", "Thêm bạn bè", "Kết bạn theo giới hạn của máy chủ LocketX"),
+        Triple("❤️‍🔥", "Thêm bạn bè", "Kết bạn theo giới hạn của máy chủ Locket"),
         Triple("💛", "Biểu tượng ứng dụng tùy chỉnh", "Trang trí Màn hình chính của bạn"),
         Triple("💬", "Gửi phụ đề", "Thêm nội dung trên các ảnh của bạn"),
         Triple("🎨", "Khung widget", "Trang trí widget của bạn"),
@@ -62,7 +62,7 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(20.dp))
-                    Text("LocketX Gold", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = LocketXGoldHighlightStart)
+                    Text("Locket Gold", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = LocketXGoldHighlightStart)
                     Text("Miễn phí", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = LocketXGold,
                         modifier = Modifier.padding(top = 10.dp))
                     Text("Dự án ra đời ngày 27/11/2026", color = Color(0xFFC8B98B), fontSize = 15.sp,

@@ -709,7 +709,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketXViewModel, owner: String, fr
         AlertDialog(
             onDismissRequest = { if (postActionInFlight == null) confirmReportPost = null },
             title = { Text("Báo cáo Rollcall?") },
-            text = { Text("Bài này sẽ được gửi tới LocketX để kiểm tra.") },
+            text = { Text("Bài này sẽ được gửi tới Locket để kiểm tra.") },
             confirmButton = {
                 Button(
                     enabled = postActionInFlight == null,
@@ -1378,7 +1378,7 @@ internal fun RollcallCommentsSheet(
             title = { Text(if (isDelete) "Xóa bình luận?" else "Báo cáo bình luận?") },
             text = {
                 Text(if (isDelete) "Bình luận của bạn sẽ bị xóa khỏi máy chủ."
-                    else "Bình luận này sẽ được gửi tới LocketX để kiểm tra.")
+                    else "Bình luận này sẽ được gửi tới Locket để kiểm tra.")
             },
             confirmButton = {
                 Button(

@@ -35,7 +35,7 @@ internal object PublicLocketXInvite {
 
     fun extractToken(html: String): String {
         val tokens = embeddedToken.findAll(html).map { it.groupValues[1] }.toSet()
-        check(tokens.size == 1) { "Trang LocketX không chứa một lời mời hợp lệ" }
+        check(tokens.size == 1) { "Trang Locket không chứa một lời mời hợp lệ" }
         val token = tokens.single()
         val avatars = avatarUid.findAll(html).map { it.groupValues[1] }.toSet()
         check(avatars.isEmpty() || avatars == setOf(uid(token))) { "Thông tin lời mời không khớp" }

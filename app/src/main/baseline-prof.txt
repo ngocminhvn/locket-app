@@ -3,7 +3,7 @@ HSPLcom/locket/app/app/LocketXApplication;->onCreate()V
 Lcom/locket/app/MainActivity;
 Lcom/locket/app/app/LocketXApplication;
 Lcom/locket/app/app/LocketXViewModel;
-Lcom/locket/app/app/session/SessionManager;
+Lcom/locket/app/core/storage/SessionManager;
 Lcom/locket/app/core/database/LocketXCache;
 Lcom/locket/app/core/database/LocketXDatabase;
 Lcom/locket/app/core/network/LocketXApiClient;

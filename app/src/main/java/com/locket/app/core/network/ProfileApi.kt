@@ -601,17 +601,17 @@ internal suspend fun LocketXApiClient.searchUserByUsername(username: String): Re
     try {
         val owner = getUid()?.takeIf { it.isNotBlank() } ?: error("Chưa đăng nhập")
         val target = PublicLocketXInvite.parse(username)
-            ?: error("Nhập username đầy đủ hoặc link LocketX hợp lệ")
+            ?: error("Nhập username đầy đủ hoặc link Locket hợp lệ")
         val token = target.inviteToken ?: run {
             val url = PublicLocketXInvite.profileUrl(checkNotNull(target.username))
             val request = Request.Builder().url(url).get().build()
             val html = awaitHttp(request, publicInviteClient) { response ->
                 if (response.code == 404) return@awaitHttp null
-                check(response.isSuccessful) { "Trang LocketX trả HTTP ${response.code}" }
+                check(response.isSuccessful) { "Trang Locket trả HTTP ${response.code}" }
                 val limit = 256L * 1024L
                 val body = response.body
                 check(body.contentLength() <= limit && !body.source().request(limit + 1)) {
-                    "Trang LocketX quá lớn"
+                    "Trang Locket quá lớn"
                 }
                 body.source().readUtf8()
             } ?: return@withContext Result.success(null)

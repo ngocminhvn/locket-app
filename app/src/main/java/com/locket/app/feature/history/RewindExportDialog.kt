@@ -59,7 +59,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
         title = { Text("Xuất Rewind") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${selection.size} LocketX · ${(duration / 1000f).toString().replace('.', ',')}s/ảnh · video ${rate}×")
+                Text("${selection.size} Locket · ${(duration / 1000f).toString().replace('.', ',')}s/ảnh · video ${rate}×")
                 Text("Video MP4 vuông 720p, không nhạc nền hoặc âm thanh gốc. Chỉ xuất nội dung ảnh/video, không ghép caption.")
                 if (busy) {
                     LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) },

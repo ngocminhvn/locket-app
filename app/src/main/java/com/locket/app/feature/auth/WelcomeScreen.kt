@@ -165,7 +165,7 @@ fun WelcomeScreen(
             // "Tạo một tài khoản" Button -> DISABLED THEO YÊU CẦU CỦA USER
             Button(
                 onClick = {
-                    Toast.makeText(context, "Tính năng đăng ký tạm đóng, vui lòng Đăng nhập tài khoản LocketX", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Tính năng đăng ký tạm đóng, vui lòng Đăng nhập tài khoản Locket", Toast.LENGTH_SHORT).show()
                 },
                 enabled = false,
                 modifier = Modifier

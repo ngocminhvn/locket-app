@@ -191,7 +191,7 @@ internal fun QrShareBottomSheet(
                 ShareActionItem("Sao chép", Icons.Default.Link) {
                     val link = inviteLink?.takeIf { it.isNotBlank() } ?: return@ShareActionItem
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("LocketX invite link", link))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Locket invite link", link))
                     Toast.makeText(context, "Đã sao chép link mời", Toast.LENGTH_SHORT).show()
                 }
                 ShareActionItem("Messenger", Icons.Default.Chat, "com.facebook.orca") { shareLink("com.facebook.orca") }
@@ -279,7 +279,7 @@ internal fun generateProfileQrCard(content: String, avatar: Bitmap?): Bitmap? {
             paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             paint.textAlign = Paint.Align.LEFT
             val left = "Add me on "
-            val right = " LocketX"
+            val right = " Locket"
             val iconSize = 52f
             val total = paint.measureText(left) + iconSize + paint.measureText(right)
             val x = (width - total) / 2

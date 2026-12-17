@@ -78,7 +78,7 @@ object FriendRequestPushJob {
         fun createChannel(context: Context) {
             context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Lời mời kết bạn", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Thông báo khi có lời mời kết bạn LocketX"
+                    description = "Thông báo khi có lời mời kết bạn Locket"
                     enableVibration(true)
                 }
             )

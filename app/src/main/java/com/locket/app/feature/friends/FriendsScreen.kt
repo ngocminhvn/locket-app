@@ -267,7 +267,7 @@ fun FriendsScreen(
                                         }
                                     }
                                 },
-                                placeholder = { Text("Username hoặc link LocketX", color = LocketXTextDim) },
+                                placeholder = { Text("Username hoặc link Locket", color = LocketXTextDim) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp),
@@ -336,7 +336,7 @@ fun FriendsScreen(
                                                         } else if (searchQuery.trim() == queryAtSend) {
                                                             val reason = res.exceptionOrNull()?.message.orEmpty()
                                                             sendError = if (reason.contains("401") || reason.contains("Unauthenticated", ignoreCase = true))
-                                                                "Máy chủ yêu cầu xác thực ứng dụng (401). Mở LocketX gốc để gửi lời mời."
+                                                                "Máy chủ yêu cầu xác thực ứng dụng (401). Mở Locket gốc để gửi lời mời."
                                                             else reason.ifBlank { "Chưa xác nhận được lời mời kết bạn" }
                                                         }
                                                     } finally { sending.remove(sUser.uid) }
@@ -370,10 +370,10 @@ fun FriendsScreen(
                                             } catch (_: android.content.ActivityNotFoundException) {
                                                 try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                                                 catch (_: android.content.ActivityNotFoundException) {
-                                                    Toast.makeText(context, "Không có ứng dụng mở link LocketX", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "Không có ứng dụng mở link Locket", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
-                                        }) { Text("Mở trong LocketX gốc") }
+                                        }) { Text("Mở trong Locket gốc") }
                                     }
                                 }
                             }
@@ -408,7 +408,7 @@ fun FriendsScreen(
                                     icon = { Icon(Icons.Default.Chat, null, tint = Color.White) },
                                     onClick = {
                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên LocketX! https://locket.cam/${currentUser.username}")
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
                                             type = "text/plain"
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ"))
@@ -420,7 +420,7 @@ fun FriendsScreen(
                                     icon = { Text("Zalo", color = Color(0xFF0068FF), fontWeight = FontWeight.Bold, fontSize = 12.sp) },
                                     onClick = {
                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên LocketX! https://locket.cam/${currentUser.username}")
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
                                             type = "text/plain"
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ Zalo"))
@@ -438,7 +438,7 @@ fun FriendsScreen(
                                     icon = { Icon(Icons.Default.Share, null, tint = Color.White) },
                                     onClick = {
                                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên LocketX! https://locket.cam/${currentUser.username}")
+                                            putExtra(Intent.EXTRA_TEXT, "Kết bạn với tôi trên Locket! https://locket.cam/${currentUser.username}")
                                             type = "text/plain"
                                         }
                                         context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ link"))

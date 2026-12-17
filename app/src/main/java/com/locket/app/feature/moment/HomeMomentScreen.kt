@@ -222,12 +222,12 @@ fun HomeMomentScreen(
                             fontSize = 15.sp
                         )
                         "hide" -> Text(
-                            text = "Bạn sẽ không xem LocketX của người này nữa và họ sẽ không nhận LocketX mới bạn gửi. Họ không được thông báo và hai bạn vẫn ở trong danh sách bạn bè của nhau.",
+                            text = "Bạn sẽ không xem Locket của người này nữa và họ sẽ không nhận Locket mới bạn gửi. Họ không được thông báo và hai bạn vẫn ở trong danh sách bạn bè của nhau.",
                             color = Color.White,
                             fontSize = 15.sp
                         )
                         "block" -> Text(
-                            text = "Họ sẽ không thể nhắn tin cho bạn, xem các LocketX của bạn hoặc gửi lời mời kết bạn nữa. LocketX sẽ không thông báo cho họ khi bạn chặn họ.",
+                            text = "Họ sẽ không thể nhắn tin cho bạn, xem các Locket của bạn hoặc gửi lời mời kết bạn nữa. Locket sẽ không thông báo cho họ khi bạn chặn họ.",
                             color = Color.White,
                             fontSize = 15.sp
                         )

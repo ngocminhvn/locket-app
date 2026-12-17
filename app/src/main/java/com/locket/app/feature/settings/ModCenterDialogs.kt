@@ -66,7 +66,7 @@ internal fun LocketXAppInfoDialog(onClose: () -> Unit) {
                         Icon(Icons.Default.Close, "Đóng", tint = LocketXTextDim)
                     }
                 }
-                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng LocketX chính thức.", style = profileTextStyle(16.sp, 23.sp, FontWeight.Medium))
+                Text("Ứng dụng Android mã nguồn mở để chia sẻ khoảnh khắc với bạn bè qua widget, ảnh, video và tin nhắn. Đây không phải ứng dụng Locket chính thức.", style = profileTextStyle(16.sp, 23.sp, FontWeight.Medium))
                 val actions = listOf(
                     Triple(Icons.Default.Download, "Tải xuống", { open(LOCKET_DOWNLOAD_URL) }),
                     Triple(Icons.Default.Code, "GitHub", { open(REPO) }),

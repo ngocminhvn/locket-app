@@ -45,7 +45,7 @@ internal object RewindVideoExporter {
 
     suspend fun export(context: Context, moments: List<Moment>, speed: Float, imageDurationMs: Long,
         onProgress: (Float) -> Unit): File {
-        require(moments.size >= 2) { "Cần ít nhất 2 LocketX" }
+        require(moments.size >= 2) { "Cần ít nhất 2 Locket" }
         require(speed in 0.5f..2f)
         require(imageDurationMs in 300L..2000L)
         val app = context.applicationContext
