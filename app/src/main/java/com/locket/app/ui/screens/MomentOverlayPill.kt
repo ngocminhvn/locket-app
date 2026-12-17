@@ -1,6 +1,7 @@
 package com.locket.app.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,9 +27,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import com.locket.app.model.captionClockTime
 import com.locket.app.ui.components.CaptionClockFace
-import com.locket.app.ui.components.CaptionWeatherFace
+import com.locket.app.ui.components.CaptionWeatherArtwork
+import androidx.compose.ui.graphics.asImageBitmap
 import com.locket.app.model.CaptionWeatherSymbol
-import com.locket.app.model.captionWeatherSymbol
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -71,12 +72,9 @@ internal fun CaptionClockIcon(label: String, size: androidx.compose.ui.unit.Text
 }
 @Composable
 internal fun CaptionWeatherIcon(symbol: CaptionWeatherSymbol, size: androidx.compose.ui.unit.Dp = 22.dp) {
-    Box(Modifier.size(size).drawWithCache {
-        val face = CaptionWeatherFace(symbol)
-        onDrawBehind {
-            drawIntoCanvas { face.draw(it.nativeCanvas, 0f, 0f, this.size.minDimension) }
-        }
-    })
+    val pixels = with(LocalDensity.current) { size.roundToPx() }.coerceIn(1, 192)
+    val artwork = remember(symbol, pixels) { CaptionWeatherArtwork.get(symbol, pixels).asImageBitmap() }
+    Image(artwork, contentDescription = null, modifier = Modifier.size(size))
 }
 
 internal val CaptionReviewStarSize = 26.dp
@@ -289,9 +287,7 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
         val name = data?.iconData.orEmpty()
         val iconColor = data?.let { Color(it.iconColor) } ?: foreground
         val symbol = captionSymbol(type.orEmpty(), data?.iconKind.orEmpty(), name)
-        val weather = remember(type, data?.iconKind, name) {
-            captionWeatherSymbol(type.orEmpty(), data?.iconKind.orEmpty(), name)
-        }
+        val weather = data?.weatherSymbol
         if (weather != null) {
             CaptionWeatherIcon(weather, iconSize)
         } else if (symbol != null) {

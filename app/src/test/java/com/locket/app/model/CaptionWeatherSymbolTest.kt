@@ -1,5 +1,6 @@
 package com.locket.app.model
 
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -39,6 +40,29 @@ class CaptionWeatherSymbolTest {
                 assertNotNull(symbol, captionWeatherSymbol("weather", "sf_symbol", symbol))
             }
         }
+    }
+
+    @Test fun incomingCloudyMomentKeepsDisplayTemperatureAndIcon() {
+        val overlay = JsonParser.parseString("""
+            {"overlay_id":"caption:weather","overlay_type":"caption","alt_text":"16°C",
+             "data":{"type":"weather","text":"16°C","text_color":"#FFFFFF","max_lines":1,
+             "background":{"colors":["#7790A6","#AAAAAA"]},
+             "icon":{"type":"sf_symbol","data":"cloud.fill","color":"#FFFFFF"},
+             "payload":{"temperature":60.008563804622234,"wk_condition":"cloudy","is_daylight":false,"cloud_cover":1}}}
+        """.trimIndent()).asJsonObject
+        val decoded = requireNotNull(CaptionOverlays.decode(overlay))
+        assertEquals("16°C", decoded.text)
+        assertEquals(CaptionWeatherSymbol.CLOUD, decoded.weatherSymbol)
+        val data = overlay.getAsJsonObject("data")
+        data.remove("icon")
+        assertEquals(CaptionWeatherSymbol.CLOUD, CaptionOverlays.decode(overlay)?.weatherSymbol)
+        val payload = data.getAsJsonObject("payload")
+        payload.remove("wk_condition")
+        assertNull(CaptionOverlays.decode(overlay)?.weatherSymbol)
+        payload.addProperty("condition", "clear")
+        assertEquals(CaptionWeatherSymbol.MOON, CaptionOverlays.decode(overlay)?.weatherSymbol)
+        payload.addProperty("symbol_name", "sunrise.fill")
+        assertEquals(CaptionWeatherSymbol.SUNRISE, CaptionOverlays.decode(overlay)?.weatherSymbol)
     }
 
     @Test fun unrelatedAndUnknownIconsRetainExistingFallback() {

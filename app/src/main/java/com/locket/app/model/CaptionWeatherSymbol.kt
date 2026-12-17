@@ -1,5 +1,7 @@
 package com.locket.app.model
 
+import com.google.gson.JsonObject
+
 /** Local rendering only: keep the original SF symbol and payload unchanged. */
 internal enum class CaptionWeatherSymbol {
     SUN, CLOUD, PARTLY_CLOUDY, MOON, CLOUD_MOON, RAIN, DRIZZLE, HEAVY_RAIN,
@@ -37,4 +39,29 @@ internal fun captionWeatherSymbol(kind: String, iconKind: String, iconData: Stri
         iconData.startsWith("cloud") -> CaptionWeatherSymbol.CLOUD
         else -> null
     }
+}
+
+/** Preserve sender-provided artwork. Only fall back to explicit weather metadata. */
+internal fun needsWeatherSymbolFallback(kind: String, iconKind: String, iconData: String): Boolean =
+    kind == "weather" && (iconKind.isBlank() || iconKind == "sf_symbol" || iconData.isBlank())
+
+internal fun resolveCaptionWeatherSymbol(
+    kind: String, iconKind: String, iconData: String, payload: JsonObject?
+): CaptionWeatherSymbol? {
+    if (kind != "weather") return null
+    captionWeatherSymbol(kind, iconKind, iconData)?.let { return it }
+    if (!needsWeatherSymbolFallback(kind, iconKind, iconData) || payload == null) return null
+    fun fromName(name: String) = captionWeatherSymbol(kind, "sf_symbol", name)
+    fromName(CaptionOverlays.string(payload, "symbol_name"))?.let { return it }
+    val daylight = when (CaptionOverlays.string(payload, "is_daylight")) {
+        "true" -> true
+        "false" -> false
+        else -> null
+    }
+    for (key in listOf("wk_condition", "condition")) {
+        val condition = CaptionOverlays.string(payload, key)
+        val name = WeatherStyle.captionSymbolForCondition(condition, daylight) ?: continue
+        fromName(name)?.let { return it }
+    }
+    return null
 }

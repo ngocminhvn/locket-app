@@ -114,7 +114,8 @@ object CaptionOverlays {
             if (kind == "weather") number(payload, "cloud_cover")?.takeIf { it in 0.0..1.0 }?.toFloat() else null,
             kind == "weather" && (string(data, "effect") == "snow" || isSnowWeather(string(payload, "wk_condition"))),
             boundedText(obj(data, "background"), "material_blur").ifBlank { boundedText(data, "material_blur") },
-            boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty()
+            boundedText(obj(data, "background"), "image").takeIf { it.startsWith("https://") }.orEmpty(),
+            weatherSymbol = resolveCaptionWeatherSymbol(kind, boundedText(icon, "type"), boundedText(icon, "data"), payload)
         )
     }
 
@@ -203,7 +204,8 @@ internal data class CaptionOverlay(
     val cloudCover: Float? = null,
     val snow: Boolean = false,
     val blur: String = "",
-    val backgroundImage: String = ""
+    val backgroundImage: String = "",
+    val weatherSymbol: CaptionWeatherSymbol? = captionWeatherSymbol(kind, iconKind, iconData)
 )
 
 /** Semantic location takes precedence over platform-specific icon names. */

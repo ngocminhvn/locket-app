@@ -1,6 +1,8 @@
 package com.locket.app.ui.components
 
 import android.graphics.Canvas
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -216,5 +218,26 @@ internal class CaptionWeatherFace(private val symbol: CaptionWeatherSymbol) {
         val end = if (up) 19f else 14f
         canvas.drawLine(12f, end, 16f, tip, paint)
         canvas.drawLine(16f, tip, 20f, end, paint)
+    }
+}
+
+/** Rasterize each static icon once at its actual pixel size; reuse across Moment pages.
+ *  Eviction releases only the cache reference, since a visible Image may still use it.
+ */
+internal object CaptionWeatherArtwork {
+    private data class Key(val symbol: CaptionWeatherSymbol, val pixels: Int)
+    private val cache = object : LruCache<Key, Bitmap>(512 * 1024) {
+        override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    @Synchronized
+    fun get(symbol: CaptionWeatherSymbol, pixels: Int): Bitmap {
+        val side = pixels.coerceIn(1, 192)
+        val key = Key(symbol, side)
+        cache.get(key)?.let { return it }
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        CaptionWeatherFace(symbol).draw(Canvas(bitmap), 0f, 0f, side.toFloat())
+        cache.put(key, bitmap)
+        return bitmap
     }
 }

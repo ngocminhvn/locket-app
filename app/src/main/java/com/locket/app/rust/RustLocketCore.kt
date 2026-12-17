@@ -6,6 +6,7 @@ import com.locket.app.model.momentAge
 import com.locket.app.model.MOMENT_MISSING_MASK
 import com.locket.app.model.CaptionOverlay
 import com.locket.app.model.CaptionOverlays
+import com.locket.app.model.needsWeatherSymbolFallback
 import java.nio.ByteBuffer
 import com.locket.app.model.ChatMessage
 import com.locket.app.model.MessageReaction
@@ -231,7 +232,14 @@ internal object FeedWireDecoder {
         val groupId = optionalUtf8()?.takeIf { it.isNotBlank() }
         val conversationOnly = bool()
         // Wire v6 also carries group metadata; overlay remains decoded in Rust.
-        val overlay = if (bool()) captionOverlay() else null
+        val decoded = if (bool()) captionOverlay() else null
+        // Common SF-symbol captions stay on the native fast path. Only missing/unknown
+        // weather icons need the bounded, cached Kotlin payload decoder; no wire change.
+        val overlay = if (decoded != null && decoded.weatherSymbol == null &&
+            needsWeatherSymbolFallback(decoded.kind, decoded.iconKind, decoded.iconData)) {
+            val fallback = CaptionOverlays.fromRaw(raw)?.weatherSymbol
+            if (fallback != null) decoded.copy(weatherSymbol = fallback) else decoded
+        } else decoded
         CaptionOverlays.cacheDecoded(raw, overlay)
         return Moment(id, owner, "", "", thumbnail, video, caption, seconds, momentAge(nowSeconds, seconds),
             md5 = md5, overlaysJson = raw, missingFields = missing,

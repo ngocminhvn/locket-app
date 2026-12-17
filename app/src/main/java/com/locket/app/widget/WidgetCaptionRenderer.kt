@@ -21,12 +21,11 @@ import com.locket.app.model.captionSymbol
 import com.locket.app.model.captionClockTime
 import com.locket.app.ui.components.CaptionClockFace
 import com.locket.app.ui.components.CaptionWeatherFace
-import com.locket.app.model.captionWeatherSymbol
 import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 16
+    const val RENDER_VERSION = 17
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -57,7 +56,7 @@ internal object WidgetCaptionRenderer {
         val captionSymbol = captionSymbol(type, data?.iconKind.orEmpty(), symbol)
         val clockLabel = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { moment.caption }
         val clock = if (captionSymbol == CaptionSymbol.CLOCK) captionClockTime(clockLabel) else null
-        val weather = captionWeatherSymbol(type, data?.iconKind.orEmpty(), symbol)
+        val weather = data?.weatherSymbol
         val prefix = if (weather != null) "" else when (captionSymbol) {
             CaptionSymbol.LOCATION -> "📍"
             CaptionSymbol.CLOCK -> if (clock == null) "🕒" else ""
