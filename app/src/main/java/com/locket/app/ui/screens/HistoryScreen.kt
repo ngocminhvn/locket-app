@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.flow.first
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1293,13 +1294,22 @@ fun MemoryDetailDialog(
     // Reserve geometry for the whole viewer, not for the currently settled photo.
     val reserveActivitySlot = showViewCount && currentUser.uid.isNotBlank()
     val canShowActivity = reserveActivitySlot && active.userUid == currentUser.uid
-    // Request just the settled moment; the existing Home activity component
-    // reuses the same per-moment viewer cache and refreshes on opening.
+    // The settled card owns live data; neighbouring cards use bounded snapshots.
     val mediaActive = LocalTabMediaActive.current
     LaunchedEffect(active.id, canShowActivity, mediaActive) {
         if (mediaActive && canShowActivity && viewModel.momentViewers.value[active.id] == null) {
-            viewModel.refreshMomentViews(active)
+            // A cancelled neighbour prefetch may still be releasing its in-flight flag.
+            viewModel.momentViewsLoading.first { active.id !in it }
+            if (viewModel.momentViewers.value[active.id] == null) viewModel.refreshMomentViews(active)
         }
+    }
+    val settledIndex = pager.settledPage.coerceIn(0, photos.lastIndex)
+    val activityNeighbours = remember(photos, settledIndex) {
+        listOfNotNull(photos.getOrNull(settledIndex + 1), photos.getOrNull(settledIndex - 1))
+    }
+    val avatarPx = com.locket.app.storage.AvatarImages.bucketPx(32f, androidx.compose.ui.platform.LocalDensity.current.density)
+    LaunchedEffect(activityNeighbours, currentUser.uid, reserveActivitySlot, mediaActive, avatarPx) {
+        if (mediaActive && reserveActivitySlot) viewModel.prefetchHistoryActivity(activityNeighbours, avatarPx)
     }
     val date = remember(active.timestampSeconds) {
         Calendar.getInstance().apply { timeInMillis = active.timestampSeconds * 1000 }
@@ -1437,13 +1447,14 @@ fun MemoryDetailDialog(
                     Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (reserveActivitySlot) {
                         // Do not remove the bar or change its height during a swipe.
-                        // The active Moment follows settledPage; keep its subscription
-                        // alive until that page changes and fade only the visible chip.
+                        // Keep the old chip visible until settledPage changes, then
+                        // use the new card's own cached snapshot. Never flash it out on drag.
                         Box(Modifier.fillMaxWidth().height(MomentActivityBarHeight),
                             contentAlignment = Alignment.Center) {
                             if (canShowActivity) {
                                 OwnMomentActivityBar(viewModel, active, momentPalette,
-                                    visible = !moving && !zoomActive && !share && !delete)
+                                    visible = !zoomActive && !share && !delete,
+                                    interactionEnabled = !moving && !zoomActive && !share && !delete)
                             }
                         }
                     }

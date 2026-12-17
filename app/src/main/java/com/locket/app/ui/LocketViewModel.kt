@@ -488,12 +488,18 @@ class LocketViewModel(
 
     fun refreshMomentViews(moment: Moment) {
         val owner = sessionManager.currentUser.uid
+        viewModelScope.launch {
+            if (activeAccount(owner)) loadMomentViews(moment)
+        }
+    }
+
+    private suspend fun loadMomentViews(moment: Moment, prefetch: Boolean = false) {
+        val owner = sessionManager.currentUser.uid
         if (owner.isBlank() || moment.userUid != owner || moment.isLocal || !activeAccount(owner) || moment.id in _momentViewsLoading.value) return
         val generation = sessionManager.avatarGeneration
         _momentViewsLoading.update { it + moment.id }
         _momentViewErrors.update { it - moment.id }
-        viewModelScope.launch {
-            try {
+        try {
                 val result = kotlinx.coroutines.withTimeoutOrNull(8_000L) { apiClient.getMomentViews(moment.id) }
                     ?: Result.failure(IllegalStateException("Hết thời gian tải lượt xem"))
                 result.onSuccess { page ->
@@ -508,7 +514,8 @@ class LocketViewModel(
                     _momentViewers.update { boundedActivity(it, moment.id, merged) }
                     _momentViewCounts.update { boundedActivity(it, moment.id, merged.size) }
                     // Resolve unknown users from the same authenticated profile API.
-                    for (viewer in resolved.filter { it.displayName.isBlank() && it.username.isBlank() }) {
+                    for (viewer in resolved.filter { it.displayName.isBlank() && it.username.isBlank() }
+                        .let { if (prefetch) it.take(3) else it }) {
                         if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
                         val profile = apiClient.fetchUserProfile(viewer.uid).getOrNull() ?: continue
                         if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
@@ -521,11 +528,48 @@ class LocketViewModel(
                         }
                     }
                 }.onFailure { error ->
-                    if (activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewErrors.update { boundedActivity(it, moment.id, error.message ?: "Không tải được hoạt động") }
+                    if (!prefetch && activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewErrors.update { boundedActivity(it, moment.id, error.message ?: "Không tải được hoạt động") }
                 }
-            } finally {
-                if (activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewsLoading.update { it - moment.id }
+        } finally {
+            if (activeAccount(owner) && generation == sessionManager.avatarGeneration) _momentViewsLoading.update { it - moment.id }
+        }
+    }
+
+    /** One-shot snapshots for the adjacent history cards. No persistent listeners or receipts. */
+    internal suspend fun prefetchHistoryActivity(moments: List<Moment>, avatarSizePx: Int) = withForegroundPrefetch {
+        val owner = sessionManager.currentUser.uid
+        val generation = sessionManager.avatarGeneration
+        fun valid() = foreground && activeAccount(owner) && generation == sessionManager.avatarGeneration
+        for (moment in moments.distinctBy { it.id }.take(2)) {
+            if (!valid()) return@withForegroundPrefetch
+            if (moment.userUid != owner || moment.isLocal || moment.id.isBlank()) continue
+            // Only one neighbour at a time; reuse the visible viewer request's in-flight guard.
+            kotlinx.coroutines.coroutineScope {
+                if (_momentViewers.value[moment.id] == null) launch {
+                    withTimeoutOrNull(8_000L) { loadMomentViews(moment, prefetch = true) }
+                }
+                if (_momentReactionSnapshots.value[moment.id] == null) launch {
+                    try {
+                        val items = withTimeoutOrNull(6_000L) {
+                            apiClient.listenOwnMomentReactions(owner, moment).first()
+                        }
+                        if (items != null && valid()) {
+                            // A live subscription may have won the race; never overwrite it.
+                            _momentReactionSnapshots.update { cached ->
+                                if (cached.containsKey(moment.id)) cached else boundedActivity(cached, moment.id, items)
+                            }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Visible card owns retry and error UI. */ }
+                    catch (_: LinkageError) { /* Visible card owns retry and error UI. */ }
+                }
             }
+            if (!valid()) return@withForegroundPrefetch
+            val viewers = _momentViewers.value[moment.id].orEmpty()
+            val profiles = (viewers + _friends.value).associateBy { it.uid }
+            val people = (_momentReactionSnapshots.value[moment.id].orEmpty().map { it.uid } +
+                viewers.map { it.uid }).distinct().take(3).mapNotNull { profiles[it] }
+            prefetchVisibleAvatars(people, avatarSizePx)
         }
     }
 

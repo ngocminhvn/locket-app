@@ -546,7 +546,8 @@ internal fun OwnMomentActivityBar(
     viewModel: LocketViewModel,
     moment: Moment,
     ambientPalette: AmbientPalette? = null,
-    visible: Boolean = true
+    visible: Boolean = true,
+    interactionEnabled: Boolean = visible
 ) {
     val visibility = animateFloatAsState(if (visible) 1f else 0f,
         animationSpec = tween(120), label = "moment activity visibility")
@@ -605,16 +606,19 @@ internal fun OwnMomentActivityBar(
     val emojis = reactionsByPerson.values.flatten().sortedByDescending { it.createdAt }.map { it.emoji }.distinct().take(if (pollVotes.isEmpty()) 3 else 2)
     val knownEmpty = reactionCurrent && reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
         !reactionError && errors[moment.id] == null && moment.id !in loading
+    // The chip can reuse a previously confirmed empty snapshot while realtime reconnects.
+    val chipEmpty = reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
+        !reactionError && errors[moment.id] == null
     if (showViews && !moment.isLocal) {
         Box(Modifier.fillMaxWidth().height(MomentActivityBarHeight)
             .graphicsLayer { alpha = visibility.value }, contentAlignment = Alignment.Center) {
-            Row(Modifier.clip(CircleShape).background(momentChromeTint(ambientPalette?.bottom, Color.White.copy(alpha = 0.10f)))
-                .animateContentSize(animationSpec = tween(180), alignment = Alignment.Center)
-                .clickable(enabled = visible) { open = true; viewModel.refreshMomentViews(moment) }
+            Row(Modifier.animateContentSize(animationSpec = tween(180), alignment = Alignment.Center)
+                .clip(CircleShape).background(momentChromeTint(ambientPalette?.bottom, Color.White.copy(alpha = 0.10f)))
+                .clickable(enabled = visible && interactionEnabled) { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActivitySparkles(if (unseen) LocketYellow else Color.White.copy(alpha = 0.8f))
-                Text(if (knownEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(if (chipEmpty) "Chưa có hoạt động nào!" else "Hoạt động", color = Color.White.copy(alpha = 0.78f), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
                 if (people.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
