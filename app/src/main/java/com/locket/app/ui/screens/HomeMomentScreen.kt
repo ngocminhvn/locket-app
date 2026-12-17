@@ -194,9 +194,10 @@ fun HomeMomentScreen(
 
             }
 
-            // A stable metadata slot, independent of caption type.
+            // Keep the measured slot unchanged so the photo and composer stay put.
+            // Move only the byline 8 dp closer to the photo.
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxWidth().height(44.dp).alpha(if (pinching) 0f else 1f),
+            Box(Modifier.fillMaxWidth().height(44.dp).offset(y = (-8).dp).alpha(if (pinching) 0f else 1f),
                 contentAlignment = Alignment.Center) {
                 if (currentMoment != null) MomentFeedByline(viewModel, currentMoment, currentUser.uid,
                     currentUser.displayName.ifBlank { currentUser.username }, isActive)

@@ -91,9 +91,18 @@ internal fun MomentFeedByline(viewModel: LocketViewModel, moment: Moment, owner:
                 containerColor = Color(0xFF383737), feedSenderUid = moment.userUid)
             Column(Modifier.weight(1f, fill = false)) {
                 Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.32.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val name = if (own) "Bạn" else sender.trim().substringBefore(' ')
-                Text(listOf(name, age).filter { it.isNotBlank() }.joinToString(" • "), color = Color.White.copy(alpha = 0.4f),
-                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val name = if (own) "Bạn" else sender.trim()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val tint = Color.White.copy(alpha = 0.4f)
+                    if (name.isNotBlank()) {
+                        Text(name, modifier = Modifier.weight(1f, fill = false), color = tint,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (age.isNotBlank()) {
+                        Text(if (name.isNotBlank()) " • $age" else age, color = tint,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
             }
             if (provider != null) ProviderLabel(provider, 16)
         }
@@ -104,7 +113,7 @@ internal fun MomentFeedByline(viewModel: LocketViewModel, moment: Moment, owner:
                 contentAlignment = Alignment.Center) {
                 AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = sender, uid = moment.userUid)
             }
-            Text(if (own) "Bạn" else sender.trim().substringBefore(' ').ifBlank { moment.userUid },
+            Text(if (own) "Bạn" else sender.trim().ifBlank { moment.userUid },
                 modifier = Modifier.weight(1f, fill = false), color = Color.White,
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val dateLabel = if (own && overlay?.kind != "music" && moment.timestampSeconds > 0L) {
