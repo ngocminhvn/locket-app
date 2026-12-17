@@ -116,7 +116,8 @@ internal fun ChatComposer(
     sendOnIme: Boolean = false,
     background: Brush = SolidColor(Color(0xFF1C1C1E)),
     chrome: Brush = SolidColor(Color.Transparent),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    groupStyle: Boolean = false
 ) {
     val shape = RoundedCornerShape(34.dp)
     Row(
@@ -125,14 +126,15 @@ internal fun ChatComposer(
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(shape).background(background)
             .border(0.5.dp, Color.White.copy(alpha = 0.055f), shape)
-            .heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 8.dp),
+            .heightIn(min = if (groupStyle) 54.dp else 60.dp)
+            .padding(horizontal = if (groupStyle) 24.dp else 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
-            textStyle = locketTextStyle(16.sp, 21.sp, FontWeight.Medium).copy(color = Color.White),
+            textStyle = locketTextStyle(16.sp, 21.sp, if (groupStyle) FontWeight.SemiBold else FontWeight.Medium).copy(color = Color.White),
             cursorBrush = SolidColor(Color.White),
             singleLine = false,
             minLines = 1,
@@ -144,7 +146,7 @@ internal fun ChatComposer(
                     if (value.isEmpty()) Text(
                         "Gửi tin nhắn...",
                         color = Color.White.copy(alpha = 0.60f),
-                        style = locketTextStyle(16.sp, 21.sp, FontWeight.Medium),
+                        style = locketTextStyle(16.sp, 21.sp, if (groupStyle) FontWeight.SemiBold else FontWeight.Medium),
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     inner()
@@ -152,7 +154,7 @@ internal fun ChatComposer(
             }
         )
         ChatComposerActions(value.isNotBlank(), showQuickEmojis, sending,
-            { onSendText(value) }, onQuickEmoji, onMoreEmojis)
+            { onSendText(value) }, onQuickEmoji, onMoreEmojis, groupStyle)
     }
 }
 
@@ -163,10 +165,12 @@ private fun ChatComposerActions(
     sending: Boolean,
     onSend: () -> Unit,
     onQuickEmoji: (String) -> Unit,
-    onMoreEmojis: () -> Unit
+    onMoreEmojis: () -> Unit,
+    groupStyle: Boolean
 ) {
+    val emojiSlot = if (groupStyle) 36.dp else 34.dp
     val width = animateDpAsState(
-        if (hasText) 36.dp else if (showQuickEmojis) 136.dp else 0.dp,
+        if (hasText) 36.dp else if (showQuickEmojis) emojiSlot * 4 else 0.dp,
         tween(150), label = "composer actions width"
     )
     val sendAlpha = animateFloatAsState(if (hasText) 1f else 0f, tween(150), label = "send alpha")
@@ -182,16 +186,17 @@ private fun ChatComposerActions(
     ) {
         if (showQuickEmojis && (!hasText || emojisVisible)) {
             Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true)
-                .width(136.dp).graphicsLayer { alpha = 1f - sendAlpha.value }) {
-                for (emoji in listOf("🔥", "💛", "😍")) {
-                    Box(Modifier.size(34.dp).clip(CircleShape)
+                .width(emojiSlot * 4).graphicsLayer { alpha = 1f - sendAlpha.value }) {
+                for (emoji in if (groupStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍")) {
+                    Box(Modifier.size(emojiSlot).clip(CircleShape)
                         .clickable(enabled = !hasText && !sending) { onQuickEmoji(emoji) },
                         contentAlignment = Alignment.Center) {
-                        Text(emoji, fontSize = 27.sp)
+                        Text(emoji, fontSize = if (groupStyle) 24.sp else 27.sp)
                     }
                 }
-                IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f))
+                IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(emojiSlot)) {
+                    Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f),
+                        modifier = Modifier.size(if (groupStyle) 25.dp else 24.dp))
                 }
             }
         }
@@ -276,15 +281,15 @@ internal fun NewChatMessagePill(listState: LazyListState, modifier: Modifier = M
 }
 
 
-internal fun formatChatTimestamp(createdAtMs: Long): String {
+internal fun formatChatTimestamp(createdAtMs: Long, timeFirst: Boolean = false): String {
     if (createdAtMs <= 0L) return ""
     val zone = java.time.ZoneId.systemDefault()
     val dateTime = java.time.Instant.ofEpochMilli(createdAtMs).atZone(zone)
     val today = java.time.LocalDate.now(zone)
     val time = dateTime.format(ChatClockFormat)
     return when (dateTime.toLocalDate()) {
-        today -> "Hôm nay, $time"
-        today.minusDays(1) -> "Hôm qua, $time"
+        today -> if (timeFirst) "$time Hôm nay" else "Hôm nay, $time"
+        today.minusDays(1) -> if (timeFirst) "$time Hôm qua" else "Hôm qua, $time"
         else -> "$time " + dateTime.format(if (dateTime.year == today.year) ChatMonthDayFormat else ChatFullDateFormat)
     }
 }
@@ -315,6 +320,8 @@ private val singleChatEmoji = Regex(
     "(?:[0-9#*]\\x{FE0F}?\\x{20E3}|[\\x{1F1E6}-\\x{1F1FF}]{2}|$EMOJI_PART(?:\\x{200D}$EMOJI_PART)*(?:[\\x{E0020}-\\x{E007E}]+\\x{E007F})?)"
 )
 
+internal fun isSingleChatEmoji(text: String): Boolean = singleChatEmoji.matches(text.trim())
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatMessageContent(
@@ -322,27 +329,28 @@ internal fun ChatMessageContent(
     own: Boolean,
     background: Color,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    groupStyle: Boolean = false
 ) {
-    val emojiOnly = singleChatEmoji.matches(text.trim())
+    val emojiOnly = isSingleChatEmoji(text)
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
     val shape = RoundedCornerShape(28.dp)
     val interaction = if (onLongClick != null) {
         Modifier.combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick)
     } else Modifier
     val surface = if (emojiOnly) {
-        Modifier.padding(horizontal = 4.dp)
+        Modifier.padding(horizontal = if (groupStyle) 2.dp else 4.dp)
     } else {
         Modifier.clip(shape).background(background)
             .then(if (own) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.06f), shape))
-            .padding(horizontal = 18.dp, vertical = 12.dp)
+            .padding(horizontal = if (groupStyle) 12.dp else 18.dp, vertical = if (groupStyle) 10.dp else 12.dp)
     }
     Text(
         text = if (emojiOnly) text.trim() else text,
         color = if (own) Color.Black else Color.White,
-        fontSize = if (emojiOnly) 56.sp else 16.sp,
-        lineHeight = if (emojiOnly) 60.sp else 21.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = if (emojiOnly) (if (groupStyle) 38.sp else 56.sp) else 16.sp,
+        lineHeight = if (emojiOnly) (if (groupStyle) 48.sp else 60.sp) else 21.sp,
+        fontWeight = if (groupStyle && !emojiOnly) FontWeight.SemiBold else FontWeight.Medium,
         softWrap = !emojiOnly,
         modifier = modifier.widthIn(max = maxWidth).then(interaction).then(surface)
     )

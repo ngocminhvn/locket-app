@@ -111,6 +111,7 @@ import com.locket.app.ui.components.rememberUnseenChatMessage
 import com.locket.app.ui.components.startsChatTimeBlock
 import com.locket.app.ui.components.formatChatTimestamp
 import com.locket.app.ui.components.chatRowSpacing
+import com.locket.app.ui.components.isSingleChatEmoji
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
@@ -250,19 +251,23 @@ private fun GroupMessageBubble(
     onLongClick: () -> Unit
 ) {
     if (moment == null || moment.thumbnailUrl.isBlank()) {
-        ChatMessageContent(text, own, background, modifier, onLongClick)
+        ChatMessageContent(text, own, if (own) Color.White else background, modifier, onLongClick, groupStyle = true)
         return
     }
     Column(modifier.widthIn(max = 260.dp), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        MediaAsyncImage(
-            moment.thumbnailUrl,
-            moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
-            Modifier.size(160.dp).clip(RoundedCornerShape(22.dp)).background(background)
-                .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick),
-            contentScale = ContentScale.Crop
-        )
-        if (text.isNotBlank()) ChatMessageContent(text, own, background, Modifier, onLongClick)
+        Box(Modifier.widthIn(max = 192.dp).fillMaxWidth().aspectRatio(1f)
+            .clip(RoundedCornerShape(28.dp)).background(background)
+            .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick)) {
+            MediaAsyncImage(
+                moment.thumbnailUrl,
+                moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
+                Modifier.matchParentSize(), contentScale = ContentScale.Crop
+            )
+            MomentCaption(moment, Modifier.align(Alignment.BottomCenter).padding(10.dp), compactGroupCard = true)
+        }
+        if (text.isNotBlank()) ChatMessageContent(text, own, if (own) Color.White else background,
+            Modifier, onLongClick, groupStyle = true)
     }
 }
 
@@ -406,7 +411,14 @@ internal fun GroupsBrowseDialog(
             "text" -> c.string("content").orEmpty()
             "userAddedToGroup" -> "${name(c.string("user_id"))} đã tham gia nhóm"
             "userRemovedFromGroup" -> "${name(c.string("user_id"))} đã rời nhóm"
-            "groupNameChanged" -> "Đã đổi tên nhóm: ${c.string("name").orEmpty()}"
+            "groupNameChanged" -> {
+                val actor = row.string("user_id")
+                val newName = c.string("name")
+                if (newName == null) "Đã đổi tên nhóm"
+                else if (actor == owner) "Bạn đã đổi tên nhóm thành $newName"
+                else if (actor != null) "${name(actor)} đã đổi tên nhóm thành $newName"
+                else "Đã đổi tên nhóm thành $newName"
+            }
             "groupImageChanged" -> "Đã thay đổi ảnh nhóm"
             else -> if (c.string("moment_id") != null) "Khoảnh khắc" else ""
         }
@@ -824,12 +836,13 @@ internal fun GroupsBrowseDialog(
                             }
 
                             Column(modifier = Modifier.fillMaxWidth().then(groupHeadMotion.modifierFor(m.string("id").orEmpty()))
-                                .padding(top = if (older == null) 0.dp else chatRowSpacing(sameSender, showTimestamp))) {
+                                .padding(top = if (older == null) 0.dp else if (sameSender && isSingleChatEmoji(messageText)) 10.dp
+                                     else chatRowSpacing(sameSender, showTimestamp))) {
                                 if (showTimestamp) {
                                     Text(
-                                        text = formatChatTimestamp(msgMs),
-                                        color = LocketTextDim,
-                                        fontSize = 12.sp,
+                                        text = formatChatTimestamp(msgMs, timeFirst = true),
+                                        color = Color.White.copy(alpha = 0.40f),
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier
@@ -840,8 +853,9 @@ internal fun GroupsBrowseDialog(
                                 if (system) {
                                     Text(
                                         text = text(m),
-                                        color = LocketTextDim,
-                                        fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.40f),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -985,7 +999,8 @@ internal fun GroupsBrowseDialog(
                         sending = busy,
                         showQuickEmojis = screen != "draft",
                         sendOnIme = true,
-                        background = groupComposerBrush
+                        background = groupComposerBrush,
+                        groupStyle = true
                     )
                 }
             }

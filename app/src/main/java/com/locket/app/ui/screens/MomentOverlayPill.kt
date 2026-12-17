@@ -107,7 +107,8 @@ internal fun OverlayReviewStar(fill: Float, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallback: String = moment.caption,
-    pollViewModel: com.locket.app.ui.LocketViewModel? = null, pollEnabled: Boolean = false) {
+    pollViewModel: com.locket.app.ui.LocketViewModel? = null, pollEnabled: Boolean = false,
+    compactGroupCard: Boolean = false) {
     val data = moment.overlay
     val spotifyUrl = remember(data) {
         data?.takeIf { it.kind == "music" }?.let { SpotifyCaptionSource.canonicalTrack(it.spotifyUrl) }
@@ -151,8 +152,35 @@ internal fun MomentCaption(moment: Moment, modifier: Modifier = Modifier, fallba
                 onVote = if (enabled) { emoji -> pollViewModel.voteMoment(moment, emoji) } else null, counts = counts,
                 partialCounts = (snapshots[moment.id]?.size ?: 0) >= 100)
         } else PollCaptionContent(data?.text.orEmpty(), poll, null, modifier)
+    } else if (compactGroupCard && data?.kind == "music") {
+        val title = remember(moment.overlaysJson, data) {
+            val payload = CaptionOverlays.obj(CaptionOverlays.obj(CaptionOverlays.first(moment.overlaysJson), "data"), "payload")
+            CaptionOverlays.string(payload, "song_title").take(4096)
+                .ifBlank { data.text.ifBlank { data.altText.ifBlank { fallback } } }
+        }
+        if (title.isNotBlank()) GroupCardMusicCaption(data, title, modifier.then(action))
     } else if (data != null || fallback.isNotBlank()) MomentOverlayPill(data, fallback, modifier.then(action), credits)
     if (musicOpen && data?.kind == "music") MomentMusicPreviewSheet(moment, onDismiss = { musicOpen = false })
+}
+
+// The group thumbnail has its own compact title-only music pill. The full
+// Moment, preview and history music styles are deliberately untouched.
+@Composable
+private fun GroupCardMusicCaption(data: CaptionOverlay, title: String, modifier: Modifier) {
+    val foreground = Color(data.foreground)
+    Row(modifier.clip(RoundedCornerShape(18.dp))
+        .background(captionMaterialBackground(data.blur.ifBlank { "ultra_thin" }))
+        .heightIn(min = 34.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (data.iconKind == "image" && data.iconData.startsWith("https://")) {
+            MediaAsyncImage(data.iconData, null, Modifier.size(16.dp).clip(RoundedCornerShape(2.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        } else {
+            Icon(Icons.Default.MusicNote, null, tint = foreground, modifier = Modifier.size(16.dp))
+        }
+        Text(title, color = foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    }
 }
 
 @Composable
