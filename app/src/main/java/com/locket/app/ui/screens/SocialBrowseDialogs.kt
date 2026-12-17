@@ -331,6 +331,7 @@ internal fun GroupsBrowseDialog(
     var message by remember(owner, id) { mutableStateOf("") }
     var revision by remember(owner) { mutableIntStateOf(0) }
     var busy by remember(owner) { mutableStateOf(false) }
+    var sendingMessage by remember(owner) { mutableStateOf(false) }
     var groupMenu by remember(owner, id) { mutableStateOf<Pair<JsonObject, Rect?>?>(null) }
     var deleteCandidate by remember(owner, id) { mutableStateOf<String?>(null) }
     var sendRecovery by remember(owner, id) { mutableStateOf<LocketViewModel.GroupSendRecovery?>(null) }
@@ -439,16 +440,20 @@ internal fun GroupsBrowseDialog(
             title = "Thao tác nhóm thất bại", onRetry = retry)
     }
 
-    fun write(endpoint: String, args: JsonObject, done: (JsonObject) -> Unit = {}) {
+    fun write(endpoint: String, args: JsonObject, messageSend: Boolean = false, done: (JsonObject) -> Unit = {}) {
         if (busy) return
         busy = true
+        if (messageSend) sendingMessage = true
         scope.launch {
             try {
                 api.groupCall(endpoint, args, owner).onSuccess { done(it) }
                     .onFailure { groupFailure(it.message) }
                 // Reconcile even when the acknowledgement is ambiguous.
                 revision++
-            } finally { busy = false }
+            } finally {
+                if (messageSend) sendingMessage = false
+                busy = false
+            }
         }
     }
 
@@ -499,7 +504,7 @@ internal fun GroupsBrowseDialog(
                     addProperty("content", content); addProperty("client_token", java.util.UUID.randomUUID().toString())
                     add("intensity", com.google.gson.JsonNull.INSTANCE)
                 })
-            }) { data ->
+            }, messageSend = true) { data ->
                 val created = data.obj("group")
                 val newId = created?.string("id")
                 if (created == null || newId == null) groupFailure("Chưa xác nhận được nhóm mới; hãy tải lại")
@@ -508,6 +513,7 @@ internal fun GroupsBrowseDialog(
         } else {
             val active = id ?: return
             busy = true
+            sendingMessage = true
             scope.launch {
                 try {
                     viewModel.sendGroupText(owner, active, content).onSuccess {
@@ -517,7 +523,10 @@ internal fun GroupsBrowseDialog(
                         else groupFailure(it.message)
                     }
                     revision++
-                } finally { busy = false }
+                } finally {
+                    sendingMessage = false
+                    busy = false
+                }
             }
         }
     }
@@ -1015,7 +1024,8 @@ internal fun GroupsBrowseDialog(
                             keyboardController?.hide()
                             showEmojiSheet = true
                         },
-                        sending = busy,
+                        sending = sendingMessage,
+                        actionsBlocked = busy,
                         showQuickEmojis = screen != "draft",
                         sendOnIme = true,
                         background = groupComposerBrush,

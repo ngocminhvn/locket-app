@@ -134,7 +134,8 @@ internal fun ChatComposer(
     chrome: Brush = SolidColor(Color.Transparent),
     modifier: Modifier = Modifier,
     compactStyle: Boolean = false,
-    quickEmojis: List<String> = if (compactStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍")
+    quickEmojis: List<String> = if (compactStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍"),
+    actionsBlocked: Boolean = sending
 ) {
     val shape = RoundedCornerShape(34.dp)
     Row(
@@ -157,7 +158,7 @@ internal fun ChatComposer(
             minLines = 1,
             maxLines = if (sendOnIme) 3 else 5,
             keyboardOptions = KeyboardOptions(imeAction = if (sendOnIme) ImeAction.Send else ImeAction.Default),
-            keyboardActions = KeyboardActions(onSend = { if (!sending && value.isNotBlank()) onSendText(value) }),
+            keyboardActions = KeyboardActions(onSend = { if (!sending && !actionsBlocked && value.isNotBlank()) onSendText(value) }),
             decorationBox = { inner ->
                 Box {
                     if (value.isEmpty()) Text(
@@ -170,7 +171,7 @@ internal fun ChatComposer(
                 }
             }
         )
-        ChatComposerActions(value.isNotBlank(), showQuickEmojis, sending,
+        ChatComposerActions(value.isNotBlank(), showQuickEmojis, sending, actionsBlocked,
             { onSendText(value) }, onQuickEmoji, onMoreEmojis, compactStyle, quickEmojis)
     }
 }
@@ -180,6 +181,7 @@ private fun ChatComposerActions(
     hasText: Boolean,
     showQuickEmojis: Boolean,
     sending: Boolean,
+    actionsBlocked: Boolean,
     onSend: () -> Unit,
     onQuickEmoji: (String) -> Unit,
     onMoreEmojis: () -> Unit,
@@ -209,19 +211,19 @@ private fun ChatComposerActions(
                 .width(emojiSlot * 4).graphicsLayer { alpha = 1f - sendAlpha.value }) {
                 for (emoji in quickEmojis.take(3)) {
                     Box(Modifier.size(emojiSlot).clip(CircleShape)
-                        .clickable(enabled = !hasText && !sending) { onQuickEmoji(emoji) },
+                        .clickable(enabled = !hasText && !sending && !actionsBlocked) { onQuickEmoji(emoji) },
                         contentAlignment = Alignment.Center) {
                         Text(emoji, fontSize = if (compactStyle) 24.sp else 27.sp)
                     }
                 }
-                IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(emojiSlot)) {
+                IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending && !actionsBlocked, modifier = Modifier.size(emojiSlot)) {
                     Icon(Icons.Outlined.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f),
                         modifier = Modifier.size(if (compactStyle) 25.dp else 24.dp))
                 }
             }
         }
         if (showSend || sendVisible) {
-            IconButton(onClick = onSend, enabled = hasText && !sending,
+            IconButton(onClick = onSend, enabled = hasText && !sending && !actionsBlocked,
                 modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                     .size(36.dp).graphicsLayer { alpha = sendAlpha.value }) {
                 Box(Modifier.size(28.dp).clip(CircleShape)
