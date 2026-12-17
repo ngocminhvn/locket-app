@@ -1,12 +1,5 @@
 package com.locket.app.ui.components
 
-import android.animation.ValueAnimator
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,16 +18,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -48,54 +33,6 @@ import com.locket.app.ui.theme.LocketSpacing
 import com.locket.app.ui.theme.LocketTheme
 import com.locket.app.ui.theme.LocketYellow
 import com.locket.app.ui.theme.locketTextStyle
-import kotlinx.coroutines.delay
-
-/**
- * Draw-phase skeleton shimmer matching the original 1,800 ms cycle,
- * gated by [ValueAnimator.areAnimatorsEnabled] and a timeout so stuck loads
- * do not animate indefinitely.
- */
-@Composable
-internal fun Modifier.locketShimmer(
-    baseColor: Color = Color.White.copy(alpha = 0.08f),
-    highlightColor: Color = Color.White.copy(alpha = 0.18f),
-    timeoutMs: Long = 8_000L,
-    onTimeout: (() -> Unit)? = null
-): Modifier {
-    val active = LocalTabMediaActive.current
-    var timedOut by remember { mutableStateOf(false) }
-    LaunchedEffect(active, timeoutMs) {
-        if (!active) return@LaunchedEffect
-        timedOut = false
-        delay(timeoutMs)
-        timedOut = true
-        onTimeout?.invoke()
-    }
-    if (!active || timedOut || !ValueAnimator.areAnimatorsEnabled()) {
-        return background(baseColor)
-    }
-    val transition = rememberInfiniteTransition(label = "locket-shimmer")
-    val progress by transition.animateFloat(
-        initialValue = -1f,
-        targetValue = 2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "locket-shimmer-progress"
-    )
-    return drawBehind {
-        val width = size.width
-        val height = size.height
-        val startX = width * progress
-        val brush = Brush.linearGradient(
-            colors = listOf(baseColor, highlightColor, baseColor),
-            start = Offset(startX, 0f),
-            end = Offset(startX + width * 0.8f, height * 0.4f)
-        )
-        drawRect(brush)
-    }
-}
 
 /**
  * Shared empty state following original Locket proportions (100 dp icon @ 0.8 alpha,

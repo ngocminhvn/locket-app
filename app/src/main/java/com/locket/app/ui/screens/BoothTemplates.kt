@@ -358,9 +358,10 @@ internal fun BoothTemplatePicker(selected: BoothTemplate?, onSelect: (BoothTempl
                 })
         }
     }
-    if (templates == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-    else if (error) Text("Không đọc được danh sách khung.", style = MaterialTheme.typography.bodySmall,
+    if (error) Text("Không đọc được danh sách khung.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)
+    else if (templates == null) Text("Đang tải khung…", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable

@@ -1,7 +1,6 @@
 package com.locket.app.ui.screens
 
 import com.locket.app.ui.components.LocketMicroMotion
-import com.locket.app.ui.components.locketShimmer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithCache
@@ -156,8 +155,15 @@ fun HistoryScreen(
     val historyLoading by viewModel.ownHistoryLoading.collectAsStateWithLifecycle()
     val historyHasMore by viewModel.ownHistoryHasMore.collectAsStateWithLifecycle()
     val historyError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
-    var shimmerTimedOut by remember(historyError, historyHasMore) { mutableStateOf(false) }
+    var historyLoadTimedOut by remember(historyError, historyHasMore) { mutableStateOf(false) }
     val coveredThrough by viewModel.displayOwnCoveredThrough.collectAsStateWithLifecycle()
+    // One timeout for the visible history, rather than a timer/animation for every cell.
+    LaunchedEffect(canLoad, currentUser.uid, historyHasMore, historyError, coveredThrough, historyLoadTimedOut) {
+        if (canLoad && currentUser.uid.isNotBlank() && historyHasMore && historyError == null && !historyLoadTimedOut) {
+            kotlinx.coroutines.delay(8_000L)
+            historyLoadTimedOut = true
+        }
+    }
     var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
     var viewingOrigin by remember(currentUser.uid) { mutableStateOf<Rect?>(null) }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
@@ -289,7 +295,7 @@ fun HistoryScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
         ) {
-            if (historyError != null || shimmerTimedOut) {
+            if (historyError != null || historyLoadTimedOut) {
                 item(key = "history-error") {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         com.locket.app.ui.components.FailureDetails(
@@ -297,7 +303,7 @@ fun HistoryScreen(
                             color = LocketRed,
                             fontSize = 13.sp,
                             onRetry = {
-                                shimmerTimedOut = false
+                                historyLoadTimedOut = false
                                 viewModel.loadOwnHistory()
                             }
                         )
@@ -306,7 +312,7 @@ fun HistoryScreen(
             }
             // Month Cards
             items(calendarMonths, key = { "${it.year}-${it.month}" }) { monthData ->
-                val monthLoading = historyHasMore && historyError == null && !shimmerTimedOut &&
+                val monthLoading = historyHasMore &&
                     (coveredThrough == null || coveredThrough!! >= monthStart(monthData, zone))
                 val month = java.time.YearMonth.of(monthData.year, monthData.month)
                 val playRewind: () -> Unit = { rewindMonth = month }
@@ -316,7 +322,6 @@ fun HistoryScreen(
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     isLoading = monthLoading,
-                    onLoadingTimeout = { shimmerTimedOut = true },
                     onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
@@ -781,7 +786,6 @@ private fun MonthCardDynamic(
     birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
     isLoading: Boolean = false,
-    onLoadingTimeout: (() -> Unit)? = null,
     onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
@@ -912,7 +916,7 @@ private fun MonthCardDynamic(
                                     CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
                                 }
                                 future -> Box(Modifier.fillMaxSize().clip(shape).background(dayColor))
-                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).locketShimmer(onTimeout = onLoadingTimeout))
+                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).background(Color.White.copy(alpha = 0.08f)))
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
                             // Decoration only: never intercept the Moment or capture tap.

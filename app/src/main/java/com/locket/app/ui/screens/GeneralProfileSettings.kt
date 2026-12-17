@@ -111,7 +111,6 @@ internal fun GeneralProfileSettings(viewModel: LocketViewModel, displayName: Str
                         if (kind == "phone" && codeSent) LocketInputField(code, { code = it.filter(Char::isDigit).take(8) },
                             label = { Text("Mã xác nhận SMS") }, enabled = !busy, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     error?.let { com.locket.app.ui.components.FailureDetails(it, color = LocketRed, fontSize = 13.sp) }
                 }
             },

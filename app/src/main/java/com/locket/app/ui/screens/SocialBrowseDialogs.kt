@@ -1023,10 +1023,7 @@ internal fun GroupsBrowseDialog(
                     )
                 }
             }
-            // Sending must not insert a progress row or resize the composer.
-            // Keep busy/acknowledgement handling and failure recovery intact.
-            if (busy && screen != "chat" && screen != "draft")
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
+            // Busy operations keep the existing layout; errors and confirmations are handled separately.
         }
     }
 
