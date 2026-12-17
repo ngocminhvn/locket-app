@@ -148,7 +148,7 @@ internal suspend fun LocketXApiClient.fetchConversations(userUid: String, resolv
     try {
         check(userUid == getUid() && ensureFreshToken() && userUid == getUid()) { "Chưa đăng nhập" }
         val token = checkNotNull(getToken())
-        val url = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$userUid/conversations".toHttpUrl()
+        val url = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$userUid/conversations".toHttpUrl()
         val conversations = linkedMapOf<String, Conversation>()
         val seenTokens = hashSetOf<String>()
         var pageToken: String? = null
@@ -238,7 +238,7 @@ internal suspend fun LocketXApiClient.fetchChatMessages(conversationId: String, 
     }
     val myUid = getUid() ?: ""
     try {
-        val urlBuilder = StringBuilder("$LocketXApiClient.FIRESTORE_BASE_URL/conversations/$conversationId/messages?pageSize=${pageSize.coerceIn(1, 100)}&orderBy=created_at%20desc")
+        val urlBuilder = StringBuilder("${LocketXApiClient.FIRESTORE_BASE_URL}/conversations/$conversationId/messages?pageSize=${pageSize.coerceIn(1, 100)}&orderBy=created_at%20desc")
         if (!pageToken.isNullOrBlank()) {
             urlBuilder.append("&pageToken=").append(URLEncoder.encode(pageToken, "UTF-8"))
         }

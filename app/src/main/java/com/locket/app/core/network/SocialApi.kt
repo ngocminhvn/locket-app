@@ -22,7 +22,7 @@ internal suspend fun LocketXApiClient.fetchFriends(userUid: String, cached: List
 
     try {
         // Query Firestore collection users/{uid}/friends
-        val url = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$userUid/friends"
+        val url = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$userUid/friends"
         val req = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $token")
@@ -312,7 +312,7 @@ internal suspend fun LocketXApiClient.fetchIncomingFriendRequests(): Result<List
     }
 
     try {
-        val url = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$uid/incoming_friend_requests"
+        val url = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$uid/incoming_friend_requests"
         val req = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $token")
@@ -635,7 +635,7 @@ internal suspend fun LocketXApiClient.fetchBlockedUsers(): Result<List<com.locke
     }
 
     try {
-        val url = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$uid/blocked_users"
+        val url = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$uid/blocked_users"
         val req = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $token")

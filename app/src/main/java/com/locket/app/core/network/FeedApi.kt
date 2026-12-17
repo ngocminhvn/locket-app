@@ -184,7 +184,7 @@ internal suspend fun LocketXApiClient.fetchHistoryPage(pageToken: HistoryCursor?
         if (token.isNullOrBlank() || uid.isNullOrBlank()) {
             return@withContext Result.failure(IllegalStateException("Chưa đăng nhập"))
         }
-        val url = "$LocketXApiClient.FIRESTORE_HISTORY_URL/history/$uid:runQuery"
+        val url = "${LocketXApiClient.FIRESTORE_HISTORY_URL}/history/$uid:runQuery"
         val query = JsonObject().apply {
             add("from", gson.toJsonTree(listOf(mapOf("collectionId" to "entries"))))
             if (ownOnly || !friendUid.isNullOrBlank()) add("where", gson.toJsonTree(mapOf("fieldFilter" to mapOf(

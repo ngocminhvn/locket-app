@@ -13,7 +13,7 @@ import com.locket.app.core.network.LocketXApiClient.AuthResult
 
 internal suspend fun LocketXApiClient.signInWithEmail(email: String, pass: String): AuthResult = withContext(Dispatchers.IO) {
     try {
-        val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$LocketXApiClient.FIREBASE_API_KEY"
+        val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${LocketXApiClient.FIREBASE_API_KEY}"
         val json = JsonObject().apply {
             addProperty("email", email)
             addProperty("password", pass)
@@ -94,7 +94,7 @@ internal suspend fun LocketXApiClient.checkVerificationCode(phone: String, code:
 
 internal fun LocketXApiClient.exchangeCustomToken(customToken: String): AuthResult {
     try {
-        val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=$LocketXApiClient.FIREBASE_API_KEY"
+        val url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${LocketXApiClient.FIREBASE_API_KEY}"
         val json = JsonObject().apply {
             addProperty("token", customToken)
             addProperty("returnSecureToken", true)
@@ -232,7 +232,7 @@ internal suspend fun LocketXApiClient.refreshIdTokenUnlocked(owner: String, curr
             .add("refresh_token", refreshToken)
             .build()
         val request = Request.Builder()
-            .url("https://securetoken.googleapis.com/v1/token?key=$LocketXApiClient.FIREBASE_API_KEY")
+            .url("https://securetoken.googleapis.com/v1/token?key=${LocketXApiClient.FIREBASE_API_KEY}")
             .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
             .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
             .post(formBody)

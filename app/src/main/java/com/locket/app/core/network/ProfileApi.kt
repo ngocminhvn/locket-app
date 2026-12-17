@@ -57,7 +57,7 @@ internal suspend fun LocketXApiClient.fetchUserProfile(userUid: String): Result<
         }
 
         // Fallback: Firestore document users/{uid}
-        val firestoreUrl = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$userUid"
+        val firestoreUrl = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$userUid"
         val req = Request.Builder()
             .url(firestoreUrl)
             .addHeader("Authorization", "Bearer $token")
@@ -113,7 +113,7 @@ internal suspend fun LocketXApiClient.fetchAccountDetails(): Result<AccountDetai
         val token = getToken().orEmpty()
         val payload = JsonObject().apply { addProperty("idToken", token) }
         val req = Request.Builder()
-            .url("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$LocketXApiClient.FIREBASE_API_KEY")
+            .url("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${LocketXApiClient.FIREBASE_API_KEY}")
             .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
             .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
@@ -129,7 +129,7 @@ internal suspend fun LocketXApiClient.fetchAccountDetails(): Result<AccountDetai
         var birthday: Int? = null
         var phone = optString(account, "phoneNumber").ifBlank { null }
         var email = optString(account, "email").ifBlank { null }
-        val profileRequest = Request.Builder().url("$LocketXApiClient.FIRESTORE_BASE_URL/users/$uid")
+        val profileRequest = Request.Builder().url("${LocketXApiClient.FIRESTORE_BASE_URL}/users/$uid")
             .addHeader("Authorization", "Bearer $token").get().build()
         client.newCall(profileRequest).execute().use { response ->
             if (response.isSuccessful) {
@@ -212,7 +212,7 @@ internal fun LocketXApiClient.lookupEmailVerified(idToken: String): Boolean? {
     return try {
         val payload = JsonObject().apply { addProperty("idToken", idToken) }
         val req = Request.Builder()
-            .url("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$LocketXApiClient.FIREBASE_API_KEY")
+            .url("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${LocketXApiClient.FIREBASE_API_KEY}")
             .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
             .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
@@ -235,7 +235,7 @@ internal fun LocketXApiClient.sendVerificationEmail(idToken: String): Result<Uni
             addProperty("idToken", idToken)
         }
         val req = Request.Builder()
-            .url("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$LocketXApiClient.FIREBASE_API_KEY")
+            .url("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${LocketXApiClient.FIREBASE_API_KEY}")
             .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
             .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
             .post(payload.toString().toRequestBody("application/json".toMediaType())).build()
@@ -288,7 +288,7 @@ internal suspend fun LocketXApiClient.fetchOwnBirthday(owner: String): Result<In
     try {
         check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
         val token = checkNotNull(getToken())
-        val request = Request.Builder().url("$LocketXApiClient.FIRESTORE_BASE_URL/users/$owner")
+        val request = Request.Builder().url("${LocketXApiClient.FIRESTORE_BASE_URL}/users/$owner")
             .addHeader("Authorization", "Bearer $token").get().build()
         val birthday = client.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "Không tải được ngày sinh" }
@@ -522,7 +522,7 @@ internal suspend fun LocketXApiClient.uploadProfilePicture(imageBytes: ByteArray
     }
     try {
         val encodedPath = "users%2F$uid%2Fpublic%2Fprofile_pic.jpg"
-        val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/$LocketXApiClient.STORAGE_BUCKET/o?uploadType=media&name=$encodedPath"
+        val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/${LocketXApiClient.STORAGE_BUCKET}/o?uploadType=media&name=$encodedPath"
         val request = Request.Builder()
             .url(uploadUrl)
             .addHeader("Authorization", "Bearer $token")
@@ -535,7 +535,7 @@ internal suspend fun LocketXApiClient.uploadProfilePicture(imageBytes: ByteArray
         if (response.isSuccessful) {
             val json = gson.fromJson(respStr, JsonObject::class.java)
             val downloadTokens = json.get("downloadTokens")?.asString ?: ""
-            val publicUrl = "https://firebasestorage.googleapis.com/v0/b/$LocketXApiClient.STORAGE_BUCKET/o/$encodedPath?alt=media&token=$downloadTokens"
+            val publicUrl = "https://firebasestorage.googleapis.com/v0/b/${LocketXApiClient.STORAGE_BUCKET}/o/$encodedPath?alt=media&token=$downloadTokens"
             UploadResult(success = true, downloadUrl = publicUrl)
         } else {
             UploadResult(false, errorMessage = momentResponseDiagnostic("locket-img/profile", response.code, respStr, "Upload ảnh đại diện thất bại"))
@@ -561,7 +561,7 @@ internal suspend fun LocketXApiClient.fetchUserProfileFromDoc(uid: String): Frie
     if (token.isNullOrBlank()) return null
     val startedAt = nameNow()
     return try {
-        val url = "$LocketXApiClient.FIRESTORE_BASE_URL/users/$uid"
+        val url = "${LocketXApiClient.FIRESTORE_BASE_URL}/users/$uid"
         val req = Request.Builder()
             .url(url)
             .addHeader("Authorization", "Bearer $token")

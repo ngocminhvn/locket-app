@@ -1,3 +1,3 @@
-Build Dev: feature-first architecture refactor and LocketX rename, Pages legacy APK filename fix
-Base: ec05465f8b17b1af48e6f74318158a27f195d68f
+Build Dev: fix companion-constant string templates broken by API client split
+Base: 39a88b665ee8da3225706372a74430a99c2adc97
 Requested: 2026-12-18

@@ -51,7 +51,7 @@ internal suspend fun LocketXApiClient.uploadMomentThumbnail(
     try {
         val md5Hex = file.inputStream().use(::thumbnailMd5)
         if (getUid() != expectedUid) return@withContext UploadResult(false, errorMessage = "Phiên đăng nhập đã thay đổi")
-        val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/$LocketXApiClient.STORAGE_BUCKET/o?uploadType=media&name=$encodedPath"
+        val uploadUrl = "https://firebasestorage.googleapis.com/v0/b/${LocketXApiClient.STORAGE_BUCKET}/o?uploadType=media&name=$encodedPath"
         val contentType = checkNotNull(mime)
         val body = file.asRequestBody(contentType.toMediaType())
         val request = Request.Builder()
@@ -68,7 +68,7 @@ internal suspend fun LocketXApiClient.uploadMomentThumbnail(
                 val json = gson.fromJson(respStr, JsonObject::class.java)
                 val downloadTokens = optString(json, "downloadTokens").substringBefore(',')
                 if (downloadTokens.isBlank()) return@withContext UploadResult(false, errorMessage = "Storage không trả URL ảnh")
-                val publicUrl = "https://firebasestorage.googleapis.com/v0/b/$LocketXApiClient.STORAGE_BUCKET/o/$encodedPath?alt=media&token=$downloadTokens"
+                val publicUrl = "https://firebasestorage.googleapis.com/v0/b/${LocketXApiClient.STORAGE_BUCKET}/o/$encodedPath?alt=media&token=$downloadTokens"
                 UploadResult(
                     success = true,
                     downloadUrl = publicUrl,
@@ -186,7 +186,7 @@ internal suspend fun LocketXApiClient.postMoment(
     }
 
     try {
-        val url = "$LocketXApiClient.FUNCTIONS_BASE_URL/postMomentV2"
+        val url = "${LocketXApiClient.FUNCTIONS_BASE_URL}/postMomentV2"
         val innerData = JsonObject().apply {
             addProperty("thumbnail_url", thumbnailUrl)
             if (caption.caption.isNotBlank()) addProperty("caption", caption.caption)
