@@ -255,7 +255,6 @@ internal fun rememberMomentReviewSlots(
     var selected by remember(bitmap, selfUid) { mutableStateOf(listOfNotNull(replyToFriend?.uid).filter { it != selfUid }.toSet()) }
     var text by remember(bitmap) { mutableStateOf("") }
     var location by remember(bitmap) { mutableStateOf("") }
-    var weather by remember(bitmap) { mutableStateOf(CaptionLocationData.recentWeather()?.label.orEmpty()) }
     var fetchingCaption by remember(bitmap) { mutableStateOf<CaptionKind?>(null) }
     var permissionTarget by remember(bitmap) { mutableStateOf<CaptionKind?>(null) }
     var rating by remember(bitmap) { mutableFloatStateOf(0f) }
@@ -271,7 +270,9 @@ internal fun rememberMomentReviewSlots(
     var locationPicker by remember(bitmap) { mutableStateOf(false) }
     var locationPickerFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var locationFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
-    var weatherData by remember(bitmap) { mutableStateOf<CaptionWeather?>(CaptionLocationData.recentWeather()) }
+    var weatherData by remember(bitmap, selfUid) { mutableStateOf<CaptionWeather?>(null) }
+    val weatherOverlay = remember(weatherData) { weatherData?.overlay() }
+    val weatherPreview = remember(weatherOverlay) { com.locket.app.model.CaptionOverlays.decode(weatherOverlay) }
     var sheet by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
     var pickedPreset by remember(bitmap, selfUid) { mutableStateOf<DecorativePreset?>(null) }
@@ -368,7 +369,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.REVIEW -> if (rating == 0f) "" else "★${formatReviewRating(rating)}" +
             reviewComment.trim().takeIf { it.isNotEmpty() }?.let { " - $it" }.orEmpty()
         CaptionKind.LOCATION -> location.trim().let { if (it.isBlank()) "" else "📍 $it" }
-        CaptionKind.WEATHER -> weather.trim()
+        CaptionKind.WEATHER -> weatherPreview?.text.orEmpty()
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
         CaptionKind.COLOR_PALETTE -> paletteColors?.getOrNull(2).orEmpty()
@@ -403,7 +404,7 @@ internal fun rememberMomentReviewSlots(
                     add("location_coords", com.google.gson.JsonArray().apply { add(fix.latitude); add(fix.longitude) })
                 })
             }
-            CaptionKind.WEATHER -> weatherData?.overlay()
+            CaptionKind.WEATHER -> weatherOverlay
             CaptionKind.MUSIC -> music?.overlay()
             CaptionKind.POLL -> o.makePoll(pollQuestion, pollLeft, pollRight)
             CaptionKind.COLOR_PALETTE -> paletteColors?.takeIf { it.size == 5 }?.let { colors ->
@@ -437,6 +438,7 @@ internal fun rememberMomentReviewSlots(
     fun refreshCaption(k: CaptionKind) {
         if (fetchingCaption != null) return
         fetchingCaption = k
+        if (k == CaptionKind.WEATHER) weatherData = null
         scope.launch {
             try {
                 val fix = CaptionLocationData.currentLocation(context)
@@ -446,9 +448,7 @@ internal fun rememberMomentReviewSlots(
                         locationFix = fix
                     }
                     CaptionKind.WEATHER -> {
-                        val data = CaptionLocationData.weather(fix)
-                        weatherData = data
-                        weather = data.label
+                        weatherData = CaptionLocationData.weather(fix, selfUid)
                     }
                     else -> Unit
                 }
@@ -500,8 +500,18 @@ internal fun rememberMomentReviewSlots(
             if (k == CaptionKind.LOCATION) openLocationPicker() else refreshCaption(k)
         }
         else {
+            if (k == CaptionKind.WEATHER) weatherData = null
             permissionTarget = k
             locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        }
+    }
+
+    // Swiping to the weather page is an explicit selection too. Do not fetch for
+    // precomposed neighbor pages or automatically prompt for location permission.
+    LaunchedEffect(pager.settledPage, selfUid) {
+        if (pages.getOrNull(pager.settledPage) == CaptionKind.WEATHER &&
+            weatherData == null && CaptionLocationData.hasPermission(context)) {
+            requestCaption(CaptionKind.WEATHER)
         }
     }
 
@@ -568,7 +578,8 @@ internal fun rememberMomentReviewSlots(
     }
 
     val paletteReady = kind != CaptionKind.COLOR_PALETTE || (paletteColors?.size ?: 0) == 5
-    val canSend = paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val weatherReady = kind != CaptionKind.WEATHER || (weatherOverlay != null && fetchingCaption != kind && permissionTarget != kind)
+    val canSend = weatherReady && paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
     val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
     // Tapping Send while the photo is still processing queues
     // the send instead of doing nothing: it fires the moment
@@ -577,7 +588,9 @@ internal fun rememberMomentReviewSlots(
     // discards the queue with this composition.
     var pendingSend by remember(bitmap) { mutableStateOf(false) }
     fun performSend() {
-        if (!paletteReady) return
+        if (!paletteReady || !weatherReady) return
+        val selectedOverlay = overlay(kind)
+        if (kind == CaptionKind.WEATHER && selectedOverlay == null) return
         val recipients = when {
             streakRecovery -> emptyList()
             selfOnly || selectedGroupId != null -> emptyList()
@@ -585,12 +598,15 @@ internal fun rememberMomentReviewSlots(
             else -> selected.toList()
         }
         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-            com.google.gson.JsonArray().apply { overlay(kind)?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+            com.google.gson.JsonArray().apply { selectedOverlay?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
     }
     LaunchedEffect(pendingSend, kind, paletteColors) {
         if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 5 } == true) {
             pendingSend = false
         }
+    }
+    LaunchedEffect(pendingSend, kind, weatherReady) {
+        if (pendingSend && kind == CaptionKind.WEATHER && !weatherReady) pendingSend = false
     }
     LaunchedEffect(pendingSend, canSend, editingText) {
         if (pendingSend && canSend && !editingText) {
@@ -685,7 +701,8 @@ internal fun rememberMomentReviewSlots(
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                             )
                         } else {
-                            val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
+                            val data = if (item == CaptionKind.WEATHER) weatherPreview
+                                else com.locket.app.model.CaptionOverlays.decode(overlay(item))
                             val tap: () -> Unit = {
                                 when (item) {
                                     CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
@@ -762,8 +779,8 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 MomentSendButton(
-                    enabled = !editingText && !imeVisible && (canSend || preparingMedia),
-                    normalAppearance = canSend || preparingMedia || isPosting,
+                    enabled = !editingText && !imeVisible && (canSend || (preparingMedia && weatherReady)),
+                    normalAppearance = canSend || (preparingMedia && weatherReady) || isPosting,
                     posting = isPosting || pendingSend,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
                     onClick = { if (preparingMedia) pendingSend = true else performSend() }
