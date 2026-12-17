@@ -1,5 +1,7 @@
 package com.locket.app.ui.screens
 
+import com.locket.app.ui.components.ChatSendGlyph
+
 
 
 import com.locket.app.ui.components.photoRequest
@@ -521,13 +523,12 @@ private fun MomentReplyDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     val canSend = message.isNotBlank() && !sending
-                    val sendTint by rememberLocketStateColor(if (canSend) LocketYellow else Color.White.copy(alpha = 0.16f))
+                    val sendTint by rememberLocketStateColor(if (canSend || sending) LocketYellow else Color.White.copy(alpha = 0.16f))
                     Box(Modifier.size(28.dp).clip(CircleShape)
                         .background(sendTint)
                         .clickable(enabled = canSend, onClick = onSend),
                         contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color(0xFF242422),
-                            modifier = Modifier.size(18.dp))
+                        ChatSendGlyph(sending, Color(0xFF242422), Modifier.size(18.dp))
                     }
                 }
             }

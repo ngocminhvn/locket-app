@@ -1,5 +1,6 @@
 package com.locket.app.ui.components
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -51,6 +53,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.ui.theme.locketTextStyle
+
+/** Keep the same measured bounds and crossfade only the glyph during a send. */
+@Composable
+internal fun ChatSendGlyph(sending: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    Crossfade(targetState = sending, modifier = modifier, animationSpec = tween(120),
+        label = "chat send feedback") { pending ->
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (pending) CircularProgressIndicator(
+                modifier = Modifier.fillMaxSize().padding(2.dp),
+                color = tint, strokeWidth = 2.dp, trackColor = Color.Transparent
+            ) else Icon(Icons.Default.ArrowUpward, "Gửi", tint = tint, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
 
 /** Both chat windows reserve the larger keyboard/navigation inset, never their sum. */
 @Composable
@@ -171,11 +187,13 @@ private fun ChatComposerActions(
     quickEmojis: List<String>
 ) {
     val emojiSlot = if (compactStyle) 36.dp else 34.dp
+    // A cleared draft must not replace the send button before server acknowledgement.
+    val showSend = hasText || sending
     val width = animateDpAsState(
-        if (hasText) 36.dp else if (showQuickEmojis) emojiSlot * 4 else 0.dp,
+        if (showSend) 36.dp else if (showQuickEmojis) emojiSlot * 4 else 0.dp,
         tween(150), label = "composer actions width"
     )
-    val sendAlpha = animateFloatAsState(if (hasText) 1f else 0f, tween(150), label = "send alpha")
+    val sendAlpha = animateFloatAsState(if (showSend) 1f else 0f, tween(150), label = "send alpha")
     val sendVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value > 0f } }
     val emojisVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value < 1f } }
     Box(
@@ -186,7 +204,7 @@ private fun ChatComposerActions(
         }.clipToBounds(),
         contentAlignment = Alignment.CenterEnd
     ) {
-        if (showQuickEmojis && (!hasText || emojisVisible)) {
+        if (showQuickEmojis && (!showSend || emojisVisible)) {
             Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                 .width(emojiSlot * 4).graphicsLayer { alpha = 1f - sendAlpha.value }) {
                 for (emoji in quickEmojis.take(3)) {
@@ -202,14 +220,14 @@ private fun ChatComposerActions(
                 }
             }
         }
-        if (hasText || sendVisible) {
+        if (showSend || sendVisible) {
             IconButton(onClick = onSend, enabled = hasText && !sending,
                 modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                     .size(36.dp).graphicsLayer { alpha = sendAlpha.value }) {
                 Box(Modifier.size(28.dp).clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.9f)),
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color.Black, modifier = Modifier.size(20.dp))
+                    ChatSendGlyph(sending, Color.Black, Modifier.size(20.dp))
                 }
             }
         }

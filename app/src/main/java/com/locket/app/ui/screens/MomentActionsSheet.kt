@@ -16,6 +16,8 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,6 +68,8 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
     val iconBackground = ambientOverlayColor(base, Color(0xFF414141), 0.16f)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    // The save job belongs to the screen lifecycle, not the disappearing sheet.
+    val saveScope = LocalLifecycleOwner.current.lifecycleScope
     val video = !moment.videoUrl.isNullOrBlank()
     // Storage paths carry the original format; do not label PNG/WebP bytes as JPEG.
     val extension = if (video) "mp4" else when (
@@ -104,19 +108,38 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
     fun execute(target: ShareTarget) {
         if (busy) return
         if (target.action in listOf("hide", "report", "block", "delete")) { close { onAction(target.action) }; return }
+        if (target.action == "save" && Build.VERSION.SDK_INT >= 29) {
+            busy = true
+            error = null
+            val appContext = context.applicationContext
+            close {
+                saveScope.launch {
+                    var file: File? = null
+                    try {
+                        val downloaded = downloadMoment(appContext, moment, filename)
+                        file = downloaded
+                        saveMomentToGallery(appContext, downloaded, mime, filename, video)
+                        Toast.makeText(appContext, if (video) "Đã lưu video" else "Đã lưu ảnh", Toast.LENGTH_SHORT).show()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) {
+                        com.locket.app.ui.components.reportFailure(
+                            e.localizedMessage ?: "Không lưu được khoảnh khắc",
+                            title = if (video) "Lưu video thất bại" else "Lưu ảnh thất bại")
+                    } finally { file?.delete() }
+                }
+                onDismiss()
+            }
+            return
+        }
         busy = true; error = null
         scope.launch {
             try {
                 val file = downloadMoment(context, moment, filename)
                 if (target.action == "save") {
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        saveMomentToGallery(context, file, mime, filename, video)
-                        file.delete()
-                        Toast.makeText(context, if (video) "Đã lưu video" else "Đã lưu ảnh", Toast.LENGTH_SHORT).show()
-                    } else {
-                        pending = file
-                        documentPicker.launch(filename)
-                    }
+                    // Android 8/9 needs the document picker to remain registered
+                    // until the user chooses the destination.
+                    pending = file
+                    documentPicker.launch(filename)
                 } else {
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
                     val intent = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
