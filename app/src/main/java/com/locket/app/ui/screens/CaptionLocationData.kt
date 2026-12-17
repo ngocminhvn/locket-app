@@ -137,7 +137,7 @@ internal object CaptionLocationData {
                 .addQueryParameter("latitude", location.latitude.toString())
                 .addQueryParameter("longitude", location.longitude.toString())
                 .addQueryParameter("localityLanguage", "vi").build()
-            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            client.newCall(Request.Builder().url(url).build()).awaitCaptionResponse { response ->
                 check(response.isSuccessful) { "Dịch vụ tra cứu địa danh tạm thời không khả dụng. Hãy thử lại." }
                 val json = JSONObject(response.body?.string() ?: error("Thiếu dữ liệu địa danh"))
                 readAreaName(json) ?: error("Không tìm thấy tên khu vực. Hãy thử lại ở nơi có tín hiệu vị trí tốt hơn.")
@@ -152,13 +152,13 @@ internal object CaptionLocationData {
             .addQueryParameter("lang", "vi").build()
         client.newCall(Request.Builder().url(url)
             .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app/issues)")
-            .build()).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val props = JSONObject(response.body?.string() ?: return@withContext null)
+            .build()).awaitCaptionResponse { response ->
+            if (!response.isSuccessful) return@awaitCaptionResponse null
+            val props = JSONObject(response.body?.string() ?: return@awaitCaptionResponse null)
                 .optJSONArray("features")?.optJSONObject(0)?.optJSONObject("properties")
-                ?: return@withContext null
+                ?: return@awaitCaptionResponse null
             val name = props.optString("name").trim()
-            if (name.isNotBlank() && name.any { it.isLetter() }) return@withContext name
+            if (name.isNotBlank() && name.any { it.isLetter() }) return@awaitCaptionResponse name
             val street = listOf(props.optString("housenumber"), props.optString("street"))
                 .map { it.trim() }.filter { it.isNotBlank() }.joinToString(" ")
             val city = listOf(props.optString("district"), props.optString("city"))

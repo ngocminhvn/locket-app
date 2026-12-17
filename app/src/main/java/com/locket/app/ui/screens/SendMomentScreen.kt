@@ -272,7 +272,6 @@ internal fun rememberMomentReviewSlots(
     var locationFix by remember(bitmap) { mutableStateOf<android.location.Location?>(null) }
     var weatherData by remember(bitmap, selfUid) { mutableStateOf<CaptionWeather?>(null) }
     val weatherOverlay = remember(weatherData) { weatherData?.overlay() }
-    val weatherPreview = remember(weatherOverlay) { com.locket.app.model.CaptionOverlays.decode(weatherOverlay) }
     var sheet by remember { mutableStateOf(false) }
     var customOpen by remember { mutableStateOf(false) }
     var pickedPreset by remember(bitmap, selfUid) { mutableStateOf<DecorativePreset?>(null) }
@@ -369,7 +368,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.REVIEW -> if (rating == 0f) "" else "★${formatReviewRating(rating)}" +
             reviewComment.trim().takeIf { it.isNotEmpty() }?.let { " - $it" }.orEmpty()
         CaptionKind.LOCATION -> location.trim().let { if (it.isBlank()) "" else "📍 $it" }
-        CaptionKind.WEATHER -> weatherPreview?.text.orEmpty()
+        CaptionKind.WEATHER -> weatherData?.label.orEmpty()
         CaptionKind.TIME -> time
         CaptionKind.MUSIC -> music?.label.orEmpty()
         CaptionKind.COLOR_PALETTE -> paletteColors?.getOrNull(2).orEmpty()
@@ -383,7 +382,7 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.LIBRARY_SELECTION -> pickedPreset?.label ?: pickedCustom?.text.orEmpty()
     }
 
-    fun overlay(k: CaptionKind): com.google.gson.JsonObject? {
+    fun buildOverlay(k: CaptionKind): com.google.gson.JsonObject? {
         val label = value(k)
         if (label.isBlank()) return null
         fun preset(id: String, text: String, emoji: String, colors: List<String>, color: String) =
@@ -424,6 +423,34 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.NIGHT -> preset("caption:goodnight", "Goodnight", "🌙", listOf("#370C6F", "#575CD4"), "#FFFFFFE6")
             CaptionKind.LIBRARY_SELECTION -> pickedPreset?.overlay() ?: pickedCustom?.overlay()
         }
+    }
+
+    val snapshotTEXT = remember(text) { CaptionSnapshot(buildOverlay(CaptionKind.TEXT)) }
+    val snapshotREVIEW = remember(rating, reviewComment) { CaptionSnapshot(buildOverlay(CaptionKind.REVIEW)) }
+    val snapshotLOCATION = remember(location, locationFix) { CaptionSnapshot(buildOverlay(CaptionKind.LOCATION)) }
+    val snapshotWEATHER = remember(weatherOverlay) { CaptionSnapshot(buildOverlay(CaptionKind.WEATHER)) }
+    val snapshotMUSIC = remember(music) { CaptionSnapshot(buildOverlay(CaptionKind.MUSIC)) }
+    val snapshotTIME = remember(time, captureDate) { CaptionSnapshot(buildOverlay(CaptionKind.TIME)) }
+    val snapshotCOLOR_PALETTE = remember(paletteColors) { CaptionSnapshot(buildOverlay(CaptionKind.COLOR_PALETTE)) }
+    val snapshotPOLL = remember(pollQuestion, pollLeft, pollRight) { CaptionSnapshot(buildOverlay(CaptionKind.POLL)) }
+    val snapshotSTREAK = remember(streak) { CaptionSnapshot(buildOverlay(CaptionKind.STREAK)) }
+    val snapshotLIBRARY_SELECTION = remember(pickedPreset, pickedCustom) { CaptionSnapshot(buildOverlay(CaptionKind.LIBRARY_SELECTION)) }
+    val decorativeSnapshots = remember {
+        listOf(CaptionKind.PARTY, CaptionKind.OOTD, CaptionKind.MISS, CaptionKind.MORNING, CaptionKind.NIGHT)
+            .associateWith { CaptionSnapshot(buildOverlay(it)) }
+    }
+    fun snapshot(k: CaptionKind): CaptionSnapshot = when (k) {
+        CaptionKind.TEXT -> snapshotTEXT
+        CaptionKind.REVIEW -> snapshotREVIEW
+        CaptionKind.LOCATION -> snapshotLOCATION
+        CaptionKind.WEATHER -> snapshotWEATHER
+        CaptionKind.MUSIC -> snapshotMUSIC
+        CaptionKind.TIME -> snapshotTIME
+        CaptionKind.COLOR_PALETTE -> snapshotCOLOR_PALETTE
+        CaptionKind.POLL -> snapshotPOLL
+        CaptionKind.STREAK -> snapshotSTREAK
+        CaptionKind.LIBRARY_SELECTION -> snapshotLIBRARY_SELECTION
+        else -> decorativeSnapshots.getValue(k)
     }
 
     fun showSelectedCaption() {
@@ -578,8 +605,10 @@ internal fun rememberMomentReviewSlots(
     }
 
     val paletteReady = kind != CaptionKind.COLOR_PALETTE || (paletteColors?.size ?: 0) == 5
-    val weatherReady = kind != CaptionKind.WEATHER || (weatherOverlay != null && fetchingCaption != kind && permissionTarget != kind)
-    val canSend = weatherReady && paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
+    val selectedCaption = snapshot(kind)
+    val captionReady = (kind == CaptionKind.TEXT || selectedCaption.overlay != null) &&
+        fetchingCaption != kind && permissionTarget != kind
+    val canSend = captionReady && paletteReady && !videoPreparing && cropReady && recipientsReady && (videoFile != null || previewBitmap != null) && !previewFailed && !isPosting && !saving && !pager.isScrollInProgress && fetchingCaption != kind && permissionTarget != kind && (selfUid.isNotBlank() && (sendAll || selfOnly || selected.isNotEmpty() || groups.any { it.id == selectedGroupId }))
     val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
     // Tapping Send while the photo is still processing queues
     // the send instead of doing nothing: it fires the moment
@@ -588,9 +617,7 @@ internal fun rememberMomentReviewSlots(
     // discards the queue with this composition.
     var pendingSend by remember(bitmap) { mutableStateOf(false) }
     fun performSend() {
-        if (!paletteReady || !weatherReady) return
-        val selectedOverlay = overlay(kind)
-        if (kind == CaptionKind.WEATHER && selectedOverlay == null) return
+        if (!canSend) return
         val recipients = when {
             streakRecovery -> emptyList()
             selfOnly || selectedGroupId != null -> emptyList()
@@ -598,15 +625,15 @@ internal fun rememberMomentReviewSlots(
             else -> selected.toList()
         }
         onSend(if (kind == CaptionKind.TEXT) text.trim() else "", recipients,
-            com.google.gson.JsonArray().apply { selectedOverlay?.let { add(it) } }.toString(), selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
+            selectedCaption.wireJson, selfOnly, selfUid, if (streakRecovery) null else selectedGroupId)
     }
     LaunchedEffect(pendingSend, kind, paletteColors) {
         if (pendingSend && kind == CaptionKind.COLOR_PALETTE && paletteColors?.size?.let { it < 5 } == true) {
             pendingSend = false
         }
     }
-    LaunchedEffect(pendingSend, kind, weatherReady) {
-        if (pendingSend && kind == CaptionKind.WEATHER && !weatherReady) pendingSend = false
+    LaunchedEffect(pendingSend, kind, captionReady) {
+        if (pendingSend && !captionReady && kind != CaptionKind.COLOR_PALETTE) pendingSend = false
     }
     LaunchedEffect(pendingSend, canSend, editingText) {
         if (pendingSend && canSend && !editingText) {
@@ -701,8 +728,7 @@ internal fun rememberMomentReviewSlots(
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                             )
                         } else {
-                            val data = if (item == CaptionKind.WEATHER) weatherPreview
-                                else com.locket.app.model.CaptionOverlays.decode(overlay(item))
+                            val data = snapshot(item).preview
                             val tap: () -> Unit = {
                                 when (item) {
                                     CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
@@ -779,8 +805,8 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 MomentSendButton(
-                    enabled = !editingText && !imeVisible && (canSend || (preparingMedia && weatherReady)),
-                    normalAppearance = canSend || (preparingMedia && weatherReady) || isPosting,
+                    enabled = !editingText && !imeVisible && (canSend || (preparingMedia && (captionReady || kind == CaptionKind.COLOR_PALETTE))),
+                    normalAppearance = canSend || (preparingMedia && (captionReady || kind == CaptionKind.COLOR_PALETTE)) || isPosting,
                     posting = isPosting || pendingSend,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
                     onClick = { if (preparingMedia) pendingSend = true else performSend() }

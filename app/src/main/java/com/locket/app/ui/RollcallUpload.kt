@@ -55,8 +55,10 @@ internal class RollcallUploadJob(
         owner: String,
         weekOfYear: Int,
         year: Int,
+        beforePost: suspend () -> Unit,
         onProgress: (String, Float) -> Unit
     ): Result<Unit> {
+        if (postAttempted) return Result.failure(IllegalStateException("Chưa xác nhận lần đăng Rollcall trước"))
         val totalSteps = photos.size * 2 + 1
         var completed = uploadedUrls.size
         fun progress(label: String) {
@@ -76,7 +78,6 @@ internal class RollcallUploadJob(
                 }
             }
             progress("Đang đăng Rollcall…")
-            postAttempted = true
             val items = photos.mapIndexed { index, photo ->
                 LocketApiClient.RollcallItemUpload(
                     mainUrl = checkNotNull(uploadedUrls["$index:main"]),
@@ -86,6 +87,8 @@ internal class RollcallUploadJob(
                     height = photo.height
                 )
             }
+            postAttempted = true
+            beforePost()
             api.postRollcall(owner, weekOfYear, year, items).getOrThrow()
             posted = true
             onProgress("Đã đăng Rollcall", 1f)
@@ -99,7 +102,7 @@ internal class RollcallUploadJob(
 
     /** Delete uploaded-but-unposted objects, then the local renditions. */
     suspend fun discard(api: LocketApiClient, owner: String) {
-        if (!posted) {
+        if (!posted && !postAttempted) {
             for ((key, _) in uploadedUrls.toList()) {
                 val index = key.substringBefore(':').toIntOrNull() ?: continue
                 val rendition = key.substringAfter(':')

@@ -32,7 +32,7 @@ internal data class CustomCaption(
     val colors: List<String> = listOf("#6B21A8", "#BE185D", "#1D4ED8")
 ) {
     val valid: Boolean get() = text.isNotBlank() && foreground.matches(captionHex) &&
-        colors.take(background.colorCount).all { it.matches(captionHex) }
+        colors.size >= background.colorCount && colors.take(background.colorCount).all { it.matches(captionHex) }
 
     fun overlay() = CaptionOverlays.make(
         "standard", text.trim(), textColor = foreground, maxLines = 4,

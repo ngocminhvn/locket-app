@@ -163,45 +163,7 @@ internal class MomentOutboxWorker(context: Context, params: WorkerParameters) :
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(active() && api.ensureFreshToken() && active()) { "Phiên đăng nhập không hợp lệ" }
-        val mediaId = item.mediaObjectId ?: newMediaObjectId().also {
-            item.mediaObjectId = it
-            withContext(Dispatchers.IO) { store.save(item) }
-        }
-        while (true) {
-            check(active()) { "Phiên đăng nhập đã thay đổi" }
-            when (mediaPhase(item.thumbnailUrl, item.md5, item.hasVideo, item.videoUrl)) {
-                MomentMediaPhase.THUMBNAIL -> {
-                    val upload = api.uploadMomentThumbnail(item.thumbnail, item.owner, mediaId)
-                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) {
-                        "Bước upload ảnh: " + com.locket.app.api.safeMomentDiagnostic(
-                            upload.errorMessage ?: "Storage không trả URL ảnh"
-                        )
-                    }
-                    item.md5 = checkNotNull(upload.md5)
-                    item.thumbnailUrl = upload.downloadUrl
-                }
-                MomentMediaPhase.VIDEO -> {
-                    val experimental = VideoUploadSettings.enabled(app)
-                    val source = AdaptiveVideoEncoding.prepare(app, checkNotNull(item.video), experimental)
-                    check(active()) { "Phiên đăng nhập đã thay đổi" }
-                    val hasSession = File(item.directory, "video-session.json").exists() ||
-                        File(item.directory, "video-session.json.bak").exists()
-                    val upload = if (experimental || hasSession) {
-                        api.uploadVideoResumable(source, item.owner, mediaId)
-                    } else {
-                        api.uploadMomentVideo(source, item.owner, mediaId)
-                    }
-                    check(upload.success && !upload.downloadUrl.isNullOrBlank()) {
-                        "Bước upload video: " + com.locket.app.api.safeMomentDiagnostic(
-                            upload.errorMessage ?: "Storage không trả URL video"
-                        )
-                    }
-                    item.videoUrl = upload.downloadUrl
-                }
-                MomentMediaPhase.READY_TO_POST -> break
-            }
-            withContext(Dispatchers.IO) { store.save(item) }
-        }
+        uploadMomentMedia(app, api, store, item, active)
         val session = app.sessionManager
         val today = java.time.LocalDate.now()
             .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)

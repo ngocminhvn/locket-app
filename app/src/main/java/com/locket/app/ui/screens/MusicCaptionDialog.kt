@@ -81,7 +81,7 @@ internal object SpotifyCaptionSource {
     suspend fun resolve(raw: String): CaptionMusic = withContext(Dispatchers.IO) {
         val url = canonicalTrack(raw) ?: error("Hãy dán liên kết bài hát Spotify, không phải album hoặc playlist.")
         val endpoint = "https://open.spotify.com/oembed".toHttpUrl().newBuilder().addQueryParameter("url", url).build()
-        client.newCall(Request.Builder().url(endpoint).build()).execute().use { response ->
+        client.newCall(Request.Builder().url(endpoint).build()).awaitCaptionResponse { response ->
             check(response.isSuccessful) { "Spotify không trả thông tin bài hát (HTTP ${response.code})" }
             val data = JSONObject(response.body?.string() ?: error("Thiếu dữ liệu Spotify"))
             val title = data.optString("title").trim()
@@ -100,7 +100,7 @@ internal object SpotifyCaptionSource {
     suspend fun enrich(music: CaptionMusic): CaptionMusic = withContext(Dispatchers.IO) {
         var result = music
         if ((result.artwork == null || result.artist.isBlank()) && result.spotifyUrl.isNotBlank()) {
-            runCatching { resolve(result.spotifyUrl) }.getOrNull()?.let { oembed ->
+            optionalCaptionLookup { resolve(result.spotifyUrl) }?.let { oembed ->
                 result = result.copy(
                     artwork = result.artwork ?: oembed.artwork,
                     artist = result.artist.ifBlank { oembed.artist }
@@ -108,7 +108,7 @@ internal object SpotifyCaptionSource {
             }
         }
         if (result.artwork == null || result.artist.isBlank() || result.previewUrl == null) {
-            runCatching { itunesLookup(result.title, result.artist) }.getOrNull()?.let { hit ->
+            optionalCaptionLookup { itunesLookup(result.title, result.artist) }?.let { hit ->
                 result = result.copy(
                     artwork = result.artwork ?: hit.artwork,
                     artist = result.artist.ifBlank { hit.artist },
@@ -120,7 +120,7 @@ internal object SpotifyCaptionSource {
         // Deezer (free, no key) is the only source here that carries ISRC.
         if (result.artwork == null || result.artist.isBlank() ||
             result.previewUrl == null || result.isrc == null) {
-            runCatching { deezerLookup(result.title, result.artist) }.getOrNull()?.let { hit ->
+            optionalCaptionLookup { deezerLookup(result.title, result.artist) }?.let { hit ->
                 result = result.copy(
                     artwork = result.artwork ?: hit.artwork,
                     artist = result.artist.ifBlank { hit.artist },
@@ -132,22 +132,22 @@ internal object SpotifyCaptionSource {
         result
     }
 
-    private fun deezerLookup(title: String, artist: String): CaptionMusic? {
+    private suspend fun deezerLookup(title: String, artist: String): CaptionMusic? {
         val term = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
         if (term.isBlank()) return null
         val endpoint = "https://api.deezer.com/search".toHttpUrl().newBuilder()
             .addQueryParameter("q", term)
             .addQueryParameter("limit", "5")
             .build()
-        client.newCall(Request.Builder().url(endpoint).build()).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val results = JSONObject(response.body?.string() ?: return null)
-                .optJSONArray("data") ?: return null
+        return client.newCall(Request.Builder().url(endpoint).build()).awaitCaptionResponse { response ->
+            if (!response.isSuccessful) return@awaitCaptionResponse null
+            val results = JSONObject(response.body?.string() ?: return@awaitCaptionResponse null)
+                .optJSONArray("data") ?: return@awaitCaptionResponse null
             val wantedTitle = title.trim().lowercase()
             for (i in 0 until results.length()) {
                 val item = results.optJSONObject(i) ?: continue
                 if (item.optString("title").trim().lowercase() != wantedTitle) continue
-                return CaptionMusic(
+                return@awaitCaptionResponse CaptionMusic(
                     spotifyUrl = "",
                     title = item.optString("title").trim(),
                     artist = item.optJSONObject("artist")?.optString("name")?.trim().orEmpty(),
@@ -157,11 +157,11 @@ internal object SpotifyCaptionSource {
                     isrc = item.optString("isrc").trim().takeIf { it.isNotBlank() }
                 )
             }
-            return null
+            return@awaitCaptionResponse null
         }
     }
 
-    private fun itunesLookup(title: String, artist: String): CaptionMusic? {
+    private suspend fun itunesLookup(title: String, artist: String): CaptionMusic? {
         val term = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
         if (term.isBlank()) return null
         val endpoint = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
@@ -169,10 +169,10 @@ internal object SpotifyCaptionSource {
             .addQueryParameter("entity", "song")
             .addQueryParameter("limit", "5")
             .build()
-        client.newCall(Request.Builder().url(endpoint).build()).execute().use { response ->
-            if (!response.isSuccessful) return null
-            val results = JSONObject(response.body?.string() ?: return null)
-                .optJSONArray("results") ?: return null
+        return client.newCall(Request.Builder().url(endpoint).build()).awaitCaptionResponse { response ->
+            if (!response.isSuccessful) return@awaitCaptionResponse null
+            val results = JSONObject(response.body?.string() ?: return@awaitCaptionResponse null)
+                .optJSONArray("results") ?: return@awaitCaptionResponse null
             val wantedTitle = title.trim().lowercase()
             for (i in 0 until results.length()) {
                 val item = results.optJSONObject(i) ?: continue
@@ -180,7 +180,7 @@ internal object SpotifyCaptionSource {
                 val artwork = item.optString("artworkUrl100")
                     .replace("100x100bb", "600x600bb")
                     .takeIf { it.startsWith("https://") }
-                return CaptionMusic(
+                return@awaitCaptionResponse CaptionMusic(
                     spotifyUrl = "",
                     title = item.optString("trackName").trim(),
                     artist = item.optString("artistName").trim(),
@@ -189,7 +189,7 @@ internal object SpotifyCaptionSource {
                     appleMusicUrl = item.optString("trackViewUrl").takeIf { it.startsWith("https://") }
                 )
             }
-            return null
+            return@awaitCaptionResponse null
         }
     }
 }

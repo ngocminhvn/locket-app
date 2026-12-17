@@ -63,7 +63,7 @@ internal object LocationCaptionCatalog {
                     .header("User-Agent", "LocketAndroid/1.0 (https://github.com/ngocminhvn/locket-app)")
                     .header("Accept", "application/geo+json, application/json")
                     .build()
-            ).execute().use { response ->
+            ).awaitCaptionResponse { response ->
                 if (!response.isSuccessful) {
                     throw PhotonHttpError(response.code, when (response.code) {
                         429, 503 -> "Dịch vụ địa điểm đang bận. Hãy thử lại sau."

@@ -3,10 +3,17 @@ package com.locket.app.ui.screens
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlin.math.*
 
 private data class PalettePoint(val rgb: Int, val weight: Int, val lab: DoubleArray)
-private fun linear(v: Int): Double { val x = v / 255.0; return if (x <= 0.04045) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4) }
+private val linearTable = DoubleArray(256) { v ->
+    val x = v / 255.0
+    if (x <= 0.04045) x / 12.92 else ((x + 0.055) / 1.055).pow(2.4)
+}
+private fun linear(v: Int): Double = linearTable[v]
 private fun srgb(v: Double): Int = ((if (v <= 0.0031308) v * 12.92 else 1.055 * v.pow(1.0 / 2.4) - 0.055) * 255).roundToInt().coerceIn(0, 255)
 private fun lab(rgb: Int): DoubleArray {
     val r = linear(rgb shr 16 and 255); val g = linear(rgb shr 8 and 255); val b = linear(rgb and 255)
@@ -26,19 +33,23 @@ private fun hueGroup(h: Float): Int = when { h < 20 || h >= 345 -> 0; h < 50 -> 
 /** Reference-inspired Oklab Lloyd clustering, deliberately capped at a 96x96 sample to
  * bound mobile work. No additional bitmap or network I/O, always returns five actual
  * colour representatives when any opaque-enough pixels exist. */
-internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
+internal suspend fun extractCaptionColors(bitmap: Bitmap): List<String> {
+    val coroutine = currentCoroutineContext()
     if (bitmap.isRecycled || bitmap.width < 1 || bitmap.height < 1) return emptyList()
     return try {
         val side = minOf(bitmap.width, bitmap.height)
         val left = (bitmap.width-side)/2; val top = (bitmap.height-side)/2
         val n = minOf(96, side)
         val histogram = linkedMapOf<Int, Int>()
-        for (y in 0 until n) for (x in 0 until n) {
+        for (y in 0 until n) {
+            coroutine.ensureActive()
+            for (x in 0 until n) {
             val pixel = bitmap.getPixel(left + ((x+0.5)*side/n).toInt().coerceAtMost(side-1),
                 top + ((y+0.5)*side/n).toInt().coerceAtMost(side-1))
             if (Color.alpha(pixel) < 13) continue
             val rgb = pixel and 0xffffff
             histogram[rgb] = (histogram[rgb] ?: 0) + 1
+            }
         }
         if (histogram.isEmpty()) return emptyList()
         val points = histogram.entries.map { PalettePoint(it.key, it.value, lab(it.key)) }
@@ -46,14 +57,17 @@ internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
         val seeds = mutableListOf(points.maxBy { it.weight }.lab.copyOf())
         val nearest = DoubleArray(points.size) { Double.MAX_VALUE }
         while (seeds.size < k) {
+            coroutine.ensureActive()
             val latest = seeds.last()
             for (i in points.indices) nearest[i] = minOf(nearest[i], distance(points[i].lab, latest))
             val next = points.indices.maxBy { nearest[it] }
             seeds.add(points[next].lab.copyOf())
         }
         val assignments = IntArray(points.size)
+        val sums = Array(k) { DoubleArray(4) }
         repeat(10) {
-            val sums = Array(k) { DoubleArray(4) }
+            coroutine.ensureActive()
+            sums.forEach { it.fill(0.0) }
             for (i in points.indices) {
                 val point = points[i]
                 var best = 0; var bestDistance = Double.MAX_VALUE
@@ -98,11 +112,13 @@ internal fun extractCaptionColors(bitmap: Bitmap): List<String> {
             }
             picked.add(next); pool.remove(next)
         }
-        val result = picked.sortedWith(compareBy<PalettePoint> { hue(it.rgb)[1] < 0.08f }
-            .thenBy { hueGroup(hue(it.rgb)[0]) }.thenBy { luminance(it.rgb) }
-            .thenBy { hue(it.rgb)[0] }.thenBy { it.rgb }).map { String.format(Locale.ROOT,"#%06X",it.rgb) }.toMutableList()
+        val hsv = picked.associate { it.rgb to hue(it.rgb) }
+        val result = picked.sortedWith(compareBy<PalettePoint> { hsv.getValue(it.rgb)[1] < 0.08f }
+            .thenBy { hueGroup(hsv.getValue(it.rgb)[0]) }.thenBy { luminance(it.rgb) }
+            .thenBy { hsv.getValue(it.rgb)[0] }.thenBy { it.rgb }).map { String.format(Locale.ROOT,"#%06X",it.rgb) }.toMutableList()
         while (result.isNotEmpty() && result.size < 5) result.add(result.last())
         result
-    } catch (_: IllegalArgumentException) { emptyList() }
+    } catch (e: CancellationException) { throw e }
+      catch (_: IllegalArgumentException) { emptyList() }
       catch (_: IllegalStateException) { emptyList() }
 }

@@ -1683,6 +1683,16 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         }
     }
 
+    // Keep a write-ahead guard even if the dialog or process is closed.
+    // The marker contains no media URL or authentication material.
+    val rollcallPostGuard = remember(context) {
+        context.getSharedPreferences("rollcall_post_guard", android.content.Context.MODE_PRIVATE)
+    }
+    val rollcallGuardKey = "$owner:$year:$week"
+    suspend fun clearRollcallGuard() = withContext(Dispatchers.IO) {
+        rollcallPostGuard.edit().remove(rollcallGuardKey).commit()
+    }
+
     fun discardUpload(then: () -> Unit = {}) {
         val job = uploadJob
         uploadJob = null
@@ -1725,6 +1735,16 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
         uploadMessage = null
         uploadTask = scope.launch {
             try {
+                if (rollcallPostGuard.getBoolean(rollcallGuardKey, false)) {
+                    val current = reconcileOwnPost()
+                    if (current != null) {
+                        clearRollcallGuard()
+                        finishUploadSuccess(current)
+                    } else {
+                        uploadError = "Chưa xác nhận lần đăng trước; không đăng lại để tránh trùng."
+                    }
+                    return@launch
+                }
                 val job = uploadJob ?: run {
                     val prepared = prepareRollcallPhotos(context, selectedPhotos) { label, fraction ->
                         uploadStage = label
@@ -1740,16 +1760,26 @@ internal fun RollcallBrowseDialog(viewModel: LocketViewModel, owner: String, fri
                         finishUploadSuccess(current)
                         return@launch
                     }
+                    uploadError = "Chưa xác nhận lần đăng trước; không đăng lại để tránh trùng."
+                    return@launch
                 }
-                val result = job.upload(viewModel.apiClient, owner, week, year) { label, fraction ->
+                val result = job.upload(viewModel.apiClient, owner, week, year, beforePost = {
+                    withContext(Dispatchers.IO) {
+                        check(rollcallPostGuard.edit().putBoolean(rollcallGuardKey, true).commit()) {
+                            "Không lưu được trạng thái đăng Rollcall"
+                        }
+                    }
+                }) { label, fraction ->
                     uploadStage = label
                     uploadProgress = 0.25f + fraction * 0.75f
                 }
                 result.onSuccess {
+                    clearRollcallGuard()
                     finishUploadSuccess(null)
                 }.onFailure { failure ->
                     if (job.postAttempted) {
                         reconcileOwnPost()?.let { current ->
+                            clearRollcallGuard()
                             finishUploadSuccess(current)
                             return@launch
                         }

@@ -60,7 +60,7 @@ internal object MusicCaptionCatalog {
             delay((1200L - (now() - lastRequest)).coerceAtLeast(0))
             lastRequest = now()
             val reply = withContext(Dispatchers.IO) {
-                client.newCall(request).execute().use { response ->
+                client.newCall(request).awaitCaptionResponse { response ->
                     Triple(response.code, response.header("Retry-After"), response.body?.string())
                 }
             }
@@ -128,7 +128,7 @@ internal object MusicCaptionCatalog {
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
         return withContext(Dispatchers.IO) {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitCaptionResponse { response ->
                 check(response.isSuccessful) { "Dịch vụ ánh xạ Spotify tạm thời không khả dụng." }
                 val rows = JSONArray(response.body?.string() ?: error("Thiếu dữ liệu Spotify"))
                 val requested = ids.associateBy { it.lowercase(Locale.ROOT) }
@@ -159,10 +159,10 @@ internal object MusicCaptionCatalog {
             .addQueryParameter("limit", "15")
             .build()
         client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
-            .execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val rows = JSONObject(response.body?.string() ?: return@withContext emptyList())
-                    .optJSONArray("results") ?: return@withContext emptyList()
+            .awaitCaptionResponse { response ->
+                if (!response.isSuccessful) return@awaitCaptionResponse emptyList()
+                val rows = JSONObject(response.body?.string() ?: return@awaitCaptionResponse emptyList())
+                    .optJSONArray("results") ?: return@awaitCaptionResponse emptyList()
                 (0 until rows.length()).mapNotNull { i ->
                     val row = rows.optJSONObject(i) ?: return@mapNotNull null
                     val title = row.optString("trackName").trim()
@@ -187,10 +187,10 @@ internal object MusicCaptionCatalog {
             .addQueryParameter("limit", "15")
             .build()
         client.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
-            .execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val rows = JSONObject(response.body?.string() ?: return@withContext emptyList())
-                    .optJSONArray("data") ?: return@withContext emptyList()
+            .awaitCaptionResponse { response ->
+                if (!response.isSuccessful) return@awaitCaptionResponse emptyList()
+                val rows = JSONObject(response.body?.string() ?: return@awaitCaptionResponse emptyList())
+                    .optJSONArray("data") ?: return@awaitCaptionResponse emptyList()
                 (0 until rows.length()).mapNotNull { i ->
                     val row = rows.optJSONObject(i) ?: return@mapNotNull null
                     val title = row.optString("title").trim()
