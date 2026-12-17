@@ -54,8 +54,13 @@ def filenames(name, manifest):
     assert manifest["status"] == name and manifest["versionName"] == version
     assert manifest["certificateSha256"].lower() == cert
     assert manifest["compression"] == "xz"
-    apk = f"LocketX-{version}.apk"
-    assert manifest["apkFile"] == apk and manifest["xzFile"] == apk + ".xz"
+    # Prior Pages manifests predate the LocketX rename and legitimately name
+    # Locket-<version>.apk; accept exactly that legacy name or the current
+    # one, and keep whichever filename the manifest actually carries so the
+    # untouched channel and old-file cleanup stay correct.
+    apk = manifest["apkFile"]
+    assert apk in (f"LocketX-{version}.apk", f"Locket-{version}.apk")
+    assert manifest["xzFile"] == apk + ".xz"
     return apk, apk + ".xz"
 
 def verify(name, manifest, folder):
