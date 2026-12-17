@@ -848,7 +848,7 @@ internal fun rememberMomentReviewSlots(
                         CaptionChip("Aa Văn bản") { close { choose(CaptionKind.TEXT) } }
                         CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketYellow) { close { choose(CaptionKind.REVIEW) } }
                         CaptionChip("Location", icon = Icons.Default.LocationOn) { close { choose(CaptionKind.LOCATION) } }
-                        CaptionChip("Weather", icon = Icons.Default.Cloud) { close { choose(CaptionKind.WEATHER) } }
+                        CaptionChip("Weather", weatherIcon = true) { close { choose(CaptionKind.WEATHER) } }
                         CaptionChip(time, clockIcon = true) { close { choose(CaptionKind.TIME) } }
                         if (streak > 0) CaptionChip(
                             streak.toString(), foreground = Color(0xFF1C1B1F),
@@ -1180,6 +1180,7 @@ private fun CaptionChip(
     iconTint: Color = Color.White.copy(alpha = 0.80f),
     gradient: Brush? = null,
     clockIcon: Boolean = false,
+    weatherIcon: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -1191,6 +1192,7 @@ private fun CaptionChip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (clockIcon) CaptionClockIcon(label, 23.sp)
+        else if (weatherIcon) CaptionWeatherIcon(com.locket.app.model.CaptionWeatherSymbol.CLOUD, 23.dp)
         else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
