@@ -918,7 +918,7 @@ internal fun GroupsBrowseDialog(
                     if (screen == "chat" && records.isEmpty()) {
                         Box(Modifier.align(Alignment.Center).padding(horizontal = 16.dp)) {
                             when (messageLoad) {
-                                LocketViewModel.SocialLoad.Loading -> CircularProgressIndicator(Modifier.size(28.dp))
+                                LocketViewModel.SocialLoad.Loading -> Unit
                                 LocketViewModel.SocialLoad.Failed -> TextButton(onClick = { revision++ }) {
                                     Text("Không tải được tin nhắn · Thử lại")
                                 }

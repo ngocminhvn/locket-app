@@ -127,7 +127,11 @@ fun ChatDetailScreen(
 
     val messages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val pending by viewModel.pendingChat.collectAsStateWithLifecycle()
-    val pendingHere = pending.filter { it.receiver == friend.uid && messages.none { message -> message.clientToken == it.token } }
+    // Unconfirmed sends remain in the outbox, not in the conversation UI.
+    val pendingHere = remember(pending, messages, friend.uid) {
+        val confirmedTokens = messages.mapNotNullTo(HashSet()) { it.clientToken }
+        pending.filter { it.receiver == friend.uid && it.acknowledged && !it.failed && it.token !in confirmedTokens }
+    }
     val isChatLoading by viewModel.isChatLoading.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
@@ -330,12 +334,7 @@ fun ChatDetailScreen(
                                     )
                                 }
                                 ChatMessageContent(text = draft.text, own = true, background = sentColor)
-                                when {
-                                    draft.failed -> ChatSendStatus("Lỗi", failed = true, onRetry = { viewModel.retryChatMessage(draft.token) })
-                                    !draft.acknowledged -> ChatSendStatus("Đang gửi…")
-                                    row.key == lastOutgoingKey -> ChatSendStatus("Đã gửi")
-                                    else -> Unit
-                                }
+                                if (row.key == lastOutgoingKey) ChatSendStatus("Đã gửi")
                             }
                         } else {
                             val msg = requireNotNull(row.message)

@@ -1018,7 +1018,7 @@ private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, mo
     BasicTextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = modifier.clip(CircleShape)
+        modifier = modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(18.dp))
             .background(captionMaterialBackground(if (text.isBlank()) null else "ultra_thin"))
             .heightIn(min = CaptionPillHeight)
             .padding(horizontal = 12.dp, vertical = 5.dp)

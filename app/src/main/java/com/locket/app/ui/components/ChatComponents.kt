@@ -200,7 +200,7 @@ private fun ChatComposerActions(
                 modifier = Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                     .size(36.dp).graphicsLayer { alpha = sendAlpha.value }) {
                 Box(Modifier.size(28.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (sending) 0.4f else 0.9f)),
+                    .background(Color.White.copy(alpha = 0.9f)),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color.Black, modifier = Modifier.size(20.dp))
                 }

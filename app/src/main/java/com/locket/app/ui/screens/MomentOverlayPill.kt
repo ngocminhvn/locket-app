@@ -198,13 +198,13 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     // Keep the newer music layout, including the empty music picker preview.
     val musicStyle = type == "music" || preserveMusicStyle
     val foreground = data?.let { Color(it.foreground) } ?: if (musicStyle) Color(0xE6FFFFFF) else Color.White
-    val shape = if (musicStyle) RoundedCornerShape(20.dp) else CircleShape
+    val shape = if (type == "streak") CircleShape else RoundedCornerShape(if (musicStyle) 20.dp else 18.dp)
     val contentPadding = if (musicStyle) Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp)
         else Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp)
     val review = type == "review"
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
-    val bounded = if (musicStyle) modifier.widthIn(max = 315.dp) else modifier
+    val bounded = modifier.widthIn(max = 315.dp)
     val surface = bounded.clip(shape).then(
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))

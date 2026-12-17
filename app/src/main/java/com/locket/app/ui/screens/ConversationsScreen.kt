@@ -203,7 +203,7 @@ fun ConversationsScreen(
                                 refreshScope.launch { viewModel.refreshConversations() }
                             }
                         }) { Text("Không tải được cuộc trò chuyện · Thử lại") }
-                        LocketViewModel.SocialLoad.Loading in states -> CircularProgressIndicator(Modifier.size(28.dp))
+                        LocketViewModel.SocialLoad.Loading in states -> Unit
                         else -> LocketEmptyState(
                             icon = Icons.Default.ChatBubbleOutline,
                             title = "Chưa có cuộc trò chuyện",

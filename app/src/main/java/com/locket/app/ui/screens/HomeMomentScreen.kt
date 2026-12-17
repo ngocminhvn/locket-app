@@ -526,9 +526,7 @@ private fun MomentReplyDialog(
                         .background(sendTint)
                         .clickable(enabled = canSend, onClick = onSend),
                         contentAlignment = Alignment.Center) {
-                        if (sending) CircularProgressIndicator(Modifier.size(15.dp),
-                            color = Color.White, strokeWidth = 2.dp)
-                        else Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color(0xFF242422),
+                        Icon(Icons.Default.ArrowUpward, "Gửi", tint = Color(0xFF242422),
                             modifier = Modifier.size(18.dp))
                     }
                 }
