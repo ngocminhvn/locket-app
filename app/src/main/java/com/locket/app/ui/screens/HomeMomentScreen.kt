@@ -7,6 +7,7 @@ import com.locket.app.ui.components.ChatSendGlyph
 import com.locket.app.ui.components.photoRequest
 import com.locket.app.ui.components.PhotoRequestPurpose
 import android.widget.Toast
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -537,13 +538,18 @@ private fun MomentReplyDialog(
 }
 
 
+internal val MomentActivityBarHeight = 58.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OwnMomentActivityBar(
     viewModel: LocketViewModel,
     moment: Moment,
-    ambientPalette: AmbientPalette? = null
+    ambientPalette: AmbientPalette? = null,
+    visible: Boolean = true
 ) {
+    val visibility = animateFloatAsState(if (visible) 1f else 0f,
+        animationSpec = tween(120), label = "moment activity visibility")
     val viewersByMoment by viewModel.momentViewers.collectAsStateWithLifecycle()
     val errors by viewModel.momentViewErrors.collectAsStateWithLifecycle()
     val loading by viewModel.momentViewsLoading.collectAsStateWithLifecycle()
@@ -600,9 +606,11 @@ internal fun OwnMomentActivityBar(
     val knownEmpty = reactionCurrent && reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
         !reactionError && errors[moment.id] == null && moment.id !in loading
     if (showViews && !moment.isLocal) {
-        Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(MomentActivityBarHeight)
+            .graphicsLayer { alpha = visibility.value }, contentAlignment = Alignment.Center) {
             Row(Modifier.clip(CircleShape).background(momentChromeTint(ambientPalette?.bottom, Color.White.copy(alpha = 0.10f)))
-                .clickable { open = true; viewModel.refreshMomentViews(moment) }
+                .animateContentSize(animationSpec = tween(180), alignment = Alignment.Center)
+                .clickable(enabled = visible) { open = true; viewModel.refreshMomentViews(moment) }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActivitySparkles(if (unseen) LocketYellow else Color.White.copy(alpha = 0.8f))
@@ -620,9 +628,9 @@ internal fun OwnMomentActivityBar(
             }
         }
     } else {
-        Spacer(Modifier.height(58.dp))
+        Spacer(Modifier.height(MomentActivityBarHeight))
     }
-    if (open && showViews) {
+    if (open && showViews && visible) {
         val sheetPalette = ambientPalette ?: rememberAmbientPalette(moment.thumbnailUrl, AmbientMode.HOME)
         ModalBottomSheet(onDismissRequest = { open = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

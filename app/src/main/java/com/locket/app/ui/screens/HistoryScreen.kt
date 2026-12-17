@@ -1290,7 +1290,9 @@ fun MemoryDetailDialog(
     val active = photos[pager.settledPage.coerceIn(0, photos.lastIndex)]
     val showViewCount by viewModel.showViewCount.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
-    val canShowActivity = showViewCount && currentUser.uid.isNotBlank() && active.userUid == currentUser.uid
+    // Reserve geometry for the whole viewer, not for the currently settled photo.
+    val reserveActivitySlot = showViewCount && currentUser.uid.isNotBlank()
+    val canShowActivity = reserveActivitySlot && active.userUid == currentUser.uid
     // Request just the settled moment; the existing Home activity component
     // reuses the same per-moment viewer cache and refreshes on opening.
     val mediaActive = LocalTabMediaActive.current
@@ -1331,7 +1333,7 @@ fun MemoryDetailDialog(
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth
                 // Reserve space for the activity chip above the filmstrip on compact displays.
-                val activityLimit = if (canShowActivity) (maxHeight - 320.dp).coerceAtLeast(1.dp) else maxHeight
+                val activityLimit = if (reserveActivitySlot) (maxHeight - 320.dp).coerceAtLeast(1.dp) else maxHeight
                 val photoSize = minOf(viewportWidth - 48.dp, maxHeight * 0.48f, activityLimit).coerceAtLeast(1.dp)
                 val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { photoSize.roundToPx().coerceAtLeast(1) }
                 val thumbnailPx = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.roundToPx() }
@@ -1366,7 +1368,7 @@ fun MemoryDetailDialog(
                     }
                 }
 
-                Column(Modifier.align(Alignment.Center).offset(y = (if (canShowActivity) -3 else -31).dp),
+                Column(Modifier.align(Alignment.Center).offset(y = (if (reserveActivitySlot) -3 else -31).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     var destinationBounds by remember { mutableStateOf<Rect?>(null) }
                     Box(Modifier.fillMaxWidth().height(photoSize).onGloballyPositioned { coordinates ->
@@ -1433,11 +1435,17 @@ fun MemoryDetailDialog(
                     // History uses the same capture-time row for every Moment audience.
                     // Group identity and music attribution belong to Feed, not this viewer.
                     Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    if (canShowActivity) {
-                        // Keep the slot fixed during swipes and zooms; never show another photo's viewers.
-                        if (!moving && !zoomActive && !share && !delete) {
-                            key(active.id) { OwnMomentActivityBar(viewModel, active, momentPalette) }
-                        } else Spacer(Modifier.height(56.dp))
+                    if (reserveActivitySlot) {
+                        // Do not remove the bar or change its height during a swipe.
+                        // The active Moment follows settledPage; keep its subscription
+                        // alive until that page changes and fade only the visible chip.
+                        Box(Modifier.fillMaxWidth().height(MomentActivityBarHeight),
+                            contentAlignment = Alignment.Center) {
+                            if (canShowActivity) {
+                                OwnMomentActivityBar(viewModel, active, momentPalette,
+                                    visible = !moving && !zoomActive && !share && !delete)
+                            }
+                        }
                     }
                 }
 
