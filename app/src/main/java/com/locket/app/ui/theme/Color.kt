@@ -77,3 +77,11 @@ internal fun momentChromeTint(
         alpha = alpha
     )
 }
+
+/** Camera chrome uses an sRGB lift to match the neutral reference without
+ * discarding the selected camera theme. These tones are not Moment tints. */
+internal fun cameraChromeTint(base: Color?, lift: Float, alpha: Float = 1f): Color {
+    val color = base ?: LocketBlack
+    fun channel(value: Float) = value + (1f - value) * lift
+    return Color(channel(color.red), channel(color.green), channel(color.blue), alpha)
+}

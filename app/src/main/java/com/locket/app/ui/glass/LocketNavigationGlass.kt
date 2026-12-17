@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.locket.app.ui.theme.LocketBlack
 import com.locket.app.ui.theme.ambientOverlayColor
+import com.locket.app.ui.theme.cameraChromeTint
 import com.locket.app.ui.theme.momentChromeTint
 import com.wexpa.liquidglass.GlassTabBarStyle
 import com.wexpa.liquidglass.Glass
@@ -25,12 +26,13 @@ private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
 // Use exactly the central bar's optical material and directional lighting.
 // Auxiliary actions get a restrained touch glow, without moving their bounds
 // or acting as draggable tab selectors.
-private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): GlassTabBarStyle {
+private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean, cameraChrome: Boolean = false): GlassTabBarStyle {
     val resolvedBase = base ?: LocketBlack
     val bar = navigationStyle.bar
     val pill = navigationStyle.pill
     val restingBar = bar.copy(
-        tint = ambientOverlayColor(resolvedBase, bar.tint, lift = 0.055f).copy(alpha = bar.tint.alpha),
+        tint = if (cameraChrome) cameraChromeTint(resolvedBase, lift = 0.12f, alpha = 0.80f)
+            else ambientOverlayColor(resolvedBase, bar.tint, lift = 0.055f).copy(alpha = bar.tint.alpha),
         tintLift = bar.tintLift * 0.30f,
         specular = bar.specular * 0.30f,
         edgeLight = bar.edgeLight * 0.30f,
@@ -39,7 +41,8 @@ private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean): Gl
         capFold = bar.capFold * 0.30f
     )
     val restingPill = pill.copy(
-        tint = lerp(pill.tint, resolvedBase.copy(alpha = pill.tint.alpha), 0.40f),
+        tint = if (cameraChrome) cameraChromeTint(resolvedBase, lift = 0.20f, alpha = 0.85f)
+            else lerp(pill.tint, resolvedBase.copy(alpha = pill.tint.alpha), 0.40f),
         tintLift = 0f
     )
     // Moment already has its own ambient lift. Preserve the existing flat
@@ -91,9 +94,12 @@ internal fun LocketGlassTabBar(
     modifier: Modifier = Modifier,
     ambientBase: Color? = null,
     strongAmbientTint: Boolean = false,
+    cameraChrome: Boolean = false,
     item: @Composable (index: Int, isSelected: Boolean) -> Unit
 ) {
-    val style = remember(ambientBase, strongAmbientTint) { ambientNavigationStyle(ambientBase, strongAmbientTint) }
+    val style = remember(ambientBase, strongAmbientTint, cameraChrome) {
+        ambientNavigationStyle(ambientBase, strongAmbientTint, cameraChrome)
+    }
     CompositionLocalProvider(LocalHapticFeedback provides SilentHapticFeedback) {
         com.wexpa.liquidglass.GlassTabBar(
             itemCount = itemCount,

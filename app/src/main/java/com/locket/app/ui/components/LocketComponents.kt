@@ -114,7 +114,7 @@ private fun Modifier.homeHeaderSurface(
     val fraction = feedFraction().coerceIn(0f, 1f)
     val base = ambientColor()
     val feedTint = momentChromeTint(base, Color.White.copy(alpha = 0.075f), lift = 0.055f)
-    drawRect(lerp(headerChromeTint(base), feedTint, fraction))
+    drawRect(lerp(com.locket.app.ui.theme.cameraChromeTint(base, lift = 0.105f), feedTint, fraction))
     val stroke = 0.8.dp.toPx()
     if (fraction < 1f && size.width > stroke && size.height > stroke) {
         val inset = stroke / 2f
@@ -375,7 +375,8 @@ fun FeedBottomBar(
             onSelected = selectTab,
             modifier = Modifier.weight(1f),
             ambientBase = ambientBase,
-            strongAmbientTint = strongAmbientTint
+            strongAmbientTint = strongAmbientTint,
+            cameraChrome = currentScreen == "camera" && !strongAmbientTint
         ) { index, isSelected ->
             val tint = if (isSelected) LocketTextWhite else inactive
             val label = when (index) {
