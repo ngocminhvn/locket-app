@@ -23,6 +23,10 @@ import com.locket.app.MainActivity
 import com.locket.app.api.LocketApiClient
 import com.locket.app.model.UploadCaption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,12 +47,32 @@ import java.util.concurrent.TimeUnit
  * - [gate] serializes this worker against the ViewModel drain, and both
  *   re-read the journal under the gate, so a job can never post twice.
  */
+internal enum class MomentSendOutcome { SENT, QUEUED }
+
+internal data class MomentOutboxUpdate(val item: StoredMomentUpload, val sent: Boolean, val canonicalId: String? = null)
+
 internal object MomentOutboxJob {
     private const val TAG = "moment_outbox"
     private const val OWNER = "owner"
     internal val gate = Mutex()
+    private data class ClaimKey(val owner: String, val id: Long)
+    private val foregroundClaims = ConcurrentHashMap<ClaimKey, CompletableDeferred<MomentSendOutcome>>()
+    private val _updates = MutableSharedFlow<MomentOutboxUpdate>(extraBufferCapacity = 32)
+    val updates = _updates.asSharedFlow()
 
-    fun schedule(context: Context, owner: String) {
+    fun claim(owner: String, id: Long): CompletableDeferred<MomentSendOutcome> =
+        CompletableDeferred<MomentSendOutcome>().also {
+            check(foregroundClaims.putIfAbsent(ClaimKey(owner, id), it) == null)
+        }
+
+    fun finish(owner: String, id: Long, outcome: MomentSendOutcome) {
+        foregroundClaims.remove(ClaimKey(owner, id))?.complete(outcome)
+    }
+
+    fun foregroundClaim(owner: String, id: Long) = foregroundClaims[ClaimKey(owner, id)]
+    fun publish(update: MomentOutboxUpdate) { _updates.tryEmit(update) }
+
+    fun schedule(context: Context, owner: String, newJob: Boolean = false) {
         if (owner.isBlank()) return
         val request = OneTimeWorkRequestBuilder<MomentOutboxWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -56,12 +80,16 @@ internal object MomentOutboxJob {
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30L, TimeUnit.SECONDS)
             .addTag(TAG)
             .build()
-        // KEEP: one pending drain per account is enough; it re-reads the
-        // whole journal, so jobs enqueued later are picked up too. If a
-        // drain is already running and a new job lands after its last read,
-        // the in-app drain or the next schedule call covers it.
-        WorkManager.getInstance(context.applicationContext)
-            .enqueueUniqueWork("$TAG:$owner", ExistingWorkPolicy.KEEP, request)
+        // Append only for newly accepted work, so an enqueue during the
+        // previous worker's last read cannot be stranded. Startup just ensures work.
+        try {
+            WorkManager.getInstance(context.applicationContext)
+                .enqueueUniqueWork("$TAG:$owner",
+                    if (newJob) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP, request)
+        } catch (e: Exception) {
+            // The disk journal is still authoritative; startup/manual retry can recover.
+            android.util.Log.w("LocketUpload", "Outbox scheduling failed: " + e.javaClass.simpleName)
+        }
     }
 
     fun cancel(context: Context, owner: String) {
@@ -114,37 +142,45 @@ internal class MomentOutboxWorker(context: Context, params: WorkerParameters) :
         )
         var retry = false
         // Snapshot ids first; each job is re-read fresh under the gate.
-        val ids = withContext(Dispatchers.IO) { store.read(owner).map { it.id } }
+        val ids = MomentOutboxJob.gate.withLock {
+            if (!active()) emptyList()
+            else withContext(Dispatchers.IO) { store.read(owner).map { it.id } }
+        }
         for (id in ids) {
             if (!active()) break
-            val outcome = MomentOutboxJob.gate.withLock {
-                if (!active()) return@withLock null
+            // Let the visible Send button own its first attempt. Wait outside
+            // the gate so the foreground uploader can acquire it.
+            MomentOutboxJob.foregroundClaim(owner, id)?.await()
+            if (!active()) break
+            MomentOutboxJob.gate.withLock {
+                if (!active()) return@withLock
+                if (MomentOutboxJob.foregroundClaim(owner, id) != null) {
+                    retry = true
+                    return@withLock
+                }
                 val item = withContext(Dispatchers.IO) {
                     store.read(owner).firstOrNull { it.id == id }
-                } ?: return@withLock null // already sent/cleaned by in-app drain
-                // Ambiguous POST or streak restore: never replay in background.
-                if (item.attemptedPost || item.restoreDate != null || item.confirmed) {
-                    return@withLock null
-                }
-                runCatching { send(app, api, store, item) { active() } }
-            }
-            outcome?.onFailure { error ->
-                if (error is CancellationException) throw error
-                retry = true
-                val message = com.locket.app.api.safeMomentDiagnostic(
-                    error.message ?: "Không gửi được khoảnh khắc"
-                )
-                withContext(Dispatchers.IO) {
-                    store.read(owner).firstOrNull { it.id == id && !it.attemptedPost }?.let {
-                        it.failure = message
-                        runCatching { store.save(it) }
+                } ?: return@withLock
+                if (item.attemptedPost || item.restoreDate != null || item.confirmed) return@withLock
+                try {
+                    val canonicalId = send(app, api, store, item) { active() }
+                    MomentOutboxJob.publish(MomentOutboxUpdate(item, true, canonicalId))
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) {
+                    if (item.confirmed) {
+                        MomentOutboxJob.publish(MomentOutboxUpdate(item, true))
+                        return@withLock
                     }
-                }
-                if (runAttemptCount >= 4) {
-                    MomentOutboxJob.notifyFailure(
-                        applicationContext,
-                        "Ảnh vẫn đang chờ gửi. Mở Locket để thử lại."
-                    )
+                    item.failure = com.locket.app.api.safeMomentDiagnostic(
+                        e.message ?: "Không gửi được khoảnh khắc")
+                    withContext(Dispatchers.IO) { runCatching { store.save(item) } }
+                    MomentOutboxJob.publish(MomentOutboxUpdate(item, false))
+                    if (!item.attemptedPost) retry = true
+                    if (item.attemptedPost || runAttemptCount >= 4) {
+                        MomentOutboxJob.notifyFailure(applicationContext,
+                            if (item.attemptedPost) "Mở Locket để kiểm tra lần đăng trước."
+                            else "Ảnh vẫn đang chờ gửi. Mở Locket để thử lại.")
+                    }
                 }
             }
         }
@@ -159,7 +195,7 @@ internal class MomentOutboxWorker(context: Context, params: WorkerParameters) :
         store: MomentUploadStore,
         item: StoredMomentUpload,
         active: () -> Boolean
-    ) {
+    ): String? {
         com.locket.app.api.MomentAudience.validate(item.owner, item.recipients, item.selfOnly, item.groupId)
         val caption = UploadCaption.validate(item.caption, item.overlaysJson)
         check(active() && api.ensureFreshToken() && active()) { "Phiên đăng nhập không hợp lệ" }
@@ -192,5 +228,6 @@ internal class MomentOutboxWorker(context: Context, params: WorkerParameters) :
             store.save(item)
             store.remove(item)
         }
+        return post.momentId
     }
 }

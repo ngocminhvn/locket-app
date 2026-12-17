@@ -1918,12 +1918,13 @@ fun CameraScreen(
                     val video = capturedVideo
                     scope.launch {
                         try {
-                            if (viewModel.enqueueMoment(photoSource, caption, recipients, video, prepared, overlaysJson, selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)) {
-                                // Only dismiss after the exact upload payload is durable.
+                            val outcome = viewModel.enqueueMoment(photoSource, caption, recipients, video, prepared, overlaysJson,
+                                selfOnly = selfOnly, expectedOwner = expectedOwner, groupId = groupId, originalPhoto = original)
+                            if (outcome != null) {
+                                // The first attempt has either been acknowledged or durably queued.
                                 transferred[0] = true
                                 clearCapture(uploadPreview ?: photoSource)
                                 viewModel.setReplyToFriend(null)
-                                Toast.makeText(context, "Đã thêm vào hàng đợi gửi", Toast.LENGTH_SHORT).show()
                             } else com.locket.app.ui.components.reportFailure("Hàng đợi đầy hoặc chưa đăng nhập")
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) {

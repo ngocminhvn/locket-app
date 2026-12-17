@@ -1310,7 +1310,7 @@ private fun photoByteSize(bytes: Long): String =
     String.format(Locale.US, "%,d byte (%.2f KiB)", bytes, bytes / 1024.0)
 
 
-/** Same send control during capture and review; preparation never replaces its icon. */
+/** Fixed-size send control: only its contents crossfade while an actual send is pending. */
 @Composable
 internal fun MomentSendButton(
     enabled: Boolean,
@@ -1320,15 +1320,22 @@ internal fun MomentSendButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit = {}
 ) {
+    val press = remember { MutableInteractionSource() }
     Box(
         modifier.size(98.dp).clip(CircleShape)
             .background(Color.White.copy(alpha = if (normalAppearance) 0.29f else 0.16f))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled && !posting, interactionSource = press, indication = null, onClick = onClick)
+            .locketPressScale(press),
         contentAlignment = Alignment.Center
     ) {
-        if (posting) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp))
-        else ReviewActionIcon(ReviewIcon.SEND, description,
-            if (normalAppearance) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+        androidx.compose.animation.Crossfade(targetState = posting, animationSpec = tween(120),
+            modifier = Modifier.size(44.dp), label = "moment-send") { sending ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (sending) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                else ReviewActionIcon(ReviewIcon.SEND, description,
+                    if (normalAppearance) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+            }
+        }
     }
 }
 

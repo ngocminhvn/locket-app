@@ -217,12 +217,12 @@ private fun StreakRecoveryReview(
                     failure = null
                     scope.launch {
                         try {
-                            check(viewModel.enqueueMoment(photo.bitmap, caption, recipients, null, prepared,
+                            val outcome = viewModel.enqueueMoment(photo.bitmap, caption, recipients, null, prepared,
                                 overlaysJson = overlays, restoreDate = date, selfOnly = selfOnly, expectedOwner = expectedOwner,
-                                originalPhoto = photo.original)) { "Hàng đợi đầy hoặc chưa đăng nhập" }
+                                originalPhoto = photo.original)
+                            check(outcome != null) { "Hàng đợi đầy hoặc chưa đăng nhập" }
                             transferred[0] = true
                             onClose()
-                            Toast.makeText(context, "Đã thêm yêu cầu khôi phục vào hàng đợi", Toast.LENGTH_SHORT).show()
                         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) { failure = e.message ?: "Không gửi được yêu cầu" }
                         finally { posting = false }

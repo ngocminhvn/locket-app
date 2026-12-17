@@ -450,7 +450,7 @@ internal fun PendingMomentPreviews(
                         CircularProgressIndicator(Modifier.size(13.dp), color = Color.White, strokeWidth = 2.dp)
                         Spacer(Modifier.width(5.dp))
                     }
-                    Text(if (failed) "Chưa gửi" else if (confirmed) "Đã gửi" else "Đang gửi…",
+                    Text(if (failed && row.mayHavePosted) "Chưa xác nhận" else if (failed) "Chờ gửi" else if (confirmed) "Đã gửi" else "Đang gửi…",
                         color = if (failed) Color(0xFFFF9999) else Color.White, fontSize = 13.sp,
                         maxLines = 1, autoSize = compactLabelSize(13.sp))
                 }

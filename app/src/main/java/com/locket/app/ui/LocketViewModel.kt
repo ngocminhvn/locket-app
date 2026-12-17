@@ -2319,6 +2319,29 @@ class LocketViewModel(
         }
     }
 
+    private fun rememberQueuedUpload(item: StoredMomentUpload, message: String) {
+        if (!activeAccount(item.owner)) return
+        failedUploads[item.id] = item
+        publishUploadPreview(item, UploadPreviewStatus.FAILED)
+        _momentUploadFailures.update { rows -> rows.filterNot { it.id == item.id } +
+            MomentUploadFailure(item.id, message, item.attemptedPost, showBanner = false) }
+    }
+
+    private fun acceptOutboxUpdate(update: MomentOutboxUpdate) {
+        val item = update.item
+        if (!activeAccount(item.owner)) return
+        if (update.sent) {
+            failedUploads.remove(item.id)
+            _momentUploadFailures.update { rows -> rows.filterNot { it.id == item.id } }
+            // Acknowledged by the worker, not inferred from a missing file.
+            publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, update.canonicalId)
+            refreshFeed()
+        } else if (MomentOutboxJob.foregroundClaim(item.owner, item.id) == null &&
+            failedUploads.containsKey(item.id)) {
+            rememberQueuedUpload(item, item.failure ?: "Chưa gửi được. Hãy thử lại.")
+        }
+    }
+
     private fun removeUploadPreview(id: Long) {
         _uploadPreviews.update { rows -> rows.filterNot { it.id == id } }
     }
@@ -2338,20 +2361,19 @@ class LocketViewModel(
 
     private suspend fun restoreUploadsLocked(owner: String) {
         if (restoredUploadOwner == owner || !activeAccount(owner)) return
-        val saved = withContext(Dispatchers.IO) { uploadStore.read(owner) }
-        if (!activeAccount(owner)) return
-        restoredUploadOwner = owner
-        for (item in saved) {
-            uploadSequence = maxOf(uploadSequence, item.id)
-            // Restored unfinished jobs wait for the user in the camera slot.
-            // Preserve uploaded URLs and the write-ahead POST marker.
-            if (item.confirmed) continue
-            failedUploads[item.id] = item
-            _momentUploadFailures.update { it + MomentUploadFailure(item.id,
-                item.failure ?: if (item.attemptedPost) "Ứng dụng bị đóng khi đang xác nhận đăng ảnh."
-                    else "Ảnh chưa gửi xong. Có thể gửi tiếp.",
-                item.attemptedPost, showBanner = item.failure != null) }
-            publishUploadPreview(item, UploadPreviewStatus.FAILED)
+        MomentOutboxJob.gate.withLock {
+            val saved = withContext(Dispatchers.IO) { uploadStore.read(owner) }
+            if (!activeAccount(owner)) return@withLock
+            restoredUploadOwner = owner
+            for (item in saved) {
+                uploadSequence = maxOf(uploadSequence, item.id)
+                if (item.confirmed) continue
+                rememberQueuedUpload(item, item.failure ?: if (item.attemptedPost)
+                    "Chưa xác nhận lần đăng trước." else "Ảnh đang chờ gửi.")
+            }
+            if (saved.any { !it.attemptedPost && !it.confirmed && it.restoreDate == null }) {
+                MomentOutboxJob.schedule(LocketApplication.instance, owner)
+            }
         }
     }
 
@@ -2392,112 +2414,144 @@ class LocketViewModel(
         expectedOwner: String? = null,
         groupId: String? = null,
         originalPhoto: ByteArray? = null
-    ): Boolean = uploadRestoreLock.withLock {
-        val owner = sessionManager.currentUser.uid
-        if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock false
-        com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly, groupId)
-        require(groupId == null || restoreDate == null) { "Không thể dùng bài nhóm để khôi phục chuỗi" }
-        require(restoreDate == null || recipients.isEmpty()) { "Khôi phục chuỗi chỉ hỗ trợ Tất cả hoặc Tôi" }
-        restoreUploadsLocked(owner)
-        if (!activeAccount(owner) ||
-            pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock false
-        if (restoreDate != null) {
-            check(videoFile == null && restoreDate == fetchRecoveryCandidate(owner).getOrThrow()?.date) { "Ngày khôi phục không còn phù hợp" }
-            check(activeUpload?.restoreDate != restoreDate && pendingUploads.none { it.restoreDate == restoreDate } && failedUploads.values.none { it.restoreDate == restoreDate }) { "Ảnh khôi phục ngày này đã có trong hàng đợi" }
-        }
-        UploadCaption.validate(caption, overlaysJson)
-        if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
-        val bytes = if (videoFile == null) {
-            // A reviewed payload must never silently change after preview.
-            preparedThumbnail?.await()
-                ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap, originalPhoto) }
-        } else withContext(Dispatchers.Default) { encodeVideoMomentThumbnail(bitmap) }
-        if (!activeAccount(owner)) return@withLock false
-        uploadSequence = maxOf(uploadSequence + 1, System.currentTimeMillis())
-        val id = uploadSequence
-        // Once disk commit starts, finish the handoff even if the review
-        // composable is disposed. An accepted job must not get stranded.
-        withContext(kotlinx.coroutines.NonCancellable) {
-            val item = withContext(Dispatchers.IO) {
-                uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate, selfOnly, groupId) { output ->
-                    output.write(bytes)
+    ): MomentSendOutcome? {
+        val firstAttempt = uploadRestoreLock.withLock {
+            val owner = sessionManager.currentUser.uid
+            if (owner.isBlank() || !activeAccount(owner) || (expectedOwner != null && expectedOwner != owner)) return@withLock null
+            com.locket.app.api.MomentAudience.validate(owner, recipients, selfOnly, groupId)
+            require(groupId == null || restoreDate == null) { "Không thể dùng bài nhóm để khôi phục chuỗi" }
+            require(restoreDate == null || recipients.isEmpty()) { "Khôi phục chuỗi chỉ hỗ trợ Tất cả hoặc Tôi" }
+            restoreUploadsLocked(owner)
+            if (!activeAccount(owner) ||
+                pendingUploads.size + failedUploads.size + (if (activeUpload != null) 1 else 0) >= 8) return@withLock null
+            if (restoreDate != null) {
+                check(videoFile == null && restoreDate == fetchRecoveryCandidate(owner).getOrThrow()?.date) { "Ngày khôi phục không còn phù hợp" }
+                check(activeUpload?.restoreDate != restoreDate && pendingUploads.none { it.restoreDate == restoreDate } && failedUploads.values.none { it.restoreDate == restoreDate }) { "Ảnh khôi phục ngày này đã có trong hàng đợi" }
+            }
+            UploadCaption.validate(caption, overlaysJson)
+            if (videoFile != null) check(videoFile.length() in 1L..com.locket.app.model.MomentVideoLimits.MAX_BYTES) { "Video không hợp lệ hoặc vượt quá 100 MB" }
+            val bytes = if (videoFile == null) {
+                // A reviewed payload must never silently change after preview.
+                preparedThumbnail?.await()
+                    ?: withContext(Dispatchers.Default) { encodeMomentThumbnail(bitmap, originalPhoto) }
+            } else withContext(Dispatchers.Default) { encodeVideoMomentThumbnail(bitmap) }
+            if (!activeAccount(owner)) return@withLock null
+            uploadSequence = maxOf(uploadSequence + 1, System.currentTimeMillis())
+            val id = uploadSequence
+            // Once disk commit starts, finish the handoff even if the review
+            // composable is disposed. An accepted job must not get stranded.
+            withContext(kotlinx.coroutines.NonCancellable) {
+                // Register ownership before the durable job can be seen by the worker.
+                val completion = MomentOutboxJob.claim(owner, id)
+                val item = try {
+                    // A journal scan may clean an incomplete directory. Serialize the
+                    // initial file commit with every worker scan and media transfer.
+                    MomentOutboxJob.gate.withLock {
+                        withContext(Dispatchers.IO) {
+                            uploadStore.create(id, owner, videoFile, caption, recipients.toList(), overlaysJson, restoreDate, selfOnly, groupId) { output ->
+                                output.write(bytes)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    MomentOutboxJob.finish(owner, id, MomentSendOutcome.QUEUED)
+                    throw e
+                }
+                if (!activeAccount(owner)) {
+                    MomentOutboxJob.gate.withLock {
+                        withContext(Dispatchers.IO) { uploadStore.remove(item) }
+                    }
+                    MomentOutboxJob.finish(owner, id, MomentSendOutcome.QUEUED)
+                    null
+                } else {
+                    if (!hasRealtimeNetwork() && restoreDate == null) {
+                        rememberQueuedUpload(item, "Không có mạng. Ảnh đang chờ gửi.")
+                        MomentOutboxJob.finish(owner, id, MomentSendOutcome.QUEUED)
+                    } else {
+                        pendingUploads.addLast(item)
+                        publishUploadPreview(item, UploadPreviewStatus.SENDING)
+                        drainMomentUploads()
+                    }
+                    if (restoreDate == null) MomentOutboxJob.schedule(LocketApplication.instance, owner, newJob = true)
+                    completion
                 }
             }
-            if (!activeAccount(owner)) {
-                withContext(Dispatchers.IO) { uploadStore.remove(item) }
-                false
-            } else {
-                pendingUploads.addLast(item)
-                publishUploadPreview(item, UploadPreviewStatus.SENDING)
-                // Background outbox drain covers app-close / network return;
-                // the shared gate + journal re-read prevent double posting.
-                MomentOutboxJob.schedule(LocketApplication.instance, owner)
-                drainMomentUploads()
-                true
-            }
-        }
+        } ?: return null
+        // The journal lock is released before waiting for the network.
+        return firstAttempt.await()
     }
 
     fun retryMomentUpload(id: Long) {
         viewModelScope.launch {
             uploadRestoreLock.withLock {
-                val item = failedUploads[id] ?: return@withLock
-                if (!activeAccount(item.owner)) return@withLock
-                // An ambiguous restore may already have posted even if the
-                // streak has not advanced. Never replay it merely on user retry.
-                if (item.restoreDate != null && item.attemptedPost) {
-                    val current = fetchAndRememberServerStreak(item.owner)
-                    if (!activeAccount(item.owner)) return@withLock
-                    _streakRecoveryRevision.update { it + 1 }
-                    val day = java.time.LocalDate.parse(item.restoreDate.toString(), java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-                    val last = current.getOrNull()?.lastUpdated
-                    val message = if (last != null && !last.isBefore(day))
-                        "Chuỗi trên máy chủ đã cập nhật; không gửi lại ảnh khôi phục."
-                    else "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng."
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message, showBanner = true) else it } }
-                    return@withLock
-                }
-                if (item.attemptedPost) {
-                    val result = apiClient.fetchHistoryPage(ownOnly = true)
-                    if (!activeAccount(item.owner)) return@withLock
-                    val page = result.getOrNull()
-                    if (page == null) {
-                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Không kiểm tra được lịch sử; hãy thử lại khi có mạng.", showBanner = true) else it } }
-                        return@withLock
-                    }
-                    val existing = page.moments.firstOrNull { it.userUid == item.owner && item.thumbnailUrl != null && it.thumbnailUrl == item.thumbnailUrl }
-                    if (existing != null) {
-                        item.confirmed = true
-                        publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, existing.id)
-                        withContext(Dispatchers.IO) { uploadStore.save(item); uploadStore.remove(item) }
+                MomentOutboxJob.gate.withLock operation@{
+                    val previous = failedUploads[id] ?: return@operation
+                    if (!activeAccount(previous.owner)) return@operation
+                    val item = withContext(Dispatchers.IO) {
+                        uploadStore.read(previous.owner).firstOrNull { it.id == id }
+                    } ?: run {
                         failedUploads.remove(id)
+                        removeUploadPreview(id)
                         _momentUploadFailures.update { rows -> rows.filterNot { it.id == id } }
-                        refreshFeed()
-                        return@withLock
+                        return@operation
                     }
-                    // A missing recent page entry is not proof the mutation failed.
-                    // Do not replay a potentially successful non-idempotent POST.
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng.", showBanner = true) else it } }
-                    return@withLock
+                    // An ambiguous restore may already have posted even if the
+                    // streak has not advanced. Never replay it merely on user retry.
+                    if (item.restoreDate != null && item.attemptedPost) {
+                        val current = fetchAndRememberServerStreak(item.owner)
+                        if (!activeAccount(item.owner)) return@operation
+                        _streakRecoveryRevision.update { it + 1 }
+                        val day = java.time.LocalDate.parse(item.restoreDate.toString(), java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                        val last = current.getOrNull()?.lastUpdated
+                        val message = if (last != null && !last.isBefore(day))
+                            "Chuỗi trên máy chủ đã cập nhật; không gửi lại ảnh khôi phục."
+                        else "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng."
+                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = message, showBanner = true) else it } }
+                        return@operation
+                    }
+                    if (item.attemptedPost) {
+                        val result = apiClient.fetchHistoryPage(ownOnly = true)
+                        if (!activeAccount(item.owner)) return@operation
+                        val page = result.getOrNull()
+                        if (page == null) {
+                            _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Không kiểm tra được lịch sử; hãy thử lại khi có mạng.", showBanner = true) else it } }
+                            return@operation
+                        }
+                        val existing = page.moments.firstOrNull { it.userUid == item.owner && item.thumbnailUrl != null && it.thumbnailUrl == item.thumbnailUrl }
+                        if (existing != null) {
+                            item.confirmed = true
+                            publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, existing.id)
+                            withContext(Dispatchers.IO) { uploadStore.save(item); uploadStore.remove(item) }
+                            failedUploads.remove(id)
+                            _momentUploadFailures.update { rows -> rows.filterNot { it.id == id } }
+                            refreshFeed()
+                            return@operation
+                        }
+                        // A missing recent page entry is not proof the mutation failed.
+                        // Do not replay a potentially successful non-idempotent POST.
+                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = "Chưa xác nhận được lần gửi trước; không gửi lại để tránh đăng trùng.", showBanner = true) else it } }
+                        return@operation
+                    }
+                    // A retry is explicit. Keep the attemptedPost marker until a
+                    // successful server response, so a second interruption is safe.
+                    try {
+                        item.failure = null
+                        withContext(Dispatchers.IO) { uploadStore.save(item) }
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
+                        item.failure = e.message ?: "Không lưu được trạng thái gửi lại"
+                        _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = item.failure!!, showBanner = true) else it } }
+                        return@operation
+                    }
+                    if (!activeAccount(item.owner)) return@operation
+                    failedUploads.remove(id)
+                    _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
+                    MomentOutboxJob.claim(item.owner, item.id)
+                    pendingUploads.addLast(item)
+                    publishUploadPreview(item, UploadPreviewStatus.SENDING)
+                    if (item.restoreDate == null) MomentOutboxJob.schedule(LocketApplication.instance, item.owner, newJob = true)
+                    drainMomentUploads()
                 }
-                // A retry is explicit. Keep the attemptedPost marker until a
-                // successful server response, so a second interruption is safe.
-                try {
-                    item.failure = null
-                    withContext(Dispatchers.IO) { uploadStore.save(item) }
-                } catch (e: CancellationException) { throw e }
-                catch (e: Exception) {
-                    item.failure = e.message ?: "Không lưu được trạng thái gửi lại"
-                    _momentUploadFailures.update { rows -> rows.map { if (it.id == id) it.copy(message = item.failure!!, showBanner = true) else it } }
-                    return@withLock
-                }
-                if (!activeAccount(item.owner)) return@withLock
-                failedUploads.remove(id)
-                _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
-                pendingUploads.addLast(item)
-                publishUploadPreview(item, UploadPreviewStatus.SENDING)
-                MomentOutboxJob.schedule(LocketApplication.instance, item.owner)
-                drainMomentUploads()
             }
         }
     }
@@ -2505,13 +2559,15 @@ class LocketViewModel(
     fun discardMomentUpload(id: Long) {
         viewModelScope.launch {
             uploadRestoreLock.withLock {
-                val item = failedUploads[id] ?: return@withLock
-                if (!activeAccount(item.owner)) return@withLock
-                val removed = withContext(Dispatchers.IO) { uploadStore.remove(item) }
-                if (removed) {
-                    failedUploads.remove(id)
-                    removeUploadPreview(id)
-                    _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
+                MomentOutboxJob.gate.withLock operation@{
+                    val item = failedUploads[id] ?: return@operation
+                    if (!activeAccount(item.owner)) return@operation
+                    val removed = withContext(Dispatchers.IO) { uploadStore.remove(item) }
+                    if (removed) {
+                        failedUploads.remove(id)
+                        removeUploadPreview(id)
+                        _momentUploadFailures.update { list -> list.filterNot { it.id == id } }
+                    }
                 }
             }
         }
@@ -2520,44 +2576,64 @@ class LocketViewModel(
     private fun drainMomentUploads() {
         if (uploadJob?.isActive == true) return
         uploadJob = viewModelScope.launch {
-            while (pendingUploads.isNotEmpty()) {
-                val item = pendingUploads.removeFirst()
-                activeUpload = item
-                try {
-                    check(activeAccount(item.owner)) { "Phiên đăng nhập đã thay đổi" }
-                    val canonicalId = MomentOutboxJob.gate.withLock {
-                        // The background worker may have sent this job already;
-                        // a missing journal means it is confirmed, never resend.
-                        val onDisk = withContext(Dispatchers.IO) {
-                            uploadStore.read(item.owner).firstOrNull { it.id == item.id }
-                        }
-                        if (onDisk == null) null else uploadQueuedMoment(item)
-                    }
-                    // Persist confirmed success before cleanup. Even if deletion
-                    // fails, the confirmed job will never post a second time.
-                    item.confirmed = true
-                    publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, canonicalId)
-                    withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-                        uploadStore.save(item)
-                        uploadStore.remove(item)
-                    }
-                    if (activeAccount(item.owner)) refreshFeed()
-                } catch (e: CancellationException) {
-                    // The disk journal is intentionally retained on process exit.
-                    throw e
-                } catch (e: Exception) {
-                    if (activeAccount(item.owner)) {
-                        item.failure = com.locket.app.api.safeMomentDiagnostic(e.message ?: "Không gửi được khoảnh khắc (${e.javaClass.simpleName})")
-                        if (!item.confirmed) {
-                            withContext(Dispatchers.IO) { runCatching { uploadStore.save(item) } }
-                            failedUploads[item.id] = item
-                            publishUploadPreview(item, UploadPreviewStatus.FAILED)
-                            _momentUploadFailures.update { list ->
-                                list + MomentUploadFailure(item.id, item.failure!!, item.attemptedPost)
+            try {
+                while (pendingUploads.isNotEmpty()) {
+                    val queued = pendingUploads.removeFirst()
+                    activeUpload = queued
+                    var outcome = MomentSendOutcome.QUEUED
+                    try {
+                        MomentOutboxJob.gate.withLock {
+                            if (!activeAccount(queued.owner)) return@withLock
+                            val item = withContext(Dispatchers.IO) {
+                                uploadStore.read(queued.owner).firstOrNull { it.id == queued.id }
+                            } ?: run {
+                                removeUploadPreview(queued.id)
+                                return@withLock
                             }
-                        } else refreshFeed()
+                            activeUpload = item
+                            if (item.attemptedPost) {
+                                rememberQueuedUpload(item, "Chưa xác nhận lần đăng trước.")
+                                return@withLock
+                            }
+                            try {
+                                if (!hasRealtimeNetwork()) error("Không có mạng. Ảnh đang chờ gửi.")
+                                val canonicalId = uploadQueuedMoment(item)
+                                item.confirmed = true
+                                outcome = MomentSendOutcome.SENT
+                                // A real server acknowledgement ends the visible attempt.
+                                val cleanup = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+                                    runCatching {
+                                        uploadStore.save(item)
+                                        uploadStore.remove(item)
+                                    }
+                                }
+                                if (cleanup.isFailure) android.util.Log.w("LocketUpload", "Confirmed journal cleanup failed")
+                                if (activeAccount(item.owner)) {
+                                    failedUploads.remove(item.id)
+                                    _momentUploadFailures.update { rows -> rows.filterNot { it.id == item.id } }
+                                    publishUploadPreview(item, UploadPreviewStatus.CONFIRMED, canonicalId)
+                                    refreshFeed()
+                                }
+                            } catch (e: CancellationException) { throw e }
+                            catch (e: Exception) {
+                                if (item.confirmed) {
+                                    if (activeAccount(item.owner)) refreshFeed()
+                                } else {
+                                    item.failure = com.locket.app.api.safeMomentDiagnostic(
+                                        e.message ?: "Không gửi được khoảnh khắc")
+                                    withContext(Dispatchers.IO) { runCatching { uploadStore.save(item) } }
+                                    rememberQueuedUpload(item, checkNotNull(item.failure))
+                                }
+                            }
+                        }
+                    } finally {
+                        activeUpload = null
+                        MomentOutboxJob.finish(queued.owner, queued.id, outcome)
                     }
-                } finally { if (activeUpload === item) activeUpload = null }
+                }
+            } finally {
+                // Process/VM shutdown must not leave an in-memory claim blocking the outbox.
+                pendingUploads.forEach { MomentOutboxJob.finish(it.owner, it.id, MomentSendOutcome.QUEUED) }
             }
         }
     }
@@ -2631,6 +2707,8 @@ class LocketViewModel(
     private fun clearMomentUploads() {
         uploadJob?.cancel()
         uploadJob = null
+        activeUpload?.let { MomentOutboxJob.finish(it.owner, it.id, MomentSendOutcome.QUEUED) }
+        pendingUploads.forEach { MomentOutboxJob.finish(it.owner, it.id, MomentSendOutcome.QUEUED) }
         activeUpload = null
         pendingUploads.clear()
         failedUploads.clear()
@@ -3961,6 +4039,9 @@ class LocketViewModel(
 
     // Run only after all fields, including the persistent upload journal, exist.
     init {
+        viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            MomentOutboxJob.updates.collect { acceptOutboxUpdate(it) }
+        }
         val startupAccount = sessionManager.currentUser.uid
         restoreDeletedMomentIds(startupAccount)
         if (_isLoggedIn.value) refreshOwnAvatar(sessionManager.currentUser)
