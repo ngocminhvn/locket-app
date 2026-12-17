@@ -251,7 +251,7 @@ private fun GroupMessageBubble(
     onLongClick: () -> Unit
 ) {
     if (moment == null || moment.thumbnailUrl.isBlank()) {
-        ChatMessageContent(text, own, if (own) Color.White else background, modifier, onLongClick, groupStyle = true)
+        ChatMessageContent(text, own, if (own) Color.White else background, modifier, onLongClick, compactStyle = true)
         return
     }
     Column(modifier.widthIn(max = 260.dp), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
@@ -267,7 +267,7 @@ private fun GroupMessageBubble(
             MomentCaption(moment, Modifier.align(Alignment.BottomCenter).padding(10.dp), compactGroupCard = true)
         }
         if (text.isNotBlank()) ChatMessageContent(text, own, if (own) Color.White else background,
-            Modifier, onLongClick, groupStyle = true)
+            Modifier, onLongClick, compactStyle = true)
     }
 }
 
@@ -1000,7 +1000,7 @@ internal fun GroupsBrowseDialog(
                         showQuickEmojis = screen != "draft",
                         sendOnIme = true,
                         background = groupComposerBrush,
-                        groupStyle = true
+                        compactStyle = true
                     )
                 }
             }

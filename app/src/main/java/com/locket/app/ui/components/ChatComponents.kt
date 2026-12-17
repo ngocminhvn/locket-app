@@ -117,7 +117,8 @@ internal fun ChatComposer(
     background: Brush = SolidColor(Color(0xFF1C1C1E)),
     chrome: Brush = SolidColor(Color.Transparent),
     modifier: Modifier = Modifier,
-    groupStyle: Boolean = false
+    compactStyle: Boolean = false,
+    quickEmojis: List<String> = if (compactStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍")
 ) {
     val shape = RoundedCornerShape(34.dp)
     Row(
@@ -126,15 +127,15 @@ internal fun ChatComposer(
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(shape).background(background)
             .border(0.5.dp, Color.White.copy(alpha = 0.055f), shape)
-            .heightIn(min = if (groupStyle) 54.dp else 60.dp)
-            .padding(horizontal = if (groupStyle) 24.dp else 18.dp, vertical = 8.dp),
+            .heightIn(min = if (compactStyle) 54.dp else 60.dp)
+            .padding(horizontal = if (compactStyle) 24.dp else 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.weight(1f),
-            textStyle = locketTextStyle(16.sp, 21.sp, if (groupStyle) FontWeight.SemiBold else FontWeight.Medium).copy(color = Color.White),
+            textStyle = locketTextStyle(16.sp, 21.sp, if (compactStyle) FontWeight.SemiBold else FontWeight.Medium).copy(color = Color.White),
             cursorBrush = SolidColor(Color.White),
             singleLine = false,
             minLines = 1,
@@ -146,7 +147,7 @@ internal fun ChatComposer(
                     if (value.isEmpty()) Text(
                         "Gửi tin nhắn...",
                         color = Color.White.copy(alpha = 0.60f),
-                        style = locketTextStyle(16.sp, 21.sp, if (groupStyle) FontWeight.SemiBold else FontWeight.Medium),
+                        style = locketTextStyle(16.sp, 21.sp, if (compactStyle) FontWeight.SemiBold else FontWeight.Medium),
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     inner()
@@ -154,7 +155,7 @@ internal fun ChatComposer(
             }
         )
         ChatComposerActions(value.isNotBlank(), showQuickEmojis, sending,
-            { onSendText(value) }, onQuickEmoji, onMoreEmojis, groupStyle)
+            { onSendText(value) }, onQuickEmoji, onMoreEmojis, compactStyle, quickEmojis)
     }
 }
 
@@ -166,9 +167,10 @@ private fun ChatComposerActions(
     onSend: () -> Unit,
     onQuickEmoji: (String) -> Unit,
     onMoreEmojis: () -> Unit,
-    groupStyle: Boolean
+    compactStyle: Boolean,
+    quickEmojis: List<String>
 ) {
-    val emojiSlot = if (groupStyle) 36.dp else 34.dp
+    val emojiSlot = if (compactStyle) 36.dp else 34.dp
     val width = animateDpAsState(
         if (hasText) 36.dp else if (showQuickEmojis) emojiSlot * 4 else 0.dp,
         tween(150), label = "composer actions width"
@@ -187,16 +189,16 @@ private fun ChatComposerActions(
         if (showQuickEmojis && (!hasText || emojisVisible)) {
             Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true)
                 .width(emojiSlot * 4).graphicsLayer { alpha = 1f - sendAlpha.value }) {
-                for (emoji in if (groupStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍")) {
+                for (emoji in quickEmojis.take(3)) {
                     Box(Modifier.size(emojiSlot).clip(CircleShape)
                         .clickable(enabled = !hasText && !sending) { onQuickEmoji(emoji) },
                         contentAlignment = Alignment.Center) {
-                        Text(emoji, fontSize = if (groupStyle) 24.sp else 27.sp)
+                        Text(emoji, fontSize = if (compactStyle) 24.sp else 27.sp)
                     }
                 }
                 IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(emojiSlot)) {
                     Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(if (groupStyle) 25.dp else 24.dp))
+                        modifier = Modifier.size(if (compactStyle) 25.dp else 24.dp))
                 }
             }
         }
@@ -330,7 +332,7 @@ internal fun ChatMessageContent(
     background: Color,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    groupStyle: Boolean = false
+    compactStyle: Boolean = false
 ) {
     val emojiOnly = isSingleChatEmoji(text)
     val maxWidth = (LocalConfiguration.current.screenWidthDp * 0.72f).dp.coerceAtMost(300.dp)
@@ -339,18 +341,18 @@ internal fun ChatMessageContent(
         Modifier.combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick)
     } else Modifier
     val surface = if (emojiOnly) {
-        Modifier.padding(horizontal = if (groupStyle) 2.dp else 4.dp)
+        Modifier.padding(horizontal = if (compactStyle) 2.dp else 4.dp)
     } else {
         Modifier.clip(shape).background(background)
             .then(if (own) Modifier else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.06f), shape))
-            .padding(horizontal = if (groupStyle) 12.dp else 18.dp, vertical = if (groupStyle) 10.dp else 12.dp)
+            .padding(horizontal = if (compactStyle) 12.dp else 18.dp, vertical = if (compactStyle) 10.dp else 12.dp)
     }
     Text(
         text = if (emojiOnly) text.trim() else text,
         color = if (own) Color.Black else Color.White,
-        fontSize = if (emojiOnly) (if (groupStyle) 38.sp else 56.sp) else 16.sp,
-        lineHeight = if (emojiOnly) (if (groupStyle) 48.sp else 60.sp) else 21.sp,
-        fontWeight = if (groupStyle && !emojiOnly) FontWeight.SemiBold else FontWeight.Medium,
+        fontSize = if (emojiOnly) (if (compactStyle) 38.sp else 56.sp) else 16.sp,
+        lineHeight = if (emojiOnly) (if (compactStyle) 48.sp else 60.sp) else 21.sp,
+        fontWeight = if (compactStyle && !emojiOnly) FontWeight.SemiBold else FontWeight.Medium,
         softWrap = !emojiOnly,
         modifier = modifier.widthIn(max = maxWidth).then(interaction).then(surface)
     )

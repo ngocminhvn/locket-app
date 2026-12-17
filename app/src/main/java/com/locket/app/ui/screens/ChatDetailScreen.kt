@@ -71,6 +71,7 @@ import com.locket.app.ui.components.rememberUnseenChatMessage
 import com.locket.app.ui.components.startsChatTimeBlock
 import com.locket.app.ui.components.formatChatTimestamp
 import com.locket.app.ui.components.chatRowSpacing
+import com.locket.app.ui.components.isSingleChatEmoji
 import com.locket.app.ui.components.ChatMessageContent
 import com.locket.app.ui.components.chatBottomInsets
 import com.locket.app.ui.components.MediaAsyncImage
@@ -210,12 +211,14 @@ fun ChatDetailScreen(
     val currentRowCount by rememberUpdatedState(chatRows.size)
 
     val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
-    val headerName = displayName.trim().substringAfterLast(' ').ifBlank { displayName }
+    val headerName = displayName.trim().substringBefore(' ').ifBlank { displayName }
     val attachmentIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
     val cachedAttachments by viewModel.cachedChatAttachments.collectAsStateWithLifecycle()
     val friends by viewModel.friends.collectAsStateWithLifecycle()
     val friendsByUid = remember(friends, friend) { (listOf(friend) + friends).associateBy { it.uid } }
     val density = LocalDensity.current
+    // Reference: the direct-chat Moment occupies about 75% of screen width.
+    val momentCardWidth = (LocalConfiguration.current.screenWidthDp * 0.75f).dp.coerceAtMost(340.dp)
     val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var headerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
     var composerHeight by remember(friend.uid) { mutableStateOf(0.dp) }
@@ -322,18 +325,20 @@ fun ChatDetailScreen(
                         val showTime = startsChatTimeBlock(row.timestamp, older?.timestamp, zone)
                         val sameSender = older != null && row.isOwn == older.isOwn &&
                             row.message?.thumbnailUrl.isNullOrBlank() && older.message?.thumbnailUrl.isNullOrBlank()
+                        val rowText = row.pending?.text ?: row.message?.text.orEmpty()
                         val rowModifier = Modifier.fillMaxWidth().then(headMotion.modifierFor(row.key))
-                            .padding(top = if (older == null) 0.dp else chatRowSpacing(sameSender, showTime))
+                            .padding(top = if (older == null) 0.dp else if (sameSender && !showTime && isSingleChatEmoji(rowText)) 10.dp
+                                else chatRowSpacing(sameSender, showTime))
                         val draft = row.pending
                         if (draft != null) {
                             Column(rowModifier, horizontalAlignment = Alignment.End) {
                                 if (showTime) {
                                     ChatTimeHeader(
-                                        formatChatTimestamp(row.timestamp),
+                                        formatChatTimestamp(row.timestamp, timeFirst = true),
                                         Modifier.align(Alignment.CenterHorizontally)
                                     )
                                 }
-                                ChatMessageContent(text = draft.text, own = true, background = sentColor)
+                                ChatMessageContent(text = draft.text, own = true, background = sentColor, compactStyle = true)
                                 if (row.key == lastOutgoingKey) ChatSendStatus("Đã gửi")
                             }
                         } else {
@@ -341,7 +346,7 @@ fun ChatDetailScreen(
                             Column(rowModifier) {
                                 if (showTime) {
                                     ChatTimeHeader(
-                                        formatChatTimestamp(msg.createdAtMs),
+                                        formatChatTimestamp(msg.createdAtMs, timeFirst = true),
                                         Modifier.align(Alignment.CenterHorizontally)
                                     )
                                 }
@@ -350,14 +355,14 @@ fun ChatDetailScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                            .padding(vertical = 2.dp),
+                                        horizontalAlignment = if (msg.isMe) Alignment.End else Alignment.Start
                                     ) {
                                         ReactionAnchor(
                                             reactions = if (msg.text.isBlank()) msg.reactions else emptyList(),
                                             badgeAtStart = false,
                                             insetBadge = true,
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.widthIn(max = momentCardWidth).fillMaxWidth(),
                                             onReactionClick = { openMessageMenu(msg) }
                                         ) {
                                             BoxWithConstraints(
@@ -365,7 +370,7 @@ fun ChatDetailScreen(
                                                     .fillMaxWidth()
                                                     .aspectRatio(1.0f)
                                                     .onGloballyPositioned { if (msg.text.isBlank()) messageBounds[msg.id] = it.boundsInRoot() }
-                                                    .clip(RoundedCornerShape(42.dp))
+                                                    .clip(RoundedCornerShape(38.dp))
                                                     .background(LocketSheetSurface)
                                                     .combinedClickable(
                                                         onClick = {},
@@ -408,7 +413,7 @@ fun ChatDetailScreen(
                                                 // The sender of a reply and the author of its attached photo are different roles.
                                                 Row(
                                                     modifier = Modifier
-                                                        .padding(24.dp)
+                                                        .padding(20.dp)
                                                         .clip(CircleShape).background(Color.Black.copy(alpha = 0.46f))
                                                         .padding(horizontal = 10.dp, vertical = 8.dp)
                                                         .align(Alignment.TopStart),
@@ -428,7 +433,9 @@ fun ChatDetailScreen(
                                                     // Do not pass the reply timestamp off as the photo's creation date.
                                                     val dateLabel = linkedMoment?.timestampSeconds?.let(::chatMomentDate).orEmpty()
                                                     if (dateLabel.isNotBlank()) {
-                                                        Text(dateLabel, color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                                        Text(dateLabel, color = Color.White.copy(alpha = 0.62f), fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis)
                                                     }
                                                 }
                                                 linkedMoment?.let {
@@ -438,7 +445,7 @@ fun ChatDetailScreen(
                                         }
                                         // Text kem theo moment (neu co)
                                         if (msg.text.isNotBlank()) {
-                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             MessageBubble(msg = msg, bubbleColor = bubbleColor, sentColor = sentColor, onBounds = { messageBounds[msg.id] = it }, onLongClick = { openMessageMenu(msg) })
                                         }
                                     }
@@ -474,7 +481,7 @@ fun ChatDetailScreen(
                         modifier = Modifier.align(Alignment.TopCenter)
                             .onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         avatar = {
-                            ChatAvatar(friend.avatarUrl, friend.uid, 42, displayName)
+                            ChatAvatar(friend.avatarUrl, friend.uid, 38, displayName)
                         }
                     )
                 if (hasUnseenMessage) {
@@ -494,7 +501,9 @@ fun ChatDetailScreen(
                     },
                     sending = sending,
                     background = composerBrush,
-                    chrome = bottomChrome
+                    chrome = bottomChrome,
+                    compactStyle = true,
+                    quickEmojis = listOf("💛", "🫶", "😍")
                 )
 
             val incomingTarget = reactingTo
@@ -695,10 +704,10 @@ private fun ChatTimeHeader(text: String, modifier: Modifier = Modifier) {
     if (text.isBlank()) return
     Text(
         text = text,
-        color = LocketMutedLabel,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier.padding(bottom = 8.dp)
+        color = Color.White.copy(alpha = 0.40f),
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier.padding(top = 6.dp, bottom = 10.dp)
     )
 }
 
@@ -742,7 +751,8 @@ private fun MessageBubble(
                 own = msg.isMe,
                 background = if (msg.isMe) sentColor else bubbleColor,
                 modifier = Modifier.onGloballyPositioned { onBounds(it.boundsInRoot()) },
-                onLongClick = onLongClick
+                onLongClick = onLongClick,
+                compactStyle = true
             )
         }
     }
@@ -807,18 +817,18 @@ private fun chatRelativeTime(timestampMs: Long): String {
     val minutes = (now - timestampMs).coerceAtLeast(0L) / 60_000L
     val hours = minutes / 60L
     val days = hours / 24L
-    if (minutes < 1L) return "now"
-    if (hours < 1L) return "${minutes}m"
-    if (days < 1L) return "${hours}h"
+    if (minutes < 1L) return "Vừa xong"
+    if (hours < 1L) return "${minutes} phút"
+    if (days < 1L) return "${hours} giờ"
     val zone = java.time.ZoneId.systemDefault()
     val start = java.time.Instant.ofEpochMilli(timestampMs).atZone(zone)
     val end = java.time.Instant.ofEpochMilli(now).atZone(zone)
     // Use complete calendar months, including short months and leap years.
     var months = java.time.temporal.ChronoUnit.MONTHS.between(start.toLocalDate().withDayOfMonth(1), end.toLocalDate().withDayOfMonth(1))
     if (start.plusMonths(months).isAfter(end)) months--
-    if (months < 1L) return if (days < 7L) "${days}d" else "${days / 7L}w"
-    if (months < 12L) return "${months}mo"
+    if (months < 1L) return if (days < 7L) "${days} ngày" else "${days / 7L} tuần"
+    if (months < 12L) return "${months} tháng"
     val years = months / 12L
     val remainingMonths = months % 12L
-    return if (remainingMonths == 0L) "${years}y" else "${years}y ${remainingMonths}mo"
+    return if (remainingMonths == 0L) "${years} năm" else "${years} năm ${remainingMonths} tháng"
 }
