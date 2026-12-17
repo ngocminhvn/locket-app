@@ -1,3 +1,3 @@
-Build Dev: history activity prefetch and chip continuity, history layout/metadata consistency, chat send feedback
-Base: a01f3acde2aff4eab2c5453ca62d121cb6d62051
-Requested: 2026-12-17
+Build Dev: feature-first architecture refactor and LocketX rename
+Base: ec05465f8b17b1af48e6f74318158a27f195d68f
+Requested: 2026-12-18
