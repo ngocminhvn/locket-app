@@ -1,2 +1,3 @@
-Build Dev: fix caption tap callback Kotlin Unit inference
-Base: 8ecb32f31aac2f9d7a1b120aae63f6a75df01b3a
+Build Dev: camera header/nav tones, ambient chrome, group reply cards
+Base: d120162e
+Requested: 2026-12-17
