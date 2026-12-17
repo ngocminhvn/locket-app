@@ -418,4 +418,5 @@ private fun conversationDate(conv: Conversation): String =
     formatRelativeTimestamp(conv.lastMessageAtMs, conv.timeAgo)
 
 private fun formatRelativeTimestamp(timestamp: Long?, fallback: String): String =
-    timestamp?.takeIf { it > 0L }?.let { formatChatRelativeTime(it) } ?: fallback
+    timestamp?.takeIf { it > 0L }?.let { formatChatRelativeTime(it) }
+        ?: if (fallback.equals("vừa xong", ignoreCase = true)) "now" else fallback

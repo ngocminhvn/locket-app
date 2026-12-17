@@ -7,8 +7,8 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private val chatClockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
-private val chatMonthDayFormat = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-private val chatFullDateFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+private val chatMonthDayFormat = DateTimeFormatter.ofPattern("dd/MM", Locale.ENGLISH)
+private val chatFullDateFormat = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ENGLISH)
 
 internal fun formatChatTimestamp(
     createdAtMs: Long,

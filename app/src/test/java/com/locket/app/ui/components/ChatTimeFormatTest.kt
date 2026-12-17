@@ -14,8 +14,9 @@ class ChatTimeFormatTest {
         assertEquals("13:00 Today", formatChatTimestamp(now, true, now, zone))
         assertEquals("13:00 Yesterday", formatChatTimestamp(now - 86_400_000L, true, now, zone))
         assertEquals("13:00 Tomorrow", formatChatTimestamp(now + 86_400_000L, true, now, zone))
-        assertEquals("13:00 12 Dec", formatChatTimestamp(at("2026-12-12T06:00:00Z"), true, now, zone))
-        assertEquals("13:00 12 Dec 2025", formatChatTimestamp(at("2025-12-12T06:00:00Z"), true, now, zone))
+        assertEquals("13:00 12/12", formatChatTimestamp(at("2026-12-12T06:00:00Z"), true, now, zone))
+        assertEquals("13:00 12/12/2025", formatChatTimestamp(at("2025-12-12T06:00:00Z"), true, now, zone))
+        assertEquals("13:00 03/01", formatChatTimestamp(at("2026-01-03T06:00:00Z"), true, now, zone))
     }
 
     @Test fun compactRelativeLabels() {
@@ -27,5 +28,6 @@ class ChatTimeFormatTest {
         assertEquals("1mo", formatChatRelativeTime(at("2026-11-17T06:00:00Z"), now, zone))
         assertEquals("1y", formatChatRelativeTime(at("2025-12-17T06:00:00Z"), now, zone))
         assertEquals("Tomorrow", formatChatRelativeTime(now + 86_400_000L, now, zone))
+        assertEquals("20/12", formatChatRelativeTime(now + 3 * 86_400_000L, now, zone))
     }
 }
