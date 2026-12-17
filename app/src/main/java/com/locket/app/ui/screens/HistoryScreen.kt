@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.locket.app.ui.components.locketPressScale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.gestures.Orientation
@@ -56,6 +58,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -71,6 +80,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -422,61 +434,90 @@ fun HistoryScreen(
 
 @Composable
 internal fun PendingMomentPreviews(
-    uploads: List<LocketViewModel.UploadPreview>, viewModel: LocketViewModel, animate: Boolean
+    uploads: List<LocketViewModel.UploadPreview>, viewModel: LocketViewModel, animate: Boolean,
+    tileSize: Dp = 136.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 24.dp)
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var discardId by remember { mutableStateOf<Long?>(null) }
-    val failures by viewModel.momentUploadFailures.collectAsStateWithLifecycle()
     androidx.compose.foundation.lazy.LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = contentPadding,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(uploads, key = { it.id }) { row ->
             val failed = row.status == LocketViewModel.UploadPreviewStatus.FAILED
             val confirmed = row.status == LocketViewModel.UploadPreviewStatus.CONFIRMED
-            Column(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.07f)).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val image = if (confirmed) row.remoteUrl else row.thumbnail
-                val request = remember(image) { ImageRequest.Builder(context).data(image)
-                    .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
-                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build() }
-                MediaAsyncImage(model = request, contentDescription = row.caption.ifBlank { "Ảnh đang gửi" },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF251E16)),
-                    contentScale = ContentScale.Crop)
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center,
+            val uncertain = failed && row.mayHavePosted
+            val label = when {
+                uncertain -> "Chưa rõ"
+                failed -> "Chờ gửi"
+                confirmed -> "Đã gửi"
+                else -> "Đang gửi"
+            }
+            val description = if (uncertain) "Chưa xác nhận lần đăng trước" else label
+            val image = if (confirmed) row.remoteUrl else row.thumbnail
+            val request = remember(image) { ImageRequest.Builder(context).data(image)
+                .diskCachePolicy(coil3.request.CachePolicy.DISABLED)
+                .memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build() }
+            Box(Modifier.size(tileSize).clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF251E16))) {
+                MediaAsyncImage(model = request, contentDescription = row.caption.ifBlank { "Moment" },
+                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Row(Modifier.align(Alignment.TopStart).padding(5.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.82f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .clearAndSetSemantics { contentDescription = description },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    val tint = if (failed) LocketYellow else Color.White
                     if (!failed && !confirmed && animate) {
-                        CircularProgressIndicator(Modifier.size(13.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(5.dp))
+                        CircularProgressIndicator(Modifier.size(12.dp), color = tint, strokeWidth = 1.5.dp)
+                    } else {
+                        Icon(when {
+                            uncertain -> Icons.Default.HelpOutline
+                            failed -> Icons.Default.Schedule
+                            confirmed -> Icons.Default.Check
+                            else -> Icons.Default.CloudUpload
+                        }, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
                     }
-                    Text(if (failed && row.mayHavePosted) "Chưa xác nhận" else if (failed) "Chờ gửi" else if (confirmed) "Đã gửi" else "Đang gửi…",
-                        color = if (failed) Color(0xFFFF9999) else Color.White, fontSize = 13.sp,
-                        maxLines = 1, autoSize = compactLabelSize(13.sp))
+                    Text(label, color = tint, fontSize = 11.sp, maxLines = 1,
+                        autoSize = compactLabelSize(11.sp))
                 }
-                if (row.caption.isNotBlank()) Text(row.caption, color = Color.White, fontSize = 12.sp,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (failed) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = { viewModel.retryMomentUpload(row.id) }, contentPadding = PaddingValues(0.dp)) {
-                            Text(if (row.mayHavePosted) "Kiểm tra" else "Gửi tiếp", color = Color(0xFFFFDE83), fontSize = 12.sp, maxLines = 1, autoSize = compactLabelSize(12.sp))
+                    Row(Modifier.align(Alignment.BottomEnd).padding(2.dp)) {
+                        PendingMomentAction(
+                            if (uncertain) Icons.Default.Search else Icons.Default.Refresh,
+                            if (uncertain) "Kiểm tra lần đăng trước" else "Gửi tiếp",
+                            LocketYellow
+                        ) { viewModel.retryMomentUpload(row.id) }
+                        PendingMomentAction(Icons.Default.DeleteOutline, "Xóa khỏi hàng đợi", Color.White) {
+                            discardId = row.id
                         }
-                        TextButton(onClick = { discardId = row.id }, contentPadding = PaddingValues(0.dp)) {
-                            Text("Xóa", color = Color(0xFFFF9999), fontSize = 12.sp)
-                        }
-                    }
-                    failures.firstOrNull { it.id == row.id }?.let { failure ->
-                        if (failure.mayHavePosted) Text("Chưa xác nhận", fontSize = 11.sp, color = Color.LightGray, maxLines = 1)
                     }
                 }
             }
         }
     }
-    discardId?.let { id ->
-        AlertDialog(onDismissRequest = { discardId = null }, title = { Text("Xóa ảnh tạm?") },
-            text = { Text("Chỉ xóa ảnh trên máy và yêu cầu gửi đang lưu. Ảnh đã đăng lên máy chủ (nếu có) không bị xóa.") },
+    discardId?.takeIf { id -> uploads.any { it.id == id && it.status == LocketViewModel.UploadPreviewStatus.FAILED } }?.let { id ->
+        AlertDialog(onDismissRequest = { discardId = null }, title = { Text("Xóa khỏi hàng đợi?") },
+            text = { Text("Không xóa Moment đã đăng.") },
             confirmButton = { TextButton(onClick = { discardId = null; viewModel.discardMomentUpload(id) }) { Text("Xóa") } },
             dismissButton = { TextButton(onClick = { discardId = null }) { Text("Hủy") } })
+    }
+}
+
+@Composable
+private fun PendingMomentAction(
+    icon: ImageVector, label: String, tint: Color, onClick: () -> Unit
+) {
+    val press = remember { MutableInteractionSource() }
+    Box(Modifier.size(48.dp).clickable(interactionSource = press, indication = null,
+        role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(34.dp).locketPressScale(press).clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.82f)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
+        }
     }
 }
 

@@ -2425,8 +2425,11 @@ fun CameraScreen(
                                 modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(17.dp)
                                 .background(Color.Black.copy(alpha = .75f), CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(if (nextUpload.status == LocketViewModel.UploadPreviewStatus.FAILED) Icons.Default.Refresh else Icons.Default.MoreHoriz,
-                                    contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                Icon(when {
+                                    nextUpload.mayHavePosted -> Icons.Default.HelpOutline
+                                    nextUpload.status == LocketViewModel.UploadPreviewStatus.FAILED -> Icons.Default.Schedule
+                                    else -> Icons.Default.CloudUpload
+                                }, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                             }
                         }
                     }
@@ -2434,13 +2437,26 @@ fun CameraScreen(
                 if (pendingPickerOpen && unfinishedUploads.isNotEmpty()) {
                     AlertDialog(
                         onDismissRequest = { pendingPickerOpen = false },
-                        title = { Text("Ảnh chưa gửi xong") },
-                        text = { PendingMomentPreviews(unfinishedUploads, viewModel, animate = true) },
-                        confirmButton = { TextButton(onClick = { pendingPickerOpen = false }) { Text("Đóng") } },
-                        dismissButton = { TextButton(onClick = {
+                        title = {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Hàng đợi · ${unfinishedUploads.size}", modifier = Modifier.weight(1f))
+                                IconButton(onClick = { pendingPickerOpen = false }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Đóng hàng đợi")
+                                }
+                            }
+                        },
+                        text = {
+                            PendingMomentPreviews(unfinishedUploads, viewModel, animate = true,
+                                tileSize = 112.dp, contentPadding = PaddingValues(0.dp))
+                        },
+                        confirmButton = { TextButton(onClick = {
                             pendingPickerOpen = false
                             openGallery()
-                        }) { Text("Chọn ảnh khác") } }
+                        }) {
+                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Thư viện")
+                        } }
                     )
                 }
 
