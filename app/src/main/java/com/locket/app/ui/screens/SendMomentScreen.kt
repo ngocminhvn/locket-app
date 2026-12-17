@@ -1186,7 +1186,7 @@ private fun CaptionChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (clockIcon) CaptionClockIcon(23.sp)
+        if (clockIcon) CaptionClockIcon(label, 23.sp)
         else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)

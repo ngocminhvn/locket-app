@@ -18,11 +18,13 @@ import com.locket.app.model.Moment
 import com.locket.app.model.CaptionOverlays
 import com.locket.app.model.CaptionSymbol
 import com.locket.app.model.captionSymbol
+import com.locket.app.model.captionClockTime
+import com.locket.app.ui.components.CaptionClockFace
 import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 13
+    const val RENDER_VERSION = 14
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -50,9 +52,12 @@ internal object WidgetCaptionRenderer {
         val review = type == "review" && rating > 0f
         val comment = data?.comment.orEmpty()
         val symbol = data?.iconData.orEmpty()
-        val prefix = when (captionSymbol(type, data?.iconKind.orEmpty(), symbol)) {
+        val captionSymbol = captionSymbol(type, data?.iconKind.orEmpty(), symbol)
+        val clockLabel = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { moment.caption }
+        val clock = if (captionSymbol == CaptionSymbol.CLOCK) captionClockTime(clockLabel) else null
+        val prefix = when (captionSymbol) {
             CaptionSymbol.LOCATION -> "📍"
-            CaptionSymbol.CLOCK -> "🕒"
+            CaptionSymbol.CLOCK -> if (clock == null) "🕒" else ""
             CaptionSymbol.FLAME -> "🔥"
             CaptionSymbol.SUN -> "☀"
             CaptionSymbol.MOON -> "☾"
@@ -66,7 +71,7 @@ internal object WidgetCaptionRenderer {
             CaptionSymbol.SLEET -> "🌨"
             null -> if (data?.iconKind == "emoji") symbol else ""
         }
-        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null) clockLabel else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
@@ -79,7 +84,8 @@ internal object WidgetCaptionRenderer {
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
-        val iconSpace = if (captionIcon != null && !review && limit >= 44f) 24f else 0f
+        val iconSpace = if (clock != null && limit >= 44f) 20f
+            else if (captionIcon != null && !review && limit >= 44f) 24f else 0f
         val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 14f + iconSpace
         // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
         val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
@@ -131,7 +137,9 @@ internal object WidgetCaptionRenderer {
             canvas.drawBitmap(captionBackground, null, RectF(0f, 0f, width, height), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
             canvas.restoreToCount(save)
         }
-        if (captionIcon != null && drawnIconSpace > 0f) {
+        if (clock != null && drawnIconSpace > 0f) {
+            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - 16f) / 2f, 16f)
+        } else if (captionIcon != null && drawnIconSpace > 0f) {
             val top = (height - 20f) / 2f
             canvas.drawBitmap(captionIcon, null, RectF(horizontalPadding, top, horizontalPadding + 20f, top + 20f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         }

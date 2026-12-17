@@ -20,6 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import com.locket.app.model.captionClockTime
+import com.locket.app.ui.components.CaptionClockFace
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,8 +51,19 @@ import kotlin.math.sin
 internal val CaptionPillHeight = 36.dp
 
 @Composable
-internal fun CaptionClockIcon(size: androidx.compose.ui.unit.TextUnit = 22.sp) {
-    Text("🕒", fontSize = size, lineHeight = size, maxLines = 1)
+internal fun CaptionClockIcon(label: String, size: androidx.compose.ui.unit.TextUnit = 22.sp) {
+    val time = remember(label) { captionClockTime(label) }
+    if (time == null) {
+        Text("🕒", fontSize = size, lineHeight = size, maxLines = 1)
+        return
+    }
+    val side = with(LocalDensity.current) { size.toDp() }
+    Box(Modifier.size(side).drawWithCache {
+        val face = CaptionClockFace(time)
+        onDrawBehind {
+            drawIntoCanvas { face.draw(it.nativeCanvas, 0f, 0f, this.size.minDimension) }
+        }
+    })
 }
 internal val CaptionReviewStarSize = 26.dp
 internal val CaptionReviewHorizontalPadding = 10.dp
@@ -243,7 +260,7 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
                 CaptionSymbol.SUN -> Color(0xFFFFC107)
                 else -> iconColor
             }
-            if (vector == null) CaptionClockIcon()
+            if (vector == null) CaptionClockIcon(label)
             else Icon(vector, null, modifier = Modifier.size(21.dp), tint = tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
