@@ -1,6 +1,8 @@
 package com.locket.app.ui.components
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.util.LruCache
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -50,5 +52,27 @@ internal class CaptionClockFace(private val time: CaptionClockTime) {
         paint.strokeWidth = stroke
         canvas.drawLine(12f, 12f, 12f, 12f - length, paint)
         canvas.restoreToCount(saved)
+    }
+}
+
+/** Small, demand-driven cache for the static analog dial at its actual display size.
+ *  A 12-hour dial has identical artwork for AM and PM; the label stays unchanged.
+ *  Never recycle evicted bitmaps while a visible caption might still reference them.
+ */
+internal object CaptionClockArtwork {
+    private data class Key(val minuteOfDial: Int, val pixels: Int)
+    private val cache = object : LruCache<Key, Bitmap>(256 * 1024) {
+        override fun sizeOf(key: Key, value: Bitmap): Int = value.allocationByteCount
+    }
+
+    @Synchronized
+    fun get(time: CaptionClockTime, pixels: Int): Bitmap {
+        val side = pixels.coerceIn(1, 192)
+        val key = Key((time.hour % 12) * 60 + time.minute, side)
+        cache.get(key)?.let { return it }
+        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        CaptionClockFace(time).draw(Canvas(bitmap), 0f, 0f, side.toFloat())
+        cache.put(key, bitmap)
+        return bitmap
     }
 }

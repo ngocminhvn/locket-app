@@ -21,12 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import com.locket.app.model.captionClockTime
-import com.locket.app.ui.components.CaptionClockFace
+import com.locket.app.ui.components.CaptionClockArtwork
 import com.locket.app.ui.components.CaptionWeatherArtwork
 import androidx.compose.ui.graphics.asImageBitmap
 import com.locket.app.model.CaptionWeatherSymbol
@@ -63,12 +60,9 @@ internal fun CaptionClockIcon(label: String, size: androidx.compose.ui.unit.Text
     }
     // The drawn dial occupies more of its bounds than an emoji glyph.
     val side = with(LocalDensity.current) { size.toDp() } * 0.82f
-    Box(Modifier.size(side).drawWithCache {
-        val face = CaptionClockFace(time)
-        onDrawBehind {
-            drawIntoCanvas { face.draw(it.nativeCanvas, 0f, 0f, this.size.minDimension) }
-        }
-    })
+    val pixels = with(LocalDensity.current) { side.roundToPx() }.coerceIn(1, 192)
+    val artwork = remember(time, pixels) { CaptionClockArtwork.get(time, pixels).asImageBitmap() }
+    Image(artwork, contentDescription = null, modifier = Modifier.size(side))
 }
 @Composable
 internal fun CaptionWeatherIcon(symbol: CaptionWeatherSymbol, size: androidx.compose.ui.unit.Dp = 22.dp) {
