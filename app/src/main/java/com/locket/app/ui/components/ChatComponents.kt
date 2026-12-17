@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AddReaction
+import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -97,7 +97,7 @@ internal fun ChatHeader(
             )
             if (onInfo != null) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Thông tin nhóm",
-                    tint = Color.White, modifier = Modifier.padding(start = 4.dp, end = 10.dp).size(24.dp))
+                    tint = Color.White, modifier = Modifier.padding(start = 4.dp, end = 10.dp).size(20.dp))
             }
         }
     }
@@ -197,7 +197,7 @@ private fun ChatComposerActions(
                     }
                 }
                 IconButton(onClick = onMoreEmojis, enabled = !hasText && !sending, modifier = Modifier.size(emojiSlot)) {
-                    Icon(Icons.Default.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f),
+                    Icon(Icons.Outlined.AddReaction, "Thêm biểu cảm", tint = Color.White.copy(alpha = 0.55f),
                         modifier = Modifier.size(if (compactStyle) 25.dp else 24.dp))
                 }
             }

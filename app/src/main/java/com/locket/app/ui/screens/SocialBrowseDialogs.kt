@@ -123,6 +123,7 @@ import android.content.Context
 import com.locket.app.ui.components.ChatMessageContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
 import com.locket.app.ui.components.chatBottomInsets
 import androidx.compose.ui.draw.clipToBounds
@@ -254,15 +255,24 @@ private fun GroupMessageBubble(
         ChatMessageContent(text, own, if (own) Color.White else background, modifier, onLongClick, compactStyle = true)
         return
     }
+    // The original group attachment is half the viewport, not a full-size
+    // direct-chat reply. Keep its square shape and allow narrow screens to fit it.
+    val cardWidth = (LocalConfiguration.current.screenWidthDp * 0.50f).dp.coerceAtMost(240.dp)
+    val context = LocalContext.current
     Column(modifier.widthIn(max = 260.dp), horizontalAlignment = if (own) Alignment.End else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.widthIn(max = 192.dp).fillMaxWidth().aspectRatio(1f)
+        BoxWithConstraints(Modifier.widthIn(max = cardWidth).fillMaxWidth().aspectRatio(1f)
             .clip(RoundedCornerShape(28.dp)).background(background)
             .combinedClickable(interactionSource = null, indication = null, onClick = {}, onLongClick = onLongClick)) {
+            val imagePx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth }
+                ?: context.resources.displayMetrics.widthPixels
+            val request = remember(context, moment.thumbnailUrl, imagePx) {
+                photoRequest(context, moment.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build()
+            }
             MediaAsyncImage(
-                moment.thumbnailUrl,
+                request,
                 moment.userName.takeIf { it.isNotBlank() }?.let { "Khoảnh khắc của $it" } ?: "Khoảnh khắc",
-                Modifier.matchParentSize(), contentScale = ContentScale.Crop
+                Modifier.matchParentSize(), contentScale = ContentScale.Crop, fadeFirstLoad = false
             )
             MomentCaption(moment, Modifier.align(Alignment.BottomCenter).padding(10.dp), compactGroupCard = true)
         }
@@ -757,7 +767,7 @@ internal fun GroupsBrowseDialog(
                                     memberUids = members,
                                     friendsByUid = names,
                                     ownerUid = owner,
-                                    modifier = Modifier.size(42.dp),
+                                    modifier = Modifier.size(38.dp),
                                     containerColor = lerp(groupChatColor, Color.White, 0.07f)
                                 )
                             }
@@ -795,7 +805,15 @@ internal fun GroupsBrowseDialog(
                         )
                     ) {
                         itemsIndexed(records, key = { _, m -> m.string("id").orEmpty() },
-                            contentType = { _, m -> m.obj("content")?.string("type") == "text" }) { index, m ->
+                            contentType = { _, m ->
+                                val content = m.obj("content")
+                                when {
+                                    content?.obj("moment") != null || content?.string("moment_id") != null ||
+                                        content?.string("type") == "moment" -> "moment"
+                                    content?.string("type") == "text" -> "text"
+                                    else -> "system"
+                                }
+                            }) { index, m ->
                             val senderUid = m.string("user_id")
                             val own = senderUid == owner
                             val content = m.obj("content")
@@ -899,8 +917,9 @@ internal fun GroupsBrowseDialog(
                                         Column(modifier = Modifier.widthIn(max = 260.dp)) {
                                             if (!sameSender) Text(
                                                 text = senderName,
-                                                color = Color(0xFF9E9E9E),
+                                                color = Color.White.copy(alpha = 0.55f),
                                                 fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
@@ -1004,7 +1023,10 @@ internal fun GroupsBrowseDialog(
                     )
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
+            // Sending must not insert a progress row or resize the composer.
+            // Keep busy/acknowledgement handling and failure recovery intact.
+            if (busy && screen != "chat" && screen != "draft")
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = yellow)
         }
     }
 
