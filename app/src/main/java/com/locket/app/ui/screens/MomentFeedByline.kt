@@ -21,6 +21,8 @@ import com.locket.app.ui.LocketViewModel
 import com.locket.app.ui.components.AvatarAsyncImage
 import com.locket.app.ui.components.GroupAvatar
 import com.locket.app.ui.components.LocalTabMediaActive
+import com.locket.app.ui.components.formatChatRelativeTime
+import com.locket.app.ui.theme.LocketAvatarBg
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,16 +30,8 @@ import java.util.Locale
 private fun JsonObject?.text(key: String): String =
     this?.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
 
-private fun compactAge(seconds: Long): String {
-    val elapsed = (System.currentTimeMillis()/1000 - seconds).coerceAtLeast(0)
-    return when {
-        elapsed < 60 -> "vừa xong"
-        elapsed < 3600 -> "${elapsed/60} phút"
-        elapsed < 86400 -> "${elapsed/3600}h"
-        elapsed < 604800 -> "${elapsed/86400}d"
-        else -> SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(seconds * 1000))
-    }
-}
+private fun compactAge(seconds: Long): String =
+    if (seconds <= 0L) "" else formatChatRelativeTime(seconds * 1000L)
 
 internal fun groupFeedTitle(explicitName: String, members: List<String>, owner: String, profiles: Map<String, Friend>): String {
     if (explicitName.isNotBlank()) return explicitName
@@ -106,13 +100,18 @@ internal fun MomentFeedByline(viewModel: LocketViewModel, moment: Moment, owner:
     } else {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!own) Box(Modifier.size(32.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+            if (!own) Box(Modifier.size(27.dp).clip(CircleShape).background(LocketAvatarBg),
+                contentAlignment = Alignment.Center) {
                 AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = sender, uid = moment.userUid)
             }
             Text(if (own) "Bạn" else sender.trim().substringBefore(' ').ifBlank { moment.userUid },
-                modifier = Modifier.weight(1f, fill = false), color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.weight(1f, fill = false), color = Color.White,
                 fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(age, color = Color.White.copy(alpha = 0.4f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            val dateLabel = if (own && overlay?.kind != "music" && moment.timestampSeconds > 0L) {
+                SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH).format(Date(moment.timestampSeconds * 1000L))
+            } else age
+            Text(dateLabel, color = Color.White.copy(alpha = 0.44f), fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold, maxLines = 1)
             if (provider != null) ProviderLabel(provider, 16)
         }
     }
