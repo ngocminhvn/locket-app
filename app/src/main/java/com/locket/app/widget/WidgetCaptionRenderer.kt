@@ -24,7 +24,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 14
+    const val RENDER_VERSION = 15
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -75,24 +75,27 @@ internal object WidgetCaptionRenderer {
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
-        val captionScale = if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
+        val newerStyle = type == "music" || type == "poll" || type == "color_palette"
+        val captionScale = if (!newerStyle) widgetScale * 0.89f
+            else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
         val scale = context.resources.displayMetrics.density * captionScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 13f
+            textSize = if (newerStyle) 13f else 14f
             typeface = FontStylePrefs.widgetTypeface(context, bold = true)
-            this.color = data?.foreground ?: 0xE6FFFFFF.toInt()
+            this.color = data?.foreground ?: if (newerStyle) 0xE6FFFFFF.toInt() else 0xFFFFFFFF.toInt()
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
-        val iconSpace = if (clock != null && limit >= 44f) 20f
+        val iconSpace = if (clock != null && limit >= 44f) 18f
             else if (captionIcon != null && !review && limit >= 44f) 24f else 0f
-        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 14f + iconSpace
+        val padding = if (newerStyle) 7f else 8f
+        val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 2 * padding + iconSpace
         // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
         val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
         val widthLimit = if (multilineCandidate && photoSide > 0f)
             minOf(limit, (photoSide * .60f / captionScale).coerceAtLeast(12f)) else limit
         val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, widthLimit)
-        val horizontalPadding = minOf(7f, (width - 1f) / 2f)
+        val horizontalPadding = minOf(padding, (width - 1f) / 2f)
         val drawnIconSpace = if (width >= 44f) iconSpace else 0f
         val textWidth = (width - 2 * horizontalPadding - drawnIconSpace).toInt().coerceAtLeast(1)
         val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
@@ -110,9 +113,10 @@ internal object WidgetCaptionRenderer {
             review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
             review -> 30f
             multiline -> maxOf(30f, textHeight + 14f)
-            else -> maxOf(32f, textHeight + 14f)
+            else -> if (newerStyle) maxOf(32f, textHeight + 14f) else maxOf(30f, textHeight + 16f)
         }
-        val cornerRadius = minOf(17f, height / 2f)
+        val cornerRadius = if (newerStyle) minOf(17f, height / 2f)
+            else if (multiline) minOf(18f, height / 2f) else height / 2f
         val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
@@ -121,10 +125,11 @@ internal object WidgetCaptionRenderer {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 review -> 0xB3000000.toInt()
+                !newerStyle && multiline -> 0x59000000.toInt()
                 // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
                 data?.blur == "regular" -> 0xCC333333.toInt()
                 data?.blur == "ultra_thin" -> 0x66333333.toInt()
-                else -> 0x66333333.toInt()
+                else -> if (newerStyle) 0x66333333.toInt() else 0x40000000.toInt()
             }
             if (colors.size >= 2) {
                 shader = LinearGradient(0f, 0f, 0f, height, colors.toIntArray(), null, Shader.TileMode.CLAMP)
@@ -138,7 +143,7 @@ internal object WidgetCaptionRenderer {
             canvas.restoreToCount(save)
         }
         if (clock != null && drawnIconSpace > 0f) {
-            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - 16f) / 2f, 16f)
+            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - 14f) / 2f, 14f)
         } else if (captionIcon != null && drawnIconSpace > 0f) {
             val top = (height - 20f) / 2f
             canvas.drawBitmap(captionIcon, null, RectF(horizontalPadding, top, horizontalPadding + 20f, top + 20f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))

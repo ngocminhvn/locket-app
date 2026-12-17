@@ -676,13 +676,13 @@ internal fun rememberMomentReviewSlots(
                                 enabled = reviewActionsEnabled && !isPosting && !zoomActive,
                                 onRatingChange = { rating = it },
                                 onWriteComment = { reviewCommentOpen = true },
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 36.dp)
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                             )
                         } else if (item == CaptionKind.TEXT && editingText) {
                             InlineCaptionEditor(
                                 text = text,
                                 onTextChange = { text = it.take(200) },
-                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 36.dp)
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                             )
                         } else {
                             val data = com.locket.app.model.CaptionOverlays.decode(overlay(item))
@@ -698,10 +698,14 @@ internal fun rememberMomentReviewSlots(
                                 }
                             }
                             val press = remember { MutableInteractionSource() }
-                            MomentOverlayPill(data, label, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 36.dp)
+                            val preserveMusicStyle = item == CaptionKind.MUSIC
+                            val captionPosition = if (preserveMusicStyle || item == CaptionKind.COLOR_PALETTE)
+                                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 36.dp)
+                            else Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                            MomentOverlayPill(data, label, captionPosition
                                 .locketCaptionPress(press)
                                 .clickable(interactionSource = press, indication = null,
-                                    enabled = !isPosting, onClick = tap))
+                                    enabled = !isPosting, onClick = tap), preserveMusicStyle = preserveMusicStyle)
                         }
                     }
                 }
@@ -1009,15 +1013,15 @@ private fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, mo
     val keyboard = LocalSoftwareKeyboardController.current
     // Match the inactive MomentOverlayPill so focus does not change its
     // color, typography or size merely because the keyboard opens.
-    val style = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold,
-        color = Color(0xE6FFFFFF), textAlign = TextAlign.Center)
+    val style = LocalTextStyle.current.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        color = Color.White, textAlign = TextAlign.Center)
     BasicTextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
-            .background(captionMaterialBackground("ultra_thin"))
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+        modifier = modifier.clip(CircleShape)
+            .background(captionMaterialBackground(if (text.isBlank()) null else "ultra_thin"))
+            .heightIn(min = CaptionPillHeight)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
             .focusRequester(requester),
         textStyle = style,
         cursorBrush = SolidColor(Color.White),
