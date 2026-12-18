@@ -53,39 +53,3 @@ internal suspend fun LocketXApiClient.registerNotificationToken(
         Result.failure(e)
     }
 }
-
-/**
- * Write one `notification_preferences.<key>` toggle through the original
- * `setUserPreferences` callable (schema verified statically from the
- * original client: `{preferences: [{type, value}]}`). The local copy in
- * NotificationPreferences remains authoritative for on-device filtering;
- * this write lets the sender stop sending. Not live-verified yet.
- */
-internal suspend fun LocketXApiClient.setNotificationPreference(
-    owner: String, serverKey: String, enabled: Boolean
-): Result<Unit> = withContext(Dispatchers.IO) {
-    try {
-        check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
-        val payload = JsonObject().apply {
-            add("data", JsonObject().apply {
-                add("preferences", com.google.gson.JsonArray().apply {
-                    add(JsonObject().apply {
-                        addProperty("type", "notification_preferences.$serverKey")
-                        addProperty("value", enabled)
-                    })
-                })
-            })
-        }
-        val response = callEndpoint("setUserPreferences", payload, expectedOwner = owner)
-            ?: error("Không nhận được phản hồi")
-        check(callableSuccess(response)) {
-            callableError(response, "Không đồng bộ được cài đặt thông báo")
-        }
-        check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
-        Result.success(Unit)
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(e)
-    }
-}

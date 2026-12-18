@@ -10,6 +10,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -18,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -50,20 +51,19 @@ import com.locket.app.designsystem.components.AvatarAsyncImage
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXBlack
-import com.locket.app.designsystem.theme.LocketXOnYellow
 import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXSheetSurface
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.feature.friends.refreshBlockedUsers
 import com.locket.app.feature.rollcall.RollcallBrowseDialog
-import com.locket.app.feature.settings.AppearancePrefs
 import com.locket.app.feature.settings.AppearanceSheet
-import com.locket.app.feature.settings.LocketXAppInfoDialog
+import com.locket.app.feature.settings.FreeFeaturesScreen
 import com.locket.app.feature.settings.ModCenterSettings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfileScreen(
     viewModel: LocketXViewModel,
@@ -79,7 +79,8 @@ fun ProfileScreen(
     var showBlockedUsers by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
     var isUploadingAvatar by remember { mutableStateOf(false) }
-    var goldBadgeActive by remember { mutableStateOf(AppearancePrefs.badge(context)) }
+    var showChangePassword by remember { mutableStateOf(false) }
+    var joinedLabel by remember { mutableStateOf<String?>(null) }
     var appearanceSheet by remember { mutableStateOf<String?>(null) }
 
     // Chon anh dai dien tu gallery -> nen ve JPEG -> upload that len
@@ -128,7 +129,13 @@ fun ProfileScreen(
     var rollcallOpen by remember(user.uid) { mutableStateOf(false) }
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
-    LaunchedEffect(user.uid) { if (user.uid.isNotBlank()) viewModel.refreshProfileScreen() }
+    LaunchedEffect(user.uid) {
+        if (user.uid.isNotBlank()) {
+            viewModel.refreshProfileScreen()
+            joinedLabel = formatJoinedLabel(viewModel.cachedGeneralAccount()?.joinedAtMs)
+            viewModel.readGeneralAccount().onSuccess { joinedLabel = formatJoinedLabel(it.joinedAtMs) }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -152,14 +159,19 @@ fun ProfileScreen(
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize().clip(CircleShape)
-                            .background(LocketXBlack).border(3.dp, if (goldBadgeActive) LocketXYellow else LocketXAvatarBg, CircleShape)
+                            .combinedClickable(
+                                enabled = !isUploadingAvatar,
+                                onClick = {},
+                                onLongClick = { avatarPicker.launch("image/*") }
+                            )
+                            .background(LocketXBlack).border(3.dp, LocketXYellow, CircleShape)
                             .padding(7.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
                         AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f)
                     }
 
-                    if (goldBadgeActive) Box(
+                    Box(
                         modifier = Modifier.size(40.dp)
                             .background(LocketXYellow, CircleShape)
                             .border(3.dp, LocketXBlack, CircleShape),
@@ -174,33 +186,23 @@ fun ProfileScreen(
 
             Spacer(modifier = Modifier.height(5.dp))
 
-            // Name & Edit photo — "Chỉnh ảnh" mo gallery that (upload
-            // Storage + changeProfileInfo), "Đổi tên" mo dialog doi ten that.
+            // Name, with the join date under it in yellow. Long-pressing
+            // the avatar changes the photo; renaming lives in Tong quat.
             Text(
                 text = user.displayName.ifBlank { user.username.ifBlank { "Tài khoản Locket" } },
                 color = Color.White,
                 style = profileTextStyle(24.sp, 29.sp, FontWeight.Bold)
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isUploadingAvatar) "Đang tải ảnh lên..." else "Chỉnh ảnh",
-                    color = LocketXYellow,
-                    style = profileTextStyle(14.sp, 18.sp, FontWeight.SemiBold),
-                    modifier = Modifier.clickable(enabled = !isUploadingAvatar) {
-                        avatarPicker.launch("image/*")
-                    }
-                )
-                Text(
-                    text = "Đổi tên",
-                    color = LocketXYellow,
-                    style = profileTextStyle(14.sp, 18.sp, FontWeight.SemiBold),
-                    modifier = Modifier.clickable { showEditNameDialog = true }
-                )
-            }
+            Text(
+                text = when {
+                    isUploadingAvatar -> "Đang tải ảnh lên..."
+                    joinedLabel != null -> "Tham gia từ $joinedLabel"
+                    else -> ""
+                },
+                color = LocketXYellow,
+                style = profileTextStyle(14.sp, 18.sp, FontWeight.SemiBold)
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -300,31 +302,6 @@ fun ProfileScreen(
                 title = "Choose camera theme",
                 onClick = { appearanceSheet = "camera" }
             )
-            SettingsItem(
-                icon = {
-                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Stars, null, tint = LocketXYellow, modifier = Modifier.fillMaxSize())
-                        Icon(Icons.Default.Favorite, null, tint = LocketXBlack, modifier = Modifier.size(14.dp).background(LocketXYellow, CircleShape))
-                    }
-                },
-                title = "Huy hiệu Gold (Local)",
-                trailing = {
-                    Switch(
-                        checked = goldBadgeActive,
-                        onCheckedChange = { goldBadgeActive = it; AppearancePrefs.setBadge(context, it) },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = LocketXOnYellow,
-                            checkedTrackColor = LocketXYellow
-                        )
-                    )
-                }
-            )
-            SettingsItem(
-                icon = { Icon(Icons.AutoMirrored.Filled.ReceiptLong, null, tint = LocketXYellow) },
-                title = "Quản lý Gói đăng ký",
-                onClick = { appearanceSheet = "subscription" }
-            )
-
             Spacer(modifier = Modifier.height(16.dp))
 
             SectionTitle("Mod Center")
@@ -347,15 +324,14 @@ fun ProfileScreen(
                     showBlockedUsers = true
                 }
             )
-            SettingsItem(
-                icon = { Icon(Icons.Default.Security, null, tint = Color.White) },
-                title = "Privacy and Data",
-                onClick = { Toast.makeText(context, "Privacy", Toast.LENGTH_SHORT).show() }
-            )
-
             Spacer(modifier = Modifier.height(16.dp))
 
             SectionTitle("Tài khoản")
+            SettingsItem(
+                icon = { Icon(Icons.Default.Lock, null, tint = Color.White) },
+                title = "Đổi mật khẩu",
+                onClick = { showChangePassword = true }
+            )
             SettingsItem(
                 icon = { Icon(Icons.Default.Person, null, tint = Color.White) },
                 title = "Chuyển tài khoản",
@@ -411,7 +387,14 @@ fun ProfileScreen(
         if (rollcallOpen) RollcallBrowseDialog(viewModel, user.uid, rollcallFriends) { rollcallOpen = false }
 
         // Modals & Dialogs
-        if (showAppInfo) LocketXAppInfoDialog { showAppInfo = false }
+        if (showAppInfo) FreeFeaturesScreen { showAppInfo = false }
+        if (showChangePassword) {
+            ChangePasswordDialog(
+                viewModel,
+                email = viewModel.cachedGeneralAccount()?.email ?: viewModel.sessionManager.savedEmail,
+                onDismiss = { showChangePassword = false }
+            )
+        }
         if (showQrModal) {
             QrShareBottomSheet(user = user, viewModel = viewModel, onDismiss = { showQrModal = false })
         }
@@ -433,3 +416,9 @@ fun ProfileScreen(
         }
     }
 }
+
+private fun formatJoinedLabel(joinedAtMs: Long?): String? = joinedAtMs?.let { ms ->
+    runCatching {
+        java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    }.getOrNull()
+}?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" }

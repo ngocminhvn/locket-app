@@ -48,6 +48,7 @@ internal fun BlockedUsersBottomSheet(
 ) {
     val context = LocalContext.current
     var unblockingUid by remember { mutableStateOf<String?>(null) }
+    var confirmUnblock by remember { mutableStateOf<com.locket.app.core.model.BlockedUser?>(null) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -112,33 +113,30 @@ internal fun BlockedUsersBottomSheet(
 
                             Spacer(modifier = Modifier.width(12.dp))
 
-                            Text(
-                                text = blocked.displayName.ifBlank { blocked.uid },
-                                color = Color.White,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = blocked.displayName.ifBlank { blocked.username.ifBlank { blocked.uid } },
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (blocked.username.isNotBlank()) {
+                                    Text(
+                                        text = "@${blocked.username}",
+                                        color = LocketXTextDim,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
 
                             TextButton(
-                                onClick = {
-                                    if (unblockingUid != null) return@TextButton
-                                    unblockingUid = blocked.uid
-                                    viewModel.unblockUser(
-                                        userUid = blocked.uid,
-                                        onSuccess = {
-                                            Toast.makeText(context, "Đã bỏ chặn ${blocked.displayName.ifBlank { blocked.uid }}", Toast.LENGTH_SHORT).show()
-                                            unblockingUid = null
-                                        },
-                                        onError = { err ->
-                                            com.locket.app.designsystem.components.reportFailure("Lỗi: $err")
-                                            unblockingUid = null
-                                        }
-                                    )
-                                },
+                                onClick = { if (unblockingUid == null) confirmUnblock = blocked },
                                 enabled = unblockingUid == null
                             ) {
-                                Text("Bỏ chặn", color = LocketXRed, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (unblockingUid == blocked.uid) "Đang bỏ chặn..." else "Bỏ chặn",
+                                    color = LocketXRed, fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -147,5 +145,39 @@ internal fun BlockedUsersBottomSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    confirmUnblock?.let { blocked ->
+        AlertDialog(
+            onDismissRequest = { if (unblockingUid == null) confirmUnblock = null },
+            containerColor = com.locket.app.designsystem.theme.LocketXModalBg,
+            title = { Text("Bỏ chặn ${blocked.displayName.ifBlank { blocked.username }}?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = { Text("Người này sẽ có thể gửi Locket và tin nhắn cho bạn trở lại.", color = LocketXTextDim) },
+            confirmButton = {
+                TextButton(
+                    enabled = unblockingUid == null,
+                    onClick = {
+                        unblockingUid = blocked.uid
+                        viewModel.unblockUser(
+                            userUid = blocked.uid,
+                            onSuccess = {
+                                Toast.makeText(context, "Đã bỏ chặn ${blocked.displayName.ifBlank { blocked.username }}", Toast.LENGTH_SHORT).show()
+                                unblockingUid = null
+                                confirmUnblock = null
+                            },
+                            onError = { err ->
+                                com.locket.app.designsystem.components.reportFailure("Lỗi: $err")
+                                unblockingUid = null
+                            }
+                        )
+                    }
+                ) { Text("Bỏ chặn", color = LocketXRed, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(enabled = unblockingUid == null, onClick = { confirmUnblock = null }) {
+                    Text("Hủy", color = Color.White)
+                }
+            }
+        )
     }
 }

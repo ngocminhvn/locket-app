@@ -24,8 +24,6 @@ internal object AppearancePrefs {
     fun icon(c: Context) = prefs(c).getInt("icon", 0).coerceIn(0, icons.lastIndex)
     fun frame(c: Context) = prefs(c).getInt("frame", 0).coerceIn(0, frames.lastIndex)
     fun cameraTheme(c: Context) = prefs(c).getInt("camera", 0).coerceIn(0, themes.lastIndex)
-    fun badge(c: Context) = prefs(c).getBoolean("badge", true)
-    fun setBadge(c: Context, v: Boolean) { prefs(c).edit().putBoolean("badge", v).apply() }
     fun setFrame(c: Context, v: Int) { prefs(c).edit().putInt("frame", v).apply(); LocketXWidgetUpdater.updateAll(c) }
     fun setCameraTheme(c: Context, v: Int) { prefs(c).edit().putInt("camera", v).apply() }
     fun cameraColors(index: Int): List<Color> = when(index) {

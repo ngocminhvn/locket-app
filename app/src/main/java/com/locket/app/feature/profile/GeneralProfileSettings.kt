@@ -17,9 +17,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.MonthDay
-import java.time.ZoneId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.designsystem.components.FailureDetails
@@ -77,12 +75,6 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
         runCatching { MonthDay.of(it / 100, it % 100) }.getOrNull()
     }?.let { "${it.dayOfMonth}/${it.monthValue}" }
     GeneralRow(Icons.Default.Cake, "Ngày sinh", shown(birthdayLabel)) { open("birthday") }
-    val joinedLabel = details?.joinedAtMs?.let { ms ->
-        runCatching { Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate() }.getOrNull()
-    }?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" }
-    GeneralRow(Icons.Default.HowToReg, "Tham gia từ", shown(joinedLabel))
-    GeneralRow(Icons.Default.Lock, "Đổi mật khẩu") { open("password") }
-    GeneralRow(Icons.Default.Notifications, "Cài đặt thông báo") { open("notifications") }
     if (readError != null) {
         com.locket.app.designsystem.components.FailureDetails(readError.orEmpty(), onRetry = if (loading) null else {{ scope.launch { refresh() }; Unit }})
     }
@@ -90,17 +82,7 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
     if (editing == "birthday") {
         BirthdayEditDialog(user.birthdayMdd ?: details?.birthdayMdd, viewModel, onDismiss = { editing = null })
     }
-    if (editing == "password") {
-        ChangePasswordDialog(
-            viewModel,
-            email = details?.email ?: viewModel.sessionManager.savedEmail,
-            onDismiss = { editing = null }
-        )
-    }
-    if (editing == "notifications") {
-        NotificationSettingsDialog(viewModel, onDismiss = { editing = null })
-    }
-    editing?.takeUnless { it == "birthday" || it == "password" || it == "notifications" }?.let { kind ->
+    editing?.takeUnless { it == "birthday" }?.let { kind ->
         val title = when (kind) {
             "email" -> "Thay đổi địa chỉ email"
             "phone" -> "Thay đổi số điện thoại"

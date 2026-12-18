@@ -36,15 +36,20 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
     val context = LocalContext.current
     // Repository created_at: 2026-11-27T09:10:35Z (GitHub).
     val features = listOf(
-        Triple("🚫", "Không có quảng cáo!", "Không chèn quảng cáo trong ứng dụng"),
-        Triple("🎥", "Video Locket", "Ghi lại các video clip ngắn!"),
-        Triple("👀", "Lượt xem Locket", "Xem hoạt động trên ảnh của bạn khi máy chủ cung cấp dữ liệu"),
-        Triple("🖼️", "Tải lên từ cuộn camera", "Chia sẻ các kỷ niệm từ thư viện của bạn"),
-        Triple("❤️‍🔥", "Thêm bạn bè", "Kết bạn theo giới hạn của máy chủ Locket"),
-        Triple("💛", "Biểu tượng ứng dụng tùy chỉnh", "Trang trí Màn hình chính của bạn"),
-        Triple("💬", "Gửi phụ đề", "Thêm nội dung trên các ảnh của bạn"),
-        Triple("🎨", "Khung widget", "Trang trí widget của bạn"),
-        Triple("🖌️", "Chủ đề máy ảnh", "Tùy chỉnh màu sắc giao diện camera")
+        Triple("🚫", "Không quảng cáo, không tracker", "Không chèn quảng cáo, không theo dõi bạn trong ứng dụng"),
+        Triple("🖼️", "Tải lên từ cuộn camera", "Chia sẻ kỷ niệm từ thư viện, không giới hạn kiểu Gold"),
+        Triple("🎥", "Video dài, ảnh chất lượng cao", "Quay và gửi video, ảnh giữ chất lượng tốt nhất có thể"),
+        Triple("💬", "Phụ đề đủ loại", "Nhạc, thời tiết, bình chọn, đánh giá, liên kết, trạng thái..."),
+        Triple("🎞️", "Photobooth 304 khung", "Khung ảnh vui nhộn chụp và gửi ngay cho bạn bè"),
+        Triple("💛", "Biểu tượng ứng dụng tùy chỉnh", "78 biểu tượng trang trí Màn hình chính của bạn"),
+        Triple("🎨", "Khung widget + chủ đề máy ảnh", "Trang trí widget và màu sắc giao diện camera theo ý bạn"),
+        Triple("🔤", "Kiểu chữ tùy chọn", "Đổi font chữ toàn ứng dụng trong Mod Center"),
+        Triple("👥", "Đa tài khoản", "Chuyển nhanh giữa các tài khoản Locket trên cùng máy"),
+        Triple("⚡", "Phím tắt màn hình chính", "Nhấn giữ biểu tượng để mở camera hoặc đăng Rollcall ngay"),
+        Triple("🔐", "Đổi mật khẩu trong ứng dụng", "Đổi mật khẩu và khôi phục qua email, không cần ứng dụng gốc"),
+        Triple("📷", "QR hồ sơ như bản gốc", "Mã QR vàng, chia sẻ Messenger, Zalo, Instagram Stories"),
+        Triple("🔍", "Zoom moment mượt như gốc", "Chụm hai ngón phóng to, xoay ảnh ngay trên thẻ"),
+        Triple("👀", "Lượt xem và hoạt động", "Xem ai đã xem, ai đã thả cảm xúc trên ảnh của bạn")
     )
     LocketXAnimatedScreenDialog(onDismiss = onDismiss) { close, _ ->
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF050403), Color(0xFF181306), Color(0xFF4A3504))))) {
@@ -62,8 +67,8 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(20.dp))
-                    Text("Locket Gold", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = LocketXGoldHighlightStart)
-                    Text("Miễn phí", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = LocketXGold,
+                    Text("LocketX", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, color = LocketXGoldHighlightStart)
+                    Text("Miễn phí · Mã nguồn mở", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = LocketXGold,
                         modifier = Modifier.padding(top = 10.dp))
                     Text("Dự án ra đời ngày 27/11/2026", color = Color(0xFFC8B98B), fontSize = 15.sp,
                         modifier = Modifier.padding(top = 8.dp, bottom = 36.dp))
@@ -86,7 +91,7 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                     }
                     Text("Và nhiều tính năng khác nữa...", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                         color = Color(0xFFC8B98B), modifier = Modifier.padding(vertical = 18.dp))
-                    Text("Bản tùy chỉnh miễn phí; không phải gói thuê bao Gold chính thức.", color = Color(0xFFB6AD98),
+                    Text("LocketX là bản tùy chỉnh miễn phí, mã nguồn mở; không phải ứng dụng Locket chính thức và không phải gói thuê bao Gold.", color = Color(0xFFB6AD98),
                         fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 12.dp))
                 }
                 Button(onClick = {

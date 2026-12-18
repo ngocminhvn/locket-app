@@ -64,10 +64,6 @@ import androidx.compose.runtime.setValue
 @Composable
 internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    if (page == "subscription") {
-        FreeFeaturesScreen(onDismiss)
-        return
-    }
     val appContext = context.applicationContext
     val iconScope = rememberCoroutineScope()
     var icon by remember(context, page) { mutableIntStateOf(AppearancePrefs.icon(context)) }
