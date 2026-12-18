@@ -152,8 +152,8 @@ internal fun PhotoZoomState.gestureModifier(
     val transformableState = rememberTransformableState { zoomChange, _, rotationChange ->
         onTransformation(zoomChange, rotationChange, maxScale)
     }
-    LaunchedEffect(transformableState.isTransforming) {
-        setTransforming(transformableState.isTransforming)
+    LaunchedEffect(transformableState.isTransformInProgress) {
+        setTransforming(transformableState.isTransformInProgress)
     }
     if (!enabled) return Modifier
     val zoom = Modifier.transformable(
@@ -161,7 +161,7 @@ internal fun PhotoZoomState.gestureModifier(
         canPan = { targetScale > 1f }
     )
     return if (video == null) zoom
-    else Modifier.then(videoGestureModifier(video, onVideoLongPress)).then(zoom)
+    else Modifier.videoGestureModifier(video, onVideoLongPress).then(zoom)
 }
 
 /**
