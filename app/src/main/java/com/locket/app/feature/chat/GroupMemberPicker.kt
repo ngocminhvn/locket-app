@@ -107,7 +107,7 @@ internal fun GroupMemberPickerSheet(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
             )
-            Spacer(modifier = Modifier.height(if (composeChatStyle) 20.dp else 10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -129,7 +129,7 @@ internal fun GroupMemberPickerSheet(
                         columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(if (composeChatStyle) 24.dp else 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                         contentPadding = PaddingValues(
                             start = 16.dp,
                             end = 16.dp,
@@ -147,7 +147,6 @@ internal fun GroupMemberPickerSheet(
                                 uid = friend.uid,
                                 selected = friend.uid in selectedUids,
                                 onClick = { onToggleFriend(friend) },
-                                ringOnly = composeChatStyle,
                                 selectionBorderColor = sheetBackground
                             )
                             }

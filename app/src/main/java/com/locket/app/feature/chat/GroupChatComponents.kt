@@ -239,32 +239,27 @@ internal fun GroupMemberGridItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    ringOnly: Boolean = false,
     selectionBorderColor: Color = LocketXSheetBg
 ) {
     Column(
         modifier = modifier
             .semantics { stateDescription = if (selected) "Đã chọn" else "Chưa chọn" }
-            .then(
-                if (ringOnly) Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Button,
-                    onClick = onClick
-                ) else Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
             )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         val ringProgress = rememberLocketXSelection(selected)
-        // Match the original new-chat picker: a pronounced yellow ring and
-        // a visible gap around the selected avatar. Keep other pickers intact.
-        val avatarSize = if (ringOnly) 90.dp else 88.dp
+        val avatarSize = 88.dp
         Box(modifier = Modifier.size(avatarSize).locketXSelectionRing(
-            ringProgress, LocketXYellow, if (ringOnly) 4.25.dp else 3.dp
+            ringProgress, LocketXYellow, 3.dp
         )) {
             val avatarModifier = Modifier.fillMaxSize()
-                .locketXSelectionScale(ringProgress, 1f, if (ringOnly) 78f / 90f else 80f / 88f)
+                .locketXSelectionScale(ringProgress, 1f, 80f / 88f)
                 .clip(CircleShape)
             AvatarAsyncImage(
                 model = avatarUrl,
@@ -272,23 +267,21 @@ internal fun GroupMemberGridItem(
                 modifier = avatarModifier,
                 name = name, uid = uid, displayDp = avatarSize.value
             )
-            if (!ringOnly) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(24.dp)
-                        .locketXSelectionPresence(ringProgress)
-                        .border(2.dp, selectionBorderColor, CircleShape)
-                        .background(LocketXYellow, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(24.dp)
+                    .locketXSelectionPresence(ringProgress)
+                    .border(2.dp, selectionBorderColor, CircleShape)
+                    .background(LocketXYellow, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = Color.Black,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
         Spacer(modifier = Modifier.height(8.dp))
