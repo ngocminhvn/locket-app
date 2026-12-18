@@ -22,6 +22,13 @@ fun LocketXProfileAvatar(avatarUrl: String, onClick: () -> Unit, modifier: Modif
     val user = app?.sessionManager?.currentUser
     Box(modifier.size(46.dp).clip(CircleShape).background(LocketXAvatarBg)
         .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        AvatarAsyncImage(avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty(), uid = user?.uid.orEmpty())
+        // Match Profile's neutral initials even when the header inherits the ambient palette.
+        CompositionLocalProvider(LocalAvatarFallbackBackground provides null) {
+            AvatarAsyncImage(
+                avatarUrl, "Hồ sơ", Modifier.fillMaxSize(),
+                name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty(),
+                uid = user?.uid.orEmpty()
+            )
+        }
     }
 }
