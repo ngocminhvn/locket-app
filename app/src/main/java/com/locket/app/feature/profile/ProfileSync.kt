@@ -10,6 +10,9 @@ import com.locket.app.core.model.User
 import com.locket.app.core.model.decodeBirthday
 import com.locket.app.core.network.AccountDetails
 import com.locket.app.core.network.changeAccountEmail
+import com.locket.app.core.network.changePassword
+import com.locket.app.core.network.sendPasswordResetEmail
+import com.locket.app.core.network.setNotificationPreference
 import com.locket.app.core.network.changeBirthday
 import com.locket.app.core.network.changeProfileInfo
 import com.locket.app.core.network.changeProfilePictureUrl
@@ -82,6 +85,28 @@ internal suspend fun LocketXViewModel.changeGeneralEmail(email: String): Result<
         refreshProfile()
     }
     return result
+}
+
+internal suspend fun LocketXViewModel.changePassword(
+    email: String, currentPassword: String, newPassword: String
+): Result<Unit> {
+    val owner = sessionManager.currentUser.uid
+    if (!activeAccount(owner)) return Result.failure(IllegalStateException("Chưa đăng nhập"))
+    val result = apiClient.changePassword(email, currentPassword, newPassword)
+    if (result.isSuccess && activeAccount(owner)) sessionManager.savedEmail = email.trim()
+    return result
+}
+
+internal suspend fun LocketXViewModel.sendPasswordReset(email: String): Result<Unit> =
+    apiClient.sendPasswordResetEmail(email)
+
+internal suspend fun LocketXViewModel.syncNotificationPreference(
+    preference: com.locket.app.integration.push.NotificationPreference,
+    enabled: Boolean
+): Result<Unit> {
+    val owner = sessionManager.currentUser.uid
+    if (!activeAccount(owner)) return Result.failure(IllegalStateException("Chưa đăng nhập"))
+    return apiClient.setNotificationPreference(owner, preference.serverKey, enabled)
 }
 
 internal suspend fun LocketXViewModel.requestGeneralPhoneCode(phone: String) = apiClient.requestEditedPhoneCode(phone)

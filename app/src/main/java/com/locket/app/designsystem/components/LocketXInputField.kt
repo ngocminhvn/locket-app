@@ -27,6 +27,8 @@ internal fun LocketXInputField(
     trailingIcon: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation =
+        androidx.compose.ui.text.input.VisualTransformation.None,
     shape: Shape = RoundedCornerShape(22.dp)
 ) {
     val surface = LocketXSearchBg
@@ -43,6 +45,7 @@ internal fun LocketXInputField(
         trailingIcon = trailingIcon,
         supportingText = supportingText,
         keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation,
         shape = shape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = surface,

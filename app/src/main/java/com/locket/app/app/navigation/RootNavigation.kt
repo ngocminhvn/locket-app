@@ -135,6 +135,7 @@ internal fun RootNavigation(
     onEnqueueWidgetOpen: (android.content.Intent) -> Unit,
     onChangeAccount: (LocketXViewModel, String?) -> Unit,
     chatNotificationRequest: kotlinx.coroutines.flow.MutableStateFlow<Int>,
+    cameraShortcutRequest: kotlinx.coroutines.flow.MutableStateFlow<Int>,
     widgetHomeRequest: kotlinx.coroutines.flow.MutableStateFlow<WidgetOpenRequest?>,
     pushRoute: kotlinx.coroutines.flow.MutableStateFlow<com.locket.app.integration.push.PushRoute?>,
     sharedInvite: kotlinx.coroutines.flow.MutableStateFlow<String?>
@@ -318,6 +319,26 @@ LocketXTheme {
             }
         }
         pushRoute.value = null
+    }
+
+    // Dynamic launcher shortcuts exist only while signed in; refresh on
+    // login, logout and account switch (uid change) so they always attach
+    // to the currently enabled launcher alias.
+    LaunchedEffect(isLoggedIn, gridOwner.uid) {
+        withContext(Dispatchers.IO) {
+            com.locket.app.integration.shortcuts.AppShortcuts.refresh(context, isLoggedIn)
+        }
+    }
+
+    val cameraRequest by cameraShortcutRequest.collectAsState()
+    LaunchedEffect(cameraRequest) {
+        if (cameraRequest > 0 && isLoggedIn) {
+            showProfileScreen = false
+            showFriendsScreen = false
+            activeChatFriend = null
+            viewModel.closeChat()
+            currentScreen = "camera"
+        }
     }
 
     val notificationRequest by chatNotificationRequest.collectAsState()

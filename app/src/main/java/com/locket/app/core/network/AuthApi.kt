@@ -264,6 +264,97 @@ internal suspend fun LocketXApiClient.ensureFreshToken(): Boolean {
     }
 }
 
+/**
+ * Change the signed-in account's password, mirroring the original flow:
+ * reauthenticate with the current password, then Firebase Auth
+ * `accounts:update`. The fresh tokens replace the stored session through
+ * the same [replaceTokens] path as email change / token refresh, so saved
+ * multi-account sessions stay in sync. Passwords are never logged.
+ */
+internal suspend fun LocketXApiClient.changePassword(
+    email: String,
+    currentPassword: String,
+    newPassword: String
+): Result<Unit> = withContext(Dispatchers.IO) {
+    try {
+        val uid = getUid()?.takeIf(String::isNotBlank) ?: error("Chưa đăng nhập")
+        val reauth = signInWithEmail(email.trim(), currentPassword)
+        check(reauth.success && reauth.uid == uid && !reauth.idToken.isNullOrBlank()) {
+            val detail = reauth.errorMessage.orEmpty()
+            when {
+                reauth.success -> "Phiên đăng nhập đã thay đổi"
+                detail.contains("INVALID_LOGIN_CREDENTIALS") ||
+                    detail.contains("INVALID_PASSWORD") ||
+                    detail.contains("EMAIL_NOT_FOUND") -> "Mật khẩu hiện tại không đúng"
+                detail.contains("TOO_MANY_ATTEMPTS") ->
+                    "Thử sai quá nhiều lần. Hãy chờ một lúc rồi thử lại."
+                else -> detail.ifBlank { "Không xác thực được mật khẩu hiện tại" }
+            }
+        }
+        val payload = JsonObject().apply {
+            addProperty("idToken", reauth.idToken)
+            addProperty("password", newPassword)
+            addProperty("returnSecureToken", true)
+        }
+        val request = Request.Builder()
+            .url("https://identitytoolkit.googleapis.com/v1/accounts:update?key=${LocketXApiClient.FIREBASE_API_KEY}")
+            .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
+            .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        val (code, respStr) = client.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
+        if (code !in 200..299) {
+            error(momentResponseDiagnostic("Firebase Auth", code, respStr, parseFirebaseError(respStr)))
+        }
+        val respJson = gson.fromJson(respStr, JsonObject::class.java)
+        val nextId = respJson.get("idToken")?.asString
+        val nextRefresh = respJson.get("refreshToken")?.asString
+        check(respJson.get("localId")?.asString == uid && !nextId.isNullOrBlank() && !nextRefresh.isNullOrBlank()) {
+            "Máy chủ đã đổi mật khẩu nhưng không xác thực lại được. Hãy đăng nhập lại bằng mật khẩu mới."
+        }
+        tokenRefreshLock.withLock {
+            check(getUid() == uid) { "Phiên đăng nhập đã thay đổi" }
+            check(replaceTokens(uid, getToken(), getRefreshToken(), nextId, nextRefresh)) {
+                "Phiên đăng nhập đã thay đổi"
+            }
+        }
+        Result.success(Unit)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+/** Send a Firebase Auth password-reset email (`accounts:sendOobCode`). */
+internal suspend fun LocketXApiClient.sendPasswordResetEmail(email: String): Result<Unit> =
+    withContext(Dispatchers.IO) {
+        try {
+            val payload = JsonObject().apply {
+                addProperty("requestType", "PASSWORD_RESET")
+                addProperty("email", email.trim())
+            }
+            val request = Request.Builder()
+                .url("https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${LocketXApiClient.FIREBASE_API_KEY}")
+                .addHeader("X-Android-Package", LocketXApiClient.ANDROID_PACKAGE)
+                .addHeader("X-Android-Cert", LocketXApiClient.ANDROID_CERT)
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            client.newCall(request).execute().use { response ->
+                val respStr = response.body?.string() ?: ""
+                if (response.isSuccessful) Result.success(Unit)
+                else Result.failure(Exception(
+                    momentResponseDiagnostic("Firebase Auth", response.code, respStr, parseFirebaseError(respStr))))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
 // ==========================================
 // 2. USER PROFILE & FRIENDS (LIVE API)
 // ==========================================

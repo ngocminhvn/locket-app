@@ -741,8 +741,7 @@ fun MemoryDetailDialog(
                                 val distance = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                                 scaleY = 1f - 0.28f * distance
                                 if (active.id == moment.id && sourceBounds != null && page != pager.settledPage) alpha = transition.value
-                            }.clip(RoundedCornerShape(46.dp))
-                                .background(Color(0xFF1E1E20))) {
+                            }.background(Color(0xFF1E1E20), RoundedCornerShape(46.dp))) {
                                 val selected = page == pager.settledPage
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
                                 MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, photo.caption,

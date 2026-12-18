@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val chatNotificationRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
+    private val cameraShortcutRequest = kotlinx.coroutines.flow.MutableStateFlow(0)
     private val widgetHomeRequest = kotlinx.coroutines.flow.MutableStateFlow<WidgetOpenRequest?>(null)
     private var widgetGeneration = 0
 
@@ -95,6 +96,19 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("conversationId"), intent.getStringExtra("moment"), intent.getStringExtra("groupId"), intent.getStringExtra("post_uid")
         )
 
+    /** Dynamic launcher shortcut: camera opens the camera tab, Rollcall
+     *  reuses the existing rollcall-prompt push route (opens the picker). */
+    private fun handleShortcut(intent: android.content.Intent): Boolean =
+        when (intent.getStringExtra(com.locket.app.integration.shortcuts.AppShortcuts.EXTRA_SHORTCUT)) {
+            com.locket.app.integration.shortcuts.AppShortcuts.SHORTCUT_CAMERA -> {
+                cameraShortcutRequest.value++; true
+            }
+            com.locket.app.integration.shortcuts.AppShortcuts.SHORTCUT_ROLLCALL -> {
+                pushRoute.value = com.locket.app.integration.push.PushRoute("rollcall-prompt"); true
+            }
+            else -> false
+        }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -103,6 +117,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         readSharedInvite(intent)
+        if (handleShortcut(intent)) return
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
         else if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
@@ -206,8 +221,10 @@ class MainActivity : ComponentActivity() {
             }
             if (savedInstanceState == null || deferredStartupIntent) {
                 readSharedInvite(intent)
-                pushRoute.value = notificationRoute(intent)
-                if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+                if (!handleShortcut(intent)) {
+                    pushRoute.value = notificationRoute(intent)
+                    if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+                }
             }
             sessionStartupReady = true
             if (unreadable) android.widget.Toast.makeText(this@MainActivity,
@@ -364,6 +381,7 @@ class MainActivity : ComponentActivity() {
                 onEnqueueWidgetOpen = { enqueueWidgetOpen(it) },
                 onChangeAccount = { model, uid -> changeAccount(model, uid) },
                 chatNotificationRequest = chatNotificationRequest,
+                cameraShortcutRequest = cameraShortcutRequest,
                 widgetHomeRequest = widgetHomeRequest,
                 pushRoute = pushRoute,
                 sharedInvite = sharedInvite

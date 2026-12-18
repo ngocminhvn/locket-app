@@ -576,7 +576,7 @@ internal fun rememberMomentReviewSlots(
                     // The exact upload preview still replaces the source when ready.
                     val displayed = detailedPreview ?: previewBitmap ?: exportBitmap
                     val painter = remember(displayed) { BitmapPainter(displayed.asImageBitmap()) }
-                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(photoZoom.imageModifier()), contentScale = ContentScale.Crop)
+                    Image(painter, "Ảnh chuẩn bị gửi", Modifier.fillMaxSize().then(photoZoom.imageModifier(cornerRadius = 0.dp)), contentScale = ContentScale.Crop)
                 }
 
                 HorizontalPager(

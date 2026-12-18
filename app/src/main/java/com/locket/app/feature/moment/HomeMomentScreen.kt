@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -110,8 +109,9 @@ fun HomeMomentScreen(
                     .fillMaxWidth()
                     .aspectRatio(1.0f)
                     .then(momentTransitionModifier(MomentSurface.Feed, currentMoment?.id, measure = isActive))
-                    .clip(RoundedCornerShape(46.dp))
-                    .background(Color(0xFF1E1E1E))
+                    // Không clip thẻ: zoom tràn ra ngoài như gốc, bo góc nằm
+                    // trên chính ảnh/video trong imageModifier.
+                    .background(Color(0xFF1E1E1E), RoundedCornerShape(46.dp))
                     .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
                         onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
                         // A single photo tap must not navigate away from the Moment.
@@ -145,8 +145,15 @@ fun HomeMomentScreen(
                         }
                     }
 
-                    if (!pinching) MomentCaption(currentMoment, Modifier.align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 20.dp), pollViewModel = viewModel, pollEnabled = isActive)
+                    // UI fade 300ms khi pinch như gốc ("history zoom fade").
+                    val captionAlpha by animateFloatAsState(
+                        targetValue = if (pinching) 0f else 1f,
+                        animationSpec = tween(300),
+                        label = "history zoom fade"
+                    )
+                    if (captionAlpha > 0f) MomentCaption(currentMoment, Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 20.dp).alpha(captionAlpha),
+                        pollViewModel = viewModel, pollEnabled = isActive && !pinching)
                 } else {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -162,7 +169,12 @@ fun HomeMomentScreen(
             // Keep the measured slot unchanged so the photo and composer stay put.
             // Move only the byline 8 dp closer to the photo.
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxWidth().height(44.dp).offset(y = (-8).dp).alpha(if (pinching) 0f else 1f),
+            val bylineAlpha by animateFloatAsState(
+                targetValue = if (pinching) 0f else 1f,
+                animationSpec = tween(300),
+                label = "history zoom fade"
+            )
+            Box(Modifier.fillMaxWidth().height(44.dp).offset(y = (-8).dp).alpha(bylineAlpha),
                 contentAlignment = Alignment.Center) {
                 if (currentMoment != null) MomentFeedByline(viewModel, currentMoment, currentUser.uid,
                     currentUser.displayName.ifBlank { currentUser.username }, isActive)
