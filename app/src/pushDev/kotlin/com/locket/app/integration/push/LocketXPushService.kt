@@ -165,12 +165,6 @@ class LocketXPushService : FirebaseMessagingService() {
         type: String?,
         data: Map<String, String>
     ) {
-        // Detailed notification toggles filter display only; data refresh
-        // (widget, inbox) already happened in dispatch and is unaffected.
-        if (!NotificationPreferences.allows(app, app.sessionManager.currentUser.uid, type)) {
-            Log.i(PushBridge.TAG, "FCM notification suppressed by user preference; type=${type ?: "unknown"}")
-            return
-        }
         val manager = app.getSystemService(android.app.NotificationManager::class.java) ?: return
         if (!manager.areNotificationsEnabled()) return
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
