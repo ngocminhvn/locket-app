@@ -1,1 +1,17 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#74B8E7" android:pathData="M0,0 H108 V108 H0 Z"/><path android:fillColor="#E9F9FF" android:strokeColor="#00000000" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M54,83 C48,77 22,59 22,40 C22,24 42,17 54,34 C66,17 86,24 86,40 C86,59 60,77 54,83 Z"/></vector>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1080"
+    android:viewportHeight="1080">
+    <!-- LocketX alternate icon 11: Bình minh colourway on the default Locket X Edition motif. -->
+    <path android:pathData="M0,0H1080V1080H0Z"><aapt:attr name="android:fillColor"><gradient android:startX="240" android:startY="180" android:endX="840" android:endY="900"><item android:offset="0.00" android:color="#FDEBD8" /><item android:offset="0.50" android:color="#F8CBB8" /><item android:offset="1.00" android:color="#D8C6EC" /></gradient></aapt:attr></path>
+    <group android:translateX="55.0" android:translateY="68.0" android:scaleX="0.78" android:scaleY="0.78">
+        <path android:pathData="M622,447 C495,310 287,397 287,571 C287,700 454,882 555,958 Q619,1002 680,960 C794,880 948,697 948,570 C948,396 749,310 622,447 Z"><aapt:attr name="android:fillColor"><gradient android:startX="400" android:startY="360" android:endX="830" android:endY="970" android:startColor="#F29B7E" android:endColor="#DE6B6B" /></aapt:attr></path>
+        <path android:fillColor="#FFF8EE" android:strokeColor="#6E3B4D" android:strokeWidth="14" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M287,588 C135,675 150,802 365,821 C602,842 918,755 1006,633 C1076,536 1004,480 914,463 Q931,488 940,522 C1033,554 903,675 643,727 C416,773 180,752 300,641 Q291,615 287,588 Z" />
+        <path android:fillColor="#FFF8EE" android:strokeColor="#6E3B4D" android:strokeWidth="15" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M843,126 C935,222 917,218 961,206 L1046,182 C935,268 943,236 970,306 L1000,379 C900,273 935,269 797,333 C917,219 905,272 843,126 Z" />
+        <path android:strokeColor="#6E3B4D" android:strokeWidth="29" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M168,387 L245,457 L284,405 M354,331 A35,35 0,1 1,284,331 A35,35 0,1 1,354,331 Z M431,238 C396,220 361,270 396,299 Q433,321 452,286 M468,169 L498,276 M536,195 L492,248 M511,227 L554,261 M594,220 L661,216 C659,163 578,171 591,228 C598,260 632,262 656,248 M728,150 L716,238 Q714,257 744,255 M701,179 L755,187" />
+        <path android:strokeColor="#8A4A5E" android:strokeWidth="41" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M188,838 Q198,864 211,886 M249,943 Q269,968 290,986 M350,1027 Q375,1042 406,1054 M479,1074 Q514,1082 549,1085 M622,1085 Q660,1081 690,1071" />
+        <path android:strokeColor="#6E3B4D" android:strokeWidth="15" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M743,1007 L803,1039 M783,991 L761,1059 M862,940 L834,960 L865,1002 L893,982 M850,980 L872,964 M949,941 L913,903 M936,944 A17,17 0,1 1,902,944 A17,17 0,1 1,936,944 Z M952,906 L977,930 M939,893 l0.2,0.2 M980,874 L1010,900 Q1018,907 1026,895 M981,893 L1001,871 M1026,840 L1055,860 M1012,830 l0.2,0.2 M1082,797 A18,18 0,1 1,1046,797 A18,18 0,1 1,1082,797 Z M1061,744 L1094,757 M1070,748 Q1068,718 1087,719 L1109,728" />
+    </group>
+</vector>

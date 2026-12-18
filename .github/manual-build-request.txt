@@ -1,2 +1,2 @@
-Build Dev: amber Locket X Edition launcher artwork
-Base: d92e6df72d4dbc6dcf6b9183cc95cb1a2cbecf80
+Build Dev: 17 refined Locket X Edition alternate icon colourways
+Base: 9741eec5bffc48b9dfbc2030ab8fc3d708b40cf6
