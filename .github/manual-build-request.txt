@@ -1,2 +1,2 @@
-Build Dev: refresh the default LocketX icon with a cream planetary ring
-Base: 881fbe6a30e5fbfd301e9b60bdc5a0370c5008d4
+Build Dev: amber Locket X Edition launcher artwork
+Base: d92e6df72d4dbc6dcf6b9183cc95cb1a2cbecf80
