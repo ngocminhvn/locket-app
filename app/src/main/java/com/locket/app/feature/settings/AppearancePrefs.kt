@@ -15,10 +15,11 @@ import com.locket.app.integration.widget.LocketXWidgetUpdater
 import com.locket.app.integration.widget.WidgetFrameRenderer
 
 internal object AppearancePrefs {
-    val icons = intArrayOf(R.mipmap.ic_launcher, R.drawable.custom_icon_1, R.drawable.custom_icon_2, R.drawable.custom_icon_3, R.drawable.custom_icon_4, R.drawable.custom_icon_5, R.drawable.custom_icon_6, R.drawable.custom_icon_7, R.drawable.custom_icon_8, R.drawable.custom_icon_9, R.drawable.custom_icon_10, R.drawable.custom_icon_11, R.drawable.custom_icon_12, R.drawable.custom_icon_13, R.drawable.custom_icon_14, R.drawable.custom_icon_15, R.drawable.custom_icon_16, R.drawable.custom_icon_17, R.drawable.custom_icon_18, R.drawable.custom_icon_19, R.drawable.custom_icon_20, R.drawable.custom_icon_21, R.drawable.custom_icon_22, R.drawable.custom_icon_23, R.drawable.custom_icon_24, R.drawable.custom_icon_25, R.drawable.custom_icon_26, R.drawable.custom_icon_27, R.drawable.custom_icon_28, R.drawable.custom_icon_29, R.drawable.custom_icon_30, R.drawable.custom_icon_31, R.drawable.custom_icon_32, R.drawable.custom_icon_33, R.drawable.custom_icon_34, R.drawable.custom_icon_35, R.drawable.custom_icon_36, R.drawable.custom_icon_37, R.drawable.custom_icon_38, R.drawable.custom_icon_39, R.drawable.custom_icon_40, R.drawable.custom_icon_41, R.drawable.custom_icon_42, R.drawable.custom_icon_43, R.drawable.custom_icon_44, R.drawable.custom_icon_45, R.drawable.custom_icon_46, R.drawable.custom_icon_47, R.drawable.custom_icon_48, R.drawable.custom_icon_49, R.drawable.custom_icon_50, R.drawable.custom_icon_51, R.drawable.custom_icon_52, R.drawable.custom_icon_53, R.drawable.custom_icon_54, R.drawable.custom_icon_55, R.drawable.custom_icon_56, R.drawable.custom_icon_57, R.drawable.custom_icon_58, R.drawable.custom_icon_59, R.drawable.custom_icon_60, R.drawable.custom_icon_61, R.drawable.custom_icon_62, R.drawable.custom_icon_63, R.drawable.custom_icon_64, R.drawable.custom_icon_65, R.drawable.custom_icon_66, R.drawable.custom_icon_67, R.drawable.custom_icon_68, R.drawable.custom_icon_69, R.drawable.custom_icon_70, R.drawable.custom_icon_71, R.drawable.custom_icon_72, R.drawable.custom_icon_73, R.drawable.custom_icon_74, R.drawable.custom_icon_75, R.drawable.custom_icon_76, R.drawable.custom_icon_77)
-    // Picker shows only the 22 approved Locket X Edition icons (default + 21 themes).
-    // All 78 resources and LauncherIcon aliases stay in the manifest, so a user
-    // still on an old icon keeps their launcher entry after updating.
+    val icons = intArrayOf(R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_7, R.drawable.custom_icon_8, R.drawable.custom_icon_9, R.drawable.custom_icon_10, R.drawable.custom_icon_11, R.drawable.custom_icon_12, R.drawable.custom_icon_13, R.mipmap.ic_launcher, R.drawable.custom_icon_15, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_18, R.drawable.custom_icon_19, R.drawable.custom_icon_20, R.mipmap.ic_launcher, R.drawable.custom_icon_22, R.drawable.custom_icon_23, R.drawable.custom_icon_24, R.drawable.custom_icon_25, R.drawable.custom_icon_26, R.mipmap.ic_launcher, R.drawable.custom_icon_28, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_31, R.drawable.custom_icon_32, R.drawable.custom_icon_33, R.drawable.custom_icon_34, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher)
+    // Only the 22 approved Locket X Edition icons exist (default + 21 themes);
+    // the 56 old artworks are removed. Their LauncherIcon aliases stay in the
+    // manifest pointing at the default icon, so a user still on an old icon
+    // keeps a launcher entry after updating and is migrated to the default.
     val approvedIcons = intArrayOf(0, 34, 8, 9, 7, 11, 18, 25, 31, 20, 24, 19, 22, 28, 33, 23, 32, 15, 10, 26, 13, 12)
     val frames = WidgetFrameRenderer.names
     val themes = listOf("Mặc định", "Vàng", "Hồng", "Xanh dương", "Tím", "Xanh lá")
@@ -60,7 +61,12 @@ internal object AppearancePrefs {
     fun launcherIcon(c: Context): Int {
         val saved = icon(c)
         val enabled = enabledLauncherIcons(c)
-        val actual = if (saved in enabled) saved else enabled.minOrNull() ?: saved
+        // A removed old icon migrates to the default instead of losing the launcher.
+        val actual = when {
+            saved !in approvedIcons -> 0
+            saved in enabled -> saved
+            else -> enabled.minOrNull()?.takeIf { it in approvedIcons } ?: saved
+        }
         applyIcon(c, actual, enabled)
         return actual
     }

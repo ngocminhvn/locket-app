@@ -59,37 +59,37 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon1" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_1">
+        <activity-alias android:name=".LauncherIcon1" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon2" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_2">
+        <activity-alias android:name=".LauncherIcon2" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon3" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_3">
+        <activity-alias android:name=".LauncherIcon3" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon4" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_4">
+        <activity-alias android:name=".LauncherIcon4" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon5" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_5">
+        <activity-alias android:name=".LauncherIcon5" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon6" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_6">
+        <activity-alias android:name=".LauncherIcon6" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -137,7 +137,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon14" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_14">
+        <activity-alias android:name=".LauncherIcon14" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -149,13 +149,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon16" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_16">
+        <activity-alias android:name=".LauncherIcon16" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon17" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_17">
+        <activity-alias android:name=".LauncherIcon17" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -179,7 +179,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon21" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_21">
+        <activity-alias android:name=".LauncherIcon21" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -215,7 +215,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon27" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_27">
+        <activity-alias android:name=".LauncherIcon27" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -227,13 +227,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon29" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_29">
+        <activity-alias android:name=".LauncherIcon29" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon30" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_30">
+        <activity-alias android:name=".LauncherIcon30" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -263,259 +263,259 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon35" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_35">
+        <activity-alias android:name=".LauncherIcon35" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon36" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_36">
+        <activity-alias android:name=".LauncherIcon36" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon37" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_37">
+        <activity-alias android:name=".LauncherIcon37" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon38" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_38">
+        <activity-alias android:name=".LauncherIcon38" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon39" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_39">
+        <activity-alias android:name=".LauncherIcon39" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon40" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_40">
+        <activity-alias android:name=".LauncherIcon40" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon41" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_41">
+        <activity-alias android:name=".LauncherIcon41" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon42" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_42">
+        <activity-alias android:name=".LauncherIcon42" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon43" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_43">
+        <activity-alias android:name=".LauncherIcon43" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon44" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_44">
+        <activity-alias android:name=".LauncherIcon44" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon45" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_45">
+        <activity-alias android:name=".LauncherIcon45" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon46" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_46">
+        <activity-alias android:name=".LauncherIcon46" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon47" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_47">
+        <activity-alias android:name=".LauncherIcon47" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon48" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_48">
+        <activity-alias android:name=".LauncherIcon48" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon49" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_49">
+        <activity-alias android:name=".LauncherIcon49" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon50" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_50">
+        <activity-alias android:name=".LauncherIcon50" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon51" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_51">
+        <activity-alias android:name=".LauncherIcon51" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon52" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_52">
+        <activity-alias android:name=".LauncherIcon52" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon53" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_53">
+        <activity-alias android:name=".LauncherIcon53" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon54" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_54">
+        <activity-alias android:name=".LauncherIcon54" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon55" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_55">
+        <activity-alias android:name=".LauncherIcon55" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon56" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_56">
+        <activity-alias android:name=".LauncherIcon56" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon57" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_57">
+        <activity-alias android:name=".LauncherIcon57" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon58" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_58">
+        <activity-alias android:name=".LauncherIcon58" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon59" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_59">
+        <activity-alias android:name=".LauncherIcon59" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon60" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_60">
+        <activity-alias android:name=".LauncherIcon60" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon61" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_61">
+        <activity-alias android:name=".LauncherIcon61" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon62" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_62">
+        <activity-alias android:name=".LauncherIcon62" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon63" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_63">
+        <activity-alias android:name=".LauncherIcon63" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon64" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_64">
+        <activity-alias android:name=".LauncherIcon64" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon65" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_65">
+        <activity-alias android:name=".LauncherIcon65" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon66" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_66">
+        <activity-alias android:name=".LauncherIcon66" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon67" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_67">
+        <activity-alias android:name=".LauncherIcon67" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon68" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_68">
+        <activity-alias android:name=".LauncherIcon68" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon69" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_69">
+        <activity-alias android:name=".LauncherIcon69" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon70" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_70">
+        <activity-alias android:name=".LauncherIcon70" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon71" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_71">
+        <activity-alias android:name=".LauncherIcon71" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon72" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_72">
+        <activity-alias android:name=".LauncherIcon72" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon73" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_73">
+        <activity-alias android:name=".LauncherIcon73" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon74" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_74">
+        <activity-alias android:name=".LauncherIcon74" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon75" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_75">
+        <activity-alias android:name=".LauncherIcon75" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon76" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_76">
+        <activity-alias android:name=".LauncherIcon76" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <activity-alias android:name=".LauncherIcon77" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/custom_icon_77">
+        <activity-alias android:name=".LauncherIcon77" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

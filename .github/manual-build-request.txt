@@ -1,2 +1,2 @@
-Build Dev: 22 approved Locket X Edition icons, optical-centre alignment
-Base: 0d10413d9900024d4937e0059e212d4dfe93f2db
+Build Dev: remove 56 old launcher icons, keep only 22 approved
+Base: ee11aa65abe912eb3580e1089a1eef84799b7cc5
