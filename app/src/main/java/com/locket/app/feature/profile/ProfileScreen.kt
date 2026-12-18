@@ -2,7 +2,26 @@ package com.locket.app.feature.profile
 
 
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
+import androidx.core.content.FileProvider
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
+import com.locket.app.designsystem.motion.locketXPressScale
+import com.locket.app.designsystem.motion.rememberLocketXSheetExit
+import com.locket.app.designsystem.theme.LocketXSheetBg
+import com.locket.app.designsystem.theme.ambientOverlayColor
+import java.io.File
+import java.util.UUID
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -83,27 +102,46 @@ fun ProfileScreen(
     var joinedLabel by remember { mutableStateOf<String?>(null) }
     var appearanceSheet by remember { mutableStateOf<String?>(null) }
 
-    // Chon anh dai dien tu gallery -> nen ve JPEG -> upload that len
-    // Storage users/{uid}/public/profile_pic.jpg (xem ApiClient
-    // .uploadProfilePicture, dung duong dan goc da xac minh).
-    val avatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri == null || isUploadingAvatar) return@rememberLauncherForActivityResult
+    val user by viewModel.currentUser.collectAsStateWithLifecycle()
+    var showAvatarSources by remember(user.uid) { mutableStateOf(false) }
+    var pendingOwner by rememberSaveable { mutableStateOf<String?>(null) }
+    var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun acceptAvatar(uri: Uri?, capture: File? = null) {
+        val owner = pendingOwner
+        pendingOwner = null
+        if (uri == null || isUploadingAvatar || owner.isNullOrBlank() || viewModel.currentUser.value.uid != owner) {
+            capture?.delete()
+            return
+        }
         isUploadingAvatar = true
         scope.launch {
             val bytes = withContext(Dispatchers.IO) {
                 try {
-                    val bitmap = context.contentResolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it)
+                    val bitmap = if (capture == null) {
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    } else {
+                        // Decode the camera file with EXIF orientation and bounded memory.
+                        val result = context.imageLoader.execute(
+                            ImageRequest.Builder(context).data(capture).size(2048).allowHardware(false).build()
+                        )
+                        (result as? SuccessResult)?.image?.let { it.toBitmap(it.width, it.height) }
                     } ?: return@withContext null
                     ByteArrayOutputStream().use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) return@withContext null
                         out.toByteArray()
                     }
-                } catch (e: Exception) {
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     null
+                } finally {
+                    capture?.delete()
                 }
+            }
+            if (viewModel.currentUser.value.uid != owner) {
+                isUploadingAvatar = false
+                return@launch
             }
             if (bytes == null) {
                 isUploadingAvatar = false
@@ -124,7 +162,38 @@ fun ProfileScreen(
         }
     }
 
-    val user by viewModel.currentUser.collectAsStateWithLifecycle()
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
+        acceptAvatar(it)
+    }
+    val avatarCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val file = capturePath?.let { File(it) }
+        capturePath = null
+        acceptAvatar(if (saved && file != null) Uri.fromFile(file) else null, file)
+    }
+
+    fun openAvatarCamera() {
+        if (pendingOwner != viewModel.currentUser.value.uid) {
+            pendingOwner = null
+            return
+        }
+        try {
+            val directory = File(context.cacheDir, "avatar-capture").apply { mkdirs() }
+            val output = File(directory, "${UUID.randomUUID()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", output)
+            capturePath = output.path
+            avatarCamera.launch(uri)
+        } catch (_: Exception) {
+            capturePath?.let { File(it).delete() }
+            capturePath = null
+            pendingOwner = null
+            reportFailure("Không mở được máy ảnh")
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openAvatarCamera() else pendingOwner = null
+    }
+
     val rollcallFriends by viewModel.friends.collectAsStateWithLifecycle()
     var rollcallOpen by remember(user.uid) { mutableStateOf(false) }
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
@@ -162,7 +231,8 @@ fun ProfileScreen(
                             .combinedClickable(
                                 enabled = !isUploadingAvatar,
                                 onClick = {},
-                                onLongClick = { avatarPicker.launch("image/*") }
+                                onLongClickLabel = "Đổi ảnh đại diện",
+                                onLongClick = { showAvatarSources = true }
                             )
                             .background(LocketXBlack).border(3.dp, LocketXYellow, CircleShape)
                             .padding(7.dp).clip(CircleShape).background(LocketXAvatarBg),
@@ -386,6 +456,29 @@ fun ProfileScreen(
 
         if (rollcallOpen) RollcallBrowseDialog(viewModel, user.uid, rollcallFriends) { rollcallOpen = false }
 
+        if (showAvatarSources) {
+            AvatarSourceSheet(
+                dismiss = { showAvatarSources = false },
+                gallery = {
+                    pendingOwner = user.uid
+                    try {
+                        avatarPicker.launch("image/*")
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        pendingOwner = null
+                        reportFailure("Không mở được thư viện")
+                    }
+                },
+                camera = {
+                    pendingOwner = user.uid
+                    if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        openAvatarCamera()
+                    } else {
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                }
+            )
+        }
+
         // Modals & Dialogs
         if (showAppInfo) FreeFeaturesScreen { showAppInfo = false }
         if (showChangePassword) {
@@ -422,3 +515,50 @@ private fun formatJoinedLabel(joinedAtMs: Long?): String? = joinedAtMs?.let { ms
         java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
     }.getOrNull()
 }?.let { "${it.dayOfMonth}/${it.monthValue}/${it.year}" }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AvatarSourceSheet(dismiss: () -> Unit, gallery: () -> Unit, camera: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val close = rememberLocketXSheetExit(state)
+    val base = LocalAvatarFallbackBackground.current
+    val divider = Color.White.copy(alpha = 0.08f)
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = state,
+        dragHandle = null,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = ambientOverlayColor(base, LocketXSheetBg, 0.05f)
+    ) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
+            HorizontalDivider(color = divider)
+            AvatarSourceRow("Chọn từ thư viện") {
+                close {
+                    dismiss()
+                    gallery()
+                }
+            }
+            AvatarSourceRow("Chụp ảnh") {
+                close {
+                    dismiss()
+                    camera()
+                }
+            }
+            HorizontalDivider(color = divider)
+            AvatarSourceRow("Hủy", Color.White.copy(alpha = 0.72f)) { close(dismiss) }
+        }
+    }
+}
+
+@Composable
+private fun AvatarSourceRow(label: String, color: Color = Color.White, action: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = action),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, modifier = Modifier.locketXPressScale(press), color = color,
+            style = profileTextStyle(17.sp, 22.sp, FontWeight.SemiBold))
+    }
+}
