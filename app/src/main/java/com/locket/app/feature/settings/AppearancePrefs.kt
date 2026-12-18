@@ -16,10 +16,9 @@ import com.locket.app.integration.widget.WidgetFrameRenderer
 
 internal object AppearancePrefs {
     val icons = intArrayOf(R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_7, R.drawable.custom_icon_8, R.drawable.custom_icon_9, R.drawable.custom_icon_10, R.drawable.custom_icon_11, R.drawable.custom_icon_12, R.drawable.custom_icon_13, R.mipmap.ic_launcher, R.drawable.custom_icon_15, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_18, R.drawable.custom_icon_19, R.drawable.custom_icon_20, R.mipmap.ic_launcher, R.drawable.custom_icon_22, R.drawable.custom_icon_23, R.drawable.custom_icon_24, R.drawable.custom_icon_25, R.drawable.custom_icon_26, R.mipmap.ic_launcher, R.drawable.custom_icon_28, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.drawable.custom_icon_31, R.drawable.custom_icon_32, R.drawable.custom_icon_33, R.drawable.custom_icon_34, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher, R.mipmap.ic_launcher)
-    // Only the 22 approved Locket X Edition icons exist (default + 21 themes);
-    // the 56 old artworks are removed. Their LauncherIcon aliases stay in the
-    // manifest pointing at the default icon, so a user still on an old icon
-    // keeps a launcher entry after updating and is migrated to the default.
+    // Only the 22 approved Locket X Edition icons exist (default + 21 themes).
+    // The 56 old artworks and their LauncherIcon aliases are removed; a saved
+    // old index migrates to the default in launcherIcon().
     val approvedIcons = intArrayOf(0, 34, 8, 9, 7, 11, 18, 25, 31, 20, 24, 19, 22, 28, 33, 23, 32, 15, 10, 26, 13, 12)
     val frames = WidgetFrameRenderer.names
     val themes = listOf("Mặc định", "Vàng", "Hồng", "Xanh dương", "Tím", "Xanh lá")

@@ -241,3 +241,20 @@ Keep the repository focused on source and necessary build assets. Preserve READM
 The project's own licensable source is GPL-3.0-only. Keep `LICENSE` as verbatim GNU GPL v3 text; do not add custom license restrictions or recreate a supplemental NOTICE unless requested. Respect third-party licenses, existing copyright notices, and rights already granted under previous licenses.
 
 Do not claim this is an official LocketX application or that the project owns third-party trademarks, assets or services.
+
+## 13. Experimental phase: no legacy burden (owner, 2026-12-18)
+
+The app is still in its experimental phase and its users are testers, so
+backward compatibility with old versions is not a priority. Prefer deleting
+legacy code, resources, aliases, migrations and fallback paths over keeping
+them "just in case" — do not add new compatibility shims for old installs
+unless the owner asks. When a cleanup is staged for safety (for example the
+56 old `LauncherIcon` aliases kept one release so nobody loses their launcher
+entry), finish the removal in the next release instead of letting it linger.
+Breaking changes for testers (re-adding a widget, re-picking an icon, cache
+resync) are acceptable; still never break signing identity, package name or
+stored credentials, which would lock testers out entirely.
+Scope of that cleanup (owner, 2026-12-18): remove only old leftovers from
+previous versions that are no longer used. Code/features that exist but have
+not been used yet (not yet wired up or not yet released) stay untouched —
+unused-because-new is not legacy.

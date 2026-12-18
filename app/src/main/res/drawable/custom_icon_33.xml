@@ -1,17 +1,54 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="1080"
-    android:viewportHeight="1080">
-    <!-- LocketX alternate icon 33: Hologram colourway on the default Locket X Edition motif. -->
-    <path android:pathData="M0,0H1080V1080H0Z"><aapt:attr name="android:fillColor"><gradient android:startX="240" android:startY="180" android:endX="840" android:endY="900"><item android:offset="0.00" android:color="#DCEBFF" /><item android:offset="0.50" android:color="#E7DCFF" /><item android:offset="1.00" android:color="#FFDFF2" /></gradient></aapt:attr></path>
-    <group android:translateX="73.5" android:translateY="86.25" android:scaleX="0.75" android:scaleY="0.75">
-        <path android:pathData="M622,447 C495,310 287,397 287,571 C287,700 454,882 555,958 Q619,1002 680,960 C794,880 948,697 948,570 C948,396 749,310 622,447 Z"><aapt:attr name="android:fillColor"><gradient android:startX="400" android:startY="360" android:endX="830" android:endY="970"><item android:offset="0.00" android:color="#8FD8F2" /><item android:offset="0.50" android:color="#B9A7F2" /><item android:offset="1.00" android:color="#F2A7D8" /></gradient></aapt:attr></path>
-        <path android:fillColor="#FFFFFF" android:strokeColor="#4A3A75" android:strokeWidth="14" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M287,588 C135,675 150,802 365,821 C602,842 918,755 1006,633 C1076,536 1004,480 914,463 Q931,488 940,522 C1033,554 903,675 643,727 C416,773 180,752 300,641 Q291,615 287,588 Z" />
-        <path android:fillColor="#FFFFFF" android:strokeColor="#4A3A75" android:strokeWidth="15" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M843,126 C935,222 917,218 961,206 L1046,182 C935,268 943,236 970,306 L1000,379 C900,273 935,269 797,333 C917,219 905,272 843,126 Z" />
-        <path android:strokeColor="#4A3A75" android:strokeWidth="29" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M168,387 L245,457 L284,405 M354,331 A35,35 0,1 1,284,331 A35,35 0,1 1,354,331 Z M431,238 C396,220 361,270 396,299 Q433,321 452,286 M468,169 L498,276 M536,195 L492,248 M511,227 L554,261 M594,220 L661,216 C659,163 578,171 591,228 C598,260 632,262 656,248 M728,150 L716,238 Q714,257 744,255 M701,179 L755,187" />
-        <path android:strokeColor="#7A63B8" android:strokeWidth="41" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M178.5,844.8 Q188.5,870.8 201.5,892.8 M252.9,938.4 Q272.9,963.4 293.9,981.4 M354.3,1018.2 Q379.3,1033.2 410.3,1045.2 M479.8,1069.6 Q514.8,1077.6 549.8,1080.6 M622.2,1087.3 Q660.2,1083.3 690.2,1073.3" />
-        <path android:strokeColor="#4A3A75" android:strokeWidth="15" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M748.0,1021.6 L808.0,1053.6 M788.0,1005.6 L766.0,1073.6 M865.8,972.1 L837.3,991.3 L867.1,1034.2 L895.6,1014.9 M852.7,1011.7 L875.1,996.4 M950.9,974.7 L916.4,935.3 M937.8,977.2 A17,17 2.2 1 1 903.8,975.9 A17,17 2.2 1 1 937.8,977.2 M961.4,935.7 L985.7,960.4 M948.8,922.4 L948.9,922.6 M976.5,898.2 L1005.4,925.5 Q1013.0,932.8 1021.6,921.2 M976.7,917.3 L997.6,896.1 M1020.7,872.6 L1048.4,894.3 M1007.3,861.8 L1007.5,862.0 M1074.1,835.7 A18,18 4.0 1 1 1038.2,833.1 A18,18 4.0 1 1 1074.1,835.7 M1063.4,778.8 L1095.5,793.9 M1072.1,783.4 Q1072.0,753.3 1090.9,755.5 L1112.3,765.9" />
+    android:viewportWidth="2160"
+    android:viewportHeight="2160">
+    <path android:fillColor="#E4E9FF" android:pathData="M0,0H2160V2160H0Z" />
+    <group android:translateX="139.5" android:translateY="174" android:scaleX="1.5" android:scaleY="1.5">
+        <path android:name="heart" android:pathData="M628 413 C492 251 287 389 299 545 C307 692 454 836 590 933 Q628 961 667 933 C811 828 949 688 942 520 C938 356 747 271 628 413 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="300" android:startY="250" android:endX="950" android:endY="950"><item android:offset="0" android:color="#4FC3E8" /><item android:offset="0.5" android:color="#9A6FE8" /><item android:offset="1" android:color="#F06FC0" /></gradient></aapt:attr></path>
+        <path android:name="shade"
+            android:fillColor="#9A86E8"
+            android:pathData="M434 779 Q509 865 590 933 Q628 961 667 933 Q800 830 880 692 Q644 766 434 779Z" />
+        <path android:name="heart_outline"
+            android:strokeColor="#4A3A75"
+            android:strokeWidth="29"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M628 413 C492 251 287 389 299 545 C307 692 454 836 590 933 Q628 961 667 933 C811 828 949 688 942 520 C938 356 747 271 628 413 Z" />
+        <path android:name="ring"
+            android:fillColor="#F6F0FF"
+            android:strokeColor="#4A3A75"
+            android:strokeWidth="23"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M286 562 C142 638 159 779 383 788 C597 799 940 711 1034 575 C1087 499 1013 437 926 428 Q940 452 945 479 C1058 550 704 683 434 697 C311 705 264 681 317 634 Q295 587 286 562Z" />
+        <path android:name="glints"
+            android:fillColor="#FFFFFF"
+            android:pathData="M498 395 Q502 395 514 441 Q515 444 555 455 Q562 458 554 461 L516 475 Q513 476 502 518 Q498 525 495 516 L482 475 L443 462 Q434 458 443 455 L481 441 L495 398Z M411 483 L421 510 L447 521 L421 531 L411 560 L401 531 L374 521 L401 511Z" />
+        <path android:name="sparkle"
+            android:fillColor="#F6F0FF"
+            android:strokeColor="#4A3A75"
+            android:strokeWidth="21"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M834 113 C907 199 884 192 928 181 L998 162 C907 241 914 214 934 276 L953 331 C862 235 902 248 783 286 C884 198 863 241 834 113 Z" />
+        <path android:name="Locket"
+            android:strokeColor="#4A3A75"
+            android:strokeWidth="30"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M194 345 L270 407 L304 365 M358 272 A36 33 44 1 1 306 320 A36 33 44 1 1 358 272 Z M437 193 C401 187 386 230 417 256 Q444 278 470 247 M483 135 L515 236 M551 155 L506 208 M527 187 L570 218 M601 188 L671 181 C668 121 591 134 600 187 Q605 248 668 212 M725 119 L714 192 Q710 220 742 212 M706 144 L751 150" />
+        <path android:name="dashes"
+            android:strokeColor="#F2A7D8"
+            android:strokeWidth="41"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M 194.8 865.2 L 199.9 873.4 L 205.1 881.4 L 210.4 889.4 L 215.9 897.3 L 221.5 905.0 L 227.3 912.6 L 233.2 920.1 L 239.3 927.6 M 277.9 968.9 L 284.9 975.5 L 292.1 981.9 L 299.3 988.2 L 306.6 994.3 L 314.1 1000.3 L 321.7 1006.2 L 329.4 1012.0 L 337.1 1017.6 M 385.3 1047.4 L 393.7 1051.9 L 402.3 1056.2 L 410.9 1060.4 L 419.6 1064.4 L 428.4 1068.3 L 437.2 1072.0 L 446.1 1075.5 L 455.2 1078.9 M 509.3 1095.1 L 518.6 1097.3 L 528.1 1099.3 L 537.4 1101.0 L 546.9 1102.6 L 556.4 1104.1 L 565.9 1105.3 L 575.4 1106.3 L 585.0 1107.2 M 641.6 1108.8 L 651.1 1108.4 L 660.7 1107.9 L 670.2 1107.1 L 679.8 1106.2 L 689.3 1105.2 L 698.8 1103.9 L 708.3 1102.4 L 717.7 1100.8" />
+        <path android:name="X_Edition"
+            android:strokeColor="#4A3A75"
+            android:strokeWidth="18"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M 775.6 1059.5 L 836.3 1088.9 M 814.1 1041.9 L 796.0 1110.6 M 892.7 1001.2 L 865.6 1021.4 L 897.3 1062.9 L 924.4 1042.5 M 881.9 1041.1 L 903.1 1024.9 M 978.1 996.0 L 941.8 958.2 M 965.3 998.9 A 17 17 -0.5 1 1 931.6 999.0 A 17 17 -0.5 1 1 965.3 998.9 M 983.0 950.5 L 1008.4 974.2 M 969.8 937.8 L 969.9 938.0 M 995.2 910.6 L 1025.4 936.5 Q 1033.3 943.4 1041.1 931.6 M 996.4 929.4 L 1016.0 907.7 M 1037.7 882.2 L 1066.4 902.5 M 1023.8 872.0 L 1024.1 872.2 M 1090.2 842.8 A 18 18 1.3 1 1 1054.4 841.7 A 18 18 1.3 1 1 1090.2 842.8 M 1076.4 785.1 L 1109.2 798.7 M 1085.3 789.3 Q 1083.6 759.6 1102.5 761.0 L 1124.4 770.3" />
     </group>
 </vector>

@@ -1,2 +1,2 @@
-Build Dev: remove 56 old launcher icons, keep only 22 approved
-Base: ee11aa65abe912eb3580e1089a1eef84799b7cc5
+Build Dev: 22 pastel launcher icons, concentric dash/X Edition arc, drop 56 old aliases
+Base: 2da506f91ce5a126736063a53367a5a40be57b3f
