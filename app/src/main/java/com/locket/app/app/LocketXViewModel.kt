@@ -508,11 +508,11 @@ class LocketXViewModel(
     internal var profileScreenRefresh: Pair<AvatarProfiles.Account, Long>? = null
 
     /**
-     * Link moi that (generateInviteToken + createDynamicLink). Chi tao 1
-     * lan roi giu trong RAM — goc cache theo uid trong MMKV
-     * (getInviteLink/setInviteLink); repo chua luu persistent.
+     * Link mời QR thật (generateInviteToken + createDynamicLink,
+     * type=QRCode như gốc). Cache persistent theo uid + type trong aux
+     * (invite:QRCode); copy/share lấy type riêng qua inviteLinkForType.
      */
-    internal val _inviteLink = MutableStateFlow(sessionManager.readAux(sessionManager.currentUser.uid, "invite:Link"))
+    internal val _inviteLink = MutableStateFlow(sessionManager.readAux(sessionManager.currentUser.uid, "invite:QRCode"))
     val inviteLink: StateFlow<String?> = _inviteLink.asStateFlow()
 
     internal val _inviteLinkLoading = MutableStateFlow(false)

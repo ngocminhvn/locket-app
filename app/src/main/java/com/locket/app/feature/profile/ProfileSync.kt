@@ -239,15 +239,31 @@ internal fun LocketXViewModel.updateProfilePicture(
     }
 }
 
+/**
+ * Link mời theo type như gốc (zc8: QRCode/CopyLink/Messenger/Zalo/
+ * InstagramStories/Link...), cache persistent theo uid + type. Mỗi type
+ * tạo dynamic link riêng một lần rồi giữ, không tạo lại mỗi lần mở sheet.
+ */
+internal suspend fun LocketXViewModel.inviteLinkForType(type: String): Result<String> {
+    val owner = sessionManager.currentUser.uid
+    if (!activeAccount(owner)) return Result.failure(Exception("Chưa đăng nhập"))
+    sessionManager.readAux(owner, "invite:$type")?.takeIf { it.isNotBlank() }
+        ?.let { return Result.success(it) }
+    return apiClient.createInviteLink(type).onSuccess {
+        if (activeAccount(owner)) sessionManager.writeAux(owner, "invite:$type", it)
+    }
+}
+
 internal fun LocketXViewModel.loadInviteLink(onError: (String) -> Unit = {}) {
     val owner = sessionManager.currentUser.uid
     if (!activeAccount(owner) || _inviteLinkLoading.value) return
-    sessionManager.readAux(owner, "invite:Link")?.takeIf { it.isNotBlank() }?.let { _inviteLink.value = it; return }
+    sessionManager.readAux(owner, "invite:QRCode")?.takeIf { it.isNotBlank() }
+        ?.let { _inviteLink.value = it; return }
     _inviteLinkLoading.value = true
     scope.launch {
         try {
-            apiClient.createInviteLink()
-                .onSuccess { if (activeAccount(owner)) { _inviteLink.value = it; sessionManager.writeAux(owner, "invite:Link", it) } }
+            inviteLinkForType("QRCode")
+                .onSuccess { if (activeAccount(owner)) _inviteLink.value = it }
                 .onFailure { if (activeAccount(owner)) onError(it.message ?: "Không tạo được link mời") }
         } finally { if (activeAccount(owner)) _inviteLinkLoading.value = false }
     }

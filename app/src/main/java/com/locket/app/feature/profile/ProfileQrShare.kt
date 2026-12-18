@@ -5,79 +5,125 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
-import android.graphics.LinearGradient
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path as AndroidPath
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
-import android.graphics.Canvas as AndroidCanvas
-import coil3.toBitmap
-import coil3.imageLoader
-import coil3.request.allowHardware
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.zxing.EncodeHintType
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
-import com.google.zxing.qrcode.encoder.Encoder
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.google.zxing.qrcode.encoder.Encoder
+import com.locket.app.app.LocketXApplication
+import com.locket.app.app.LocketXViewModel
+import com.locket.app.designsystem.components.reportFailure
+import com.locket.app.designsystem.theme.LocketXSheetBg
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.locket.app.app.LocketXApplication
-import com.locket.app.app.LocketXViewModel
-import com.locket.app.core.model.AvatarFallback
-import com.locket.app.core.model.User
-import com.locket.app.core.network.createInviteLink
-import com.locket.app.core.network.generateInviteToken
-import com.locket.app.designsystem.components.reportFailure
-import com.locket.app.designsystem.theme.LocketXSheetBg
-import com.locket.app.designsystem.theme.LocketXYellow
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 /**
- * QR moi THAT: ma QR ve tu link moi that (generateInviteToken +
- * createDynamicLink cua goc — xem ApiClient.createInviteLink), khong
- * phai icon tinh. Layout sheet giu nguyen nhu cu (nen vang + avatar
- * giua + 4 nut hanh dong). "Save QR" luu bitmap QR that vao Thu vien
- * qua MediaStore va bao ket qua that; "Sao chép" copy link moi that.
- * Messenger/Zalo van la Toast cho — ngoai pham vi batch nay.
+ * QR hồ sơ theo đúng cơ chế của Locket gốc 2.4.1 (audit 2026-12-18,
+ * đọc từ bytecode dex: xj1/tg3/yx9/w5c/zc8):
+ * - Nội dung là dynamic link mời với type=QRCode; copy/share dùng type
+ *   riêng từng kênh (CopyLink/Messenger/Zalo/InstagramStories/Link).
+ * - ZXing EC level H, KHÔNG charset hint (không chèn segment ECI).
+ * - Bitmap vuông cạnh clamp(density*320, 256, 2048); hai bản display
+ *   (nền trong suốt) và share (lót #FFB800), cùng glow radial trắng.
+ *   Chữ "Thêm mình trên Locket" là UI, không nướng vào bitmap.
+ * - Module rounded-rect inset 0.08 module đồng nhất, finder 3 lớp bo
+ *   0.28/0.26/0.32, avatar 0.36 bề rộng QR và module dưới avatar bị
+ *   đục lỗ không vẽ; không có avatar thì logo 0.22.
+ * - Cache đĩa display_<sha256>.png / share_<sha256>.png, khoá
+ *   "2:{n}:{bit ma trận}:{size}:{avatarUrl}" như gốc.
+ * Điểm repo giữ hơn gốc: giải mã kiểm chứng bitmap trước khi hiện/lưu,
+ * chỉ thu nhỏ avatar khi bản gốc thật sự không quét được.
  */
+internal class ProfileQrAssets(
+    val display: Bitmap,
+    val share: Bitmap,
+    val shareFile: File?
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun QrShareBottomSheet(
@@ -87,46 +133,96 @@ internal fun QrShareBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val sizePx = remember(density) { (320f * density).roundToInt().coerceIn(256, 2048) }
     val inviteLink by viewModel.inviteLink.collectAsStateWithLifecycle()
     val inviteLinkLoading by viewModel.inviteLinkLoading.collectAsStateWithLifecycle()
     var isSavingQr by remember { mutableStateOf(false) }
-    var qrBitmap by remember(inviteLink, user.profilePictureUrl) { mutableStateOf<Bitmap?>(null) }
-    var rendering by remember(inviteLink, user.profilePictureUrl) { mutableStateOf(false) }
-    var renderError by remember(inviteLink, user.profilePictureUrl) { mutableStateOf(false) }
+    var assets by remember(inviteLink, user.profilePictureUrl, sizePx) {
+        mutableStateOf<ProfileQrAssets?>(null)
+    }
+    var rendering by remember(inviteLink, user.profilePictureUrl, sizePx) { mutableStateOf(false) }
+    var renderError by remember(inviteLink, user.profilePictureUrl, sizePx) { mutableStateOf(false) }
 
     fun loadLink() = viewModel.loadInviteLink { err ->
-        com.locket.app.designsystem.components.reportFailure("Lỗi tạo link mời: $err")
+        reportFailure("Lỗi tạo link mời: $err")
     }
     LaunchedEffect(Unit) { loadLink() }
-    LaunchedEffect(inviteLink, user.profilePictureUrl) {
+    LaunchedEffect(inviteLink, user.profilePictureUrl, sizePx) {
         val link = inviteLink?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         rendering = true
         try {
             val avatar = if (user.profilePictureUrl.isNotBlank()) {
                 try {
-                    val result = context.imageLoader.execute(ImageRequest.Builder(context)
-                        .data((context.applicationContext as? com.locket.app.app.LocketXApplication)
-                            ?.ownAvatarStore?.cachedFile(user.profilePictureUrl) ?: user.profilePictureUrl)
-                        .size(320).allowHardware(false).build())
+                    val result = context.imageLoader.execute(
+                        ImageRequest.Builder(context)
+                            .data(
+                                (context.applicationContext as? LocketXApplication)
+                                    ?.ownAvatarStore?.cachedFile(user.profilePictureUrl)
+                                    ?: user.profilePictureUrl
+                            )
+                            .size(512).allowHardware(false).build()
+                    )
                     (result as? SuccessResult)?.image?.let { it.toBitmap(it.width, it.height) }
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { null }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
             } else null
-            qrBitmap = withContext(Dispatchers.Default) { generateProfileQrCard(link, avatar ?: com.locket.app.core.model.AvatarFallback.bitmap(user.displayName.ifBlank { user.username })) }
-            renderError = qrBitmap == null
-        } finally { rendering = false }
+            assets = withContext(Dispatchers.Default) {
+                generateProfileQrAssets(context, link, avatar, user.profilePictureUrl, sizePx)
+            }
+            renderError = assets == null
+        } finally {
+            rendering = false
+        }
     }
 
-    fun shareLink(packageName: String?) {
-        val link = inviteLink?.takeIf { it.isNotBlank() } ?: return
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-        try {
-            if (packageName != null) context.startActivity(Intent(send).setPackage(packageName))
-            else context.startActivity(Intent.createChooser(send, "Chia sẻ hồ sơ"))
-        } catch (_: android.content.ActivityNotFoundException) {
-            try { context.startActivity(Intent.createChooser(send, "Chia sẻ hồ sơ")) }
-            catch (_: android.content.ActivityNotFoundException) {
-                com.locket.app.designsystem.components.reportFailure("Không có ứng dụng chia sẻ")
+    fun shareTo(type: String, packageName: String?, instagramStory: Boolean = false) {
+        val current = assets ?: return
+        scope.launch {
+            val link = viewModel.inviteLinkForType(type).getOrElse { err ->
+                reportFailure("Lỗi tạo link mời: ${err.message}")
+                return@launch
+            }
+            val file = withContext(Dispatchers.IO) { ensureShareFile(context, current) }
+            val uri = file?.let {
+                runCatching {
+                    FileProvider.getUriForFile(context, "${context.packageName}.updates", it)
+                }.getOrNull()
+            }
+            if (uri == null) {
+                reportFailure("Không tạo được ảnh QR để chia sẻ")
+                return@launch
+            }
+            val intent = if (instagramStory) {
+                Intent("com.instagram.share.ADD_TO_STORY")
+                    .setDataAndType(uri, "image/png")
+                    .putExtra("source_application", "236765262418534")
+            } else {
+                Intent(Intent.ACTION_SEND)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .putExtra(Intent.EXTRA_TEXT, link)
+            }
+            intent.clipData = ClipData.newRawUri("Locket QR", uri)
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (packageName != null) intent.setPackage(packageName)
+            try {
+                if (packageName != null) context.startActivity(intent)
+                else context.startActivity(Intent.createChooser(intent, "Chia sẻ hồ sơ"))
+            } catch (_: android.content.ActivityNotFoundException) {
+                try {
+                    val fallback = Intent(Intent.ACTION_SEND)
+                        .setType("image/png")
+                        .putExtra(Intent.EXTRA_STREAM, uri)
+                        .putExtra(Intent.EXTRA_TEXT, link)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    context.startActivity(Intent.createChooser(fallback, "Chia sẻ hồ sơ"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    reportFailure("Không có ứng dụng chia sẻ")
+                }
             }
         }
     }
@@ -138,198 +234,400 @@ internal fun QrShareBottomSheet(
         scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 42.dp, topEnd = 42.dp),
         dragHandle = {
-            Box(Modifier.padding(vertical = 12.dp).size(width = 34.dp, height = 5.dp)
-                .background(Color(0xFF666666), RoundedCornerShape(3.dp)))
+            Box(
+                Modifier.padding(vertical = 12.dp).size(width = 34.dp, height = 5.dp)
+                    .background(Color(0xFF666666), RoundedCornerShape(3.dp))
+            )
         }
     ) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 20.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(top = 22.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                Modifier.fillMaxWidth(0.75f).widthIn(max = 340.dp).aspectRatio(0.875f)
-                    .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = LocketXYellow, spotColor = LocketXYellow)
-                    .clip(RoundedCornerShape(32.dp)).background(LocketXYellow),
+                Modifier.fillMaxWidth(0.75f).widthIn(max = 340.dp)
+                    .shadow(
+                        16.dp, RoundedCornerShape(32.dp),
+                        ambientColor = Color(0xFFFFB800), spotColor = Color(0xFFFFB800)
+                    )
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color(0xFFFF9500),
+                            0.33333334f to Color(0xFFFFB800),
+                            0.6666667f to Color(0xFFFFB800),
+                            1f to Color(0xFFFF9500)
+                        )
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                val card = qrBitmap
-                if (card != null) {
-                    Image(card.asImageBitmap(), "Mã QR mời bạn bè", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                val current = assets
+                if (current != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Image(
+                            current.display.asImageBitmap(), "Mã QR mời bạn bè",
+                            Modifier.fillMaxWidth().padding(horizontal = 10.dp)
+                                .padding(top = 10.dp).aspectRatio(1f),
+                            contentScale = ContentScale.Fit
+                        )
+                        Row(
+                            Modifier.padding(top = 2.dp, bottom = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Thêm mình trên ", color = Color.Black,
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold
+                            )
+                            LocketLogoMark(Modifier.size(22.dp))
+                            Text(
+                                " Locket", color = Color.Black,
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 } else if (inviteLinkLoading || rendering) {
-                    CircularProgressIndicator(color = Color.Black)
+                    Box(
+                        Modifier.fillMaxWidth().aspectRatio(0.875f),
+                        contentAlignment = Alignment.Center
+                    ) { CircularProgressIndicator(color = Color.Black) }
                 } else {
-                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (renderError) "Không tạo được mã QR" else "Chưa có link mời", color = Color.Black)
-                        if (!renderError) TextButton(onClick = { loadLink() }) { Text("Thử lại", color = Color.Black) }
+                    Column(
+                        Modifier.fillMaxWidth().aspectRatio(0.875f).padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            if (renderError) "Không tạo được mã QR" else "Chưa có link mời",
+                            color = Color.Black
+                        )
+                        if (!renderError) {
+                            TextButton(onClick = { loadLink() }) {
+                                Text("Thử lại", color = Color.Black)
+                            }
+                        }
                     }
                 }
             }
 
             Spacer(Modifier.height(22.dp))
-            Text("Share your profile!", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Chia sẻ hồ sơ của bạn!", color = Color.White,
+                fontSize = 20.sp, fontWeight = FontWeight.Bold
+            )
             Spacer(Modifier.height(24.dp))
 
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShareActionItem("Save QR", Icons.Default.Download) {
-                    val bitmap = qrBitmap ?: return@ShareActionItem
+                ShareActionItem("Lưu QR", Icons.Default.Download) {
+                    val bitmap = assets?.share ?: return@ShareActionItem
                     if (isSavingQr) return@ShareActionItem
                     isSavingQr = true
                     scope.launch {
                         try {
-                            val saved = withContext(Dispatchers.IO) { saveQrBitmapToGallery(context, bitmap) }
-                            saved.onSuccess {
-                                Toast.makeText(context, "Đã lưu QR vào Thư viện", Toast.LENGTH_SHORT).show()
-                            }.onFailure { err ->
-                                com.locket.app.designsystem.components.reportFailure("Lỗi lưu mã QR: ${err.message}")
+                            val saved = withContext(Dispatchers.IO) {
+                                saveQrBitmapToGallery(context, bitmap)
                             }
-                        } finally { isSavingQr = false }
+                            saved.onSuccess {
+                                Toast.makeText(
+                                    context, "Đã lưu QR vào Thư viện", Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure { err ->
+                                reportFailure("Lỗi lưu mã QR: ${err.message}")
+                            }
+                        } finally {
+                            isSavingQr = false
+                        }
                     }
                 }
-                ShareActionItem("Sao chép", Icons.Default.Link) {
-                    val link = inviteLink?.takeIf { it.isNotBlank() } ?: return@ShareActionItem
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Locket invite link", link))
-                    Toast.makeText(context, "Đã sao chép link mời", Toast.LENGTH_SHORT).show()
+                ShareActionItem("Sao chép liên kết", Icons.Default.Link) {
+                    scope.launch {
+                        val link = viewModel.inviteLinkForType("CopyLink").getOrElse { err ->
+                            reportFailure("Lỗi tạo link mời: ${err.message}")
+                            return@launch
+                        }
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Locket invite link", link))
+                        Toast.makeText(context, "Đã sao chép link mời", Toast.LENGTH_SHORT).show()
+                    }
                 }
-                ShareActionItem("Messenger", Icons.Default.Chat, "com.facebook.orca") { shareLink("com.facebook.orca") }
-                ShareActionItem("Zalo", Icons.Default.Share, "com.zing.zalo") { shareLink("com.zing.zalo") }
-                ShareActionItem("Instagram", Icons.Default.CameraAlt, "com.instagram.android") { shareLink("com.instagram.android") }
-                ShareActionItem("Khác", Icons.Default.Share) { shareLink(null) }
+                ShareActionItem("Messenger", Icons.Default.Chat, "com.facebook.orca") {
+                    shareTo("Messenger", "com.facebook.orca")
+                }
+                ShareActionItem("Zalo", Icons.Default.Share, "com.zing.zalo") {
+                    shareTo("Zalo", "com.zing.zalo")
+                }
+                ShareActionItem("Instagram", Icons.Default.CameraAlt, "com.instagram.android") {
+                    shareTo("InstagramStories", "com.instagram.android", instagramStory = true)
+                }
+                ShareActionItem("Khác", Icons.Default.Share) { shareTo("Link", null) }
             }
         }
     }
 }
 
-/**
- * Render the real invite URL as a yellow QR card. Validate the rendered
- * artwork (including the avatar) with ZXing before showing or saving it.
- * If the avatar obscures too many modules, shrink it or use square modules.
- */
-internal fun generateProfileQrCard(content: String, avatar: Bitmap?): Bitmap? {
+@Composable
+private fun LocketLogoMark(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        drawRoundRect(
+            color = Color.Black,
+            topLeft = Offset((size.width - s) / 2f, (size.height - s) / 2f),
+            size = Size(s, s),
+            cornerRadius = CornerRadius(s * 0.25f, s * 0.25f)
+        )
+        val heart = Path().apply {
+            moveTo(size.width / 2f, size.height * 0.78f)
+            cubicTo(
+                size.width * 0.08f, size.height * 0.52f,
+                size.width * 0.22f, size.height * 0.16f,
+                size.width / 2f, size.height * 0.36f
+            )
+            cubicTo(
+                size.width * 0.78f, size.height * 0.16f,
+                size.width * 0.92f, size.height * 0.52f,
+                size.width / 2f, size.height * 0.78f
+            )
+            close()
+        }
+        drawPath(heart, Color(0xFFFFB800))
+    }
+}
+
+/** Ma trận QR EC H không charset hint, đúng encoder gốc (không ECI). */
+internal fun profileQrMatrix(content: String): Pair<BooleanArray, Int>? {
+    val code = Encoder.encode(content, ErrorCorrectionLevel.H)
+    val matrix = code.matrix ?: return null
+    val n = matrix.width
+    val bits = BooleanArray(n * n)
+    for (y in 0 until n) for (x in 0 until n) {
+        bits[y * n + x] = matrix.get(x, y).toInt() == 1
+    }
+    return bits to n
+}
+
+internal fun generateProfileQrAssets(
+    context: Context,
+    content: String,
+    avatar: Bitmap?,
+    avatarUrl: String,
+    sizePx: Int
+): ProfileQrAssets? {
     return try {
-        val code = Encoder.encode(content, ErrorCorrectionLevel.H,
-            mapOf(EncodeHintType.CHARACTER_SET to "UTF-8"))
-        val matrix = code.matrix ?: return null
-        val n = matrix.width
-        val width = 840
-        val height = 960
-        val module = 700f / (n + 8)
-        val qrSize = module * n
-        val startX = (width - qrSize) / 2f
-        val startY = 36f + 4 * module
-        val black = android.graphics.Color.BLACK
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-
-        fun render(dots: Boolean, avatarFraction: Float): Bitmap {
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = AndroidCanvas(bitmap)
-            paint.shader = LinearGradient(0f, 0f, width.toFloat(), height.toFloat(),
-                intArrayOf(0xFFFF9C00.toInt(), 0xFFFFCF00.toInt(), 0xFFFFA000.toInt()), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-            val background = paint.shader
-            paint.shader = null
-            paint.color = black
-            fun inFinder(x: Int, y: Int): Boolean =
-                (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
-
-            for (y in 0 until n) for (x in 0 until n) {
-                if (matrix.get(x, y).toInt() != 1 || (dots && inFinder(x, y))) continue
-                val px = startX + x * module
-                val py = startY + y * module
-                // Timing and format information remain solid to preserve detection.
-                if (!dots || x == 6 || y == 6 || x == 8 || y == 8) {
-                    canvas.drawRect(px, py, px + module, py + module, paint)
-                } else canvas.drawCircle(px + module / 2, py + module / 2, module * 0.46f, paint)
+        val (bits, n) = profileQrMatrix(content) ?: return null
+        val keySource = buildString {
+            append("2:").append(n).append(':')
+            for (bit in bits) append(if (bit) '1' else '0')
+            append(':').append(sizePx).append(':').append(avatarUrl)
+        }
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(keySource.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val dir = File(context.cacheDir, "qr-codes").apply { mkdirs() }
+        val displayFile = File(dir, "display_$hash.png")
+        val shareFile = File(dir, "share_$hash.png")
+        if (displayFile.isFile && shareFile.isFile) {
+            val display = BitmapFactory.decodeFile(displayFile.path)
+            val share = BitmapFactory.decodeFile(shareFile.path)
+            if (display != null && share != null) {
+                return ProfileQrAssets(display, share, shareFile)
             }
-            if (dots) {
-                for ((x, y) in listOf(0 to 0, (n - 7) to 0, 0 to (n - 7))) {
-                    val px = startX + x * module
-                    val py = startY + y * module
-                    paint.color = black
-                    canvas.drawRoundRect(RectF(px, py, px + 7 * module, py + 7 * module), module * 1.7f, module * 1.7f, paint)
-                    paint.shader = background
-                    canvas.drawRoundRect(RectF(px + module, py + module, px + 6 * module, py + 6 * module), module, module, paint)
-                    paint.shader = null
-                    paint.color = black
-                    canvas.drawRoundRect(RectF(px + 2 * module, py + 2 * module, px + 5 * module, py + 5 * module), module * 0.7f, module * 0.7f, paint)
-                }
-            }
-
-            if (avatar != null && avatarFraction > 0f) {
-                val cx = width / 2f
-                val cy = startY + qrSize / 2f
-                val radius = qrSize * avatarFraction / 2f
-                paint.shader = background
-                canvas.drawCircle(cx, cy, radius + module * 0.8f, paint)
-                val shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-                val scale = (radius * 2f) / minOf(avatar.width, avatar.height)
-                shader.setLocalMatrix(Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(cx - avatar.width * scale / 2f, cy - avatar.height * scale / 2f)
-                })
-                paint.shader = shader
-                canvas.drawCircle(cx, cy, radius, paint)
-                paint.shader = null
-            }
-            paint.color = black
-            paint.textSize = 45f
-            paint.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            paint.textAlign = Paint.Align.LEFT
-            val left = "Add me on "
-            val right = " Locket"
-            val iconSize = 52f
-            val total = paint.measureText(left) + iconSize + paint.measureText(right)
-            val x = (width - total) / 2
-            val baseline = 874f
-            canvas.drawText(left, x, baseline, paint)
-            val iconX = x + paint.measureText(left)
-            canvas.drawRoundRect(RectF(iconX, baseline - 43f, iconX + iconSize, baseline + 9f), 13f, 13f, paint)
-            paint.color = 0xFFFFC000.toInt()
-            val heart = android.graphics.Path().apply {
-                moveTo(iconX + 26f, baseline - 3f)
-                cubicTo(iconX - 5f, baseline - 24f, iconX + 15f, baseline - 44f, iconX + 26f, baseline - 28f)
-                cubicTo(iconX + 37f, baseline - 44f, iconX + 57f, baseline - 24f, iconX + 26f, baseline - 3f)
-                close()
-            }
-            canvas.drawPath(heart, paint)
-            paint.color = black
-            canvas.drawText(right, iconX + iconSize, baseline, paint)
-            return bitmap
         }
 
-        fun valid(bitmap: Bitmap): Boolean = try {
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
-                RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
-            ))).text == content
-        } catch (_: Exception) { false }
-
-        for ((dots, fraction) in listOf(true to 0.30f, true to 0.24f, true to 0.17f,
-            true to 0f, false to 0.20f, false to 0f)) {
-            val bitmap = render(dots, fraction)
-            if (valid(bitmap)) return bitmap
-            bitmap.recycle()
+        // Gốc cố định avatar 0.36; repo chỉ thu nhỏ khi kiểm chứng quét fail.
+        val fractions = if (avatar != null) listOf(0.36f, 0.30f, 0.24f, 0.17f, 0f)
+        else listOf(0f)
+        var chosen: Pair<Bitmap, Bitmap>? = null
+        for (fraction in fractions) {
+            val display = renderProfileQrBitmap(bits, n, sizePx, avatar, fraction, shareBg = false)
+            val share = renderProfileQrBitmap(bits, n, sizePx, avatar, fraction, shareBg = true)
+            if (qrDecodesTo(share, content)) {
+                chosen = display to share
+                break
+            }
+            display.recycle()
+            share.recycle()
         }
+        val (display, share) = chosen ?: return null
+
+        var writtenShare: File? = null
+        runCatching {
+            FileOutputStream(displayFile).use {
+                check(display.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            FileOutputStream(shareFile).use {
+                check(share.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            writtenShare = shareFile
+            // Dọn cache QR cũ như gốc, chỉ giữ cặp file hiện tại.
+            dir.listFiles()?.forEach { file ->
+                if (file != displayFile && file != shareFile) file.delete()
+            }
+        }
+        ProfileQrAssets(display, share, writtenShare)
+    } catch (_: Exception) {
         null
-    } catch (_: Exception) { null }
+    }
+}
+
+private fun ensureShareFile(context: Context, assets: ProfileQrAssets): File? {
+    assets.shareFile?.takeIf { it.isFile }?.let { return it }
+    return runCatching {
+        val dir = File(context.cacheDir, "qr-codes").apply { mkdirs() }
+        val file = File(dir, "share_current.png")
+        FileOutputStream(file).use {
+            check(assets.share.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        file
+    }.getOrNull()
+}
+
+private fun qrDecodesTo(bitmap: Bitmap, content: String): Boolean = try {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    QRCodeReader().decode(
+        BinaryBitmap(HybridBinarizer(RGBLuminanceSource(bitmap.width, bitmap.height, pixels)))
+    ).text == content
+} catch (_: Exception) {
+    false
 }
 
 /**
- * Luu bitmap QR that vao Thu vien (Pictures/LocketX) qua MediaStore.
- * Tra ve ten file that khi luu duoc, loi that khi khong luu duoc.
+ * Renderer theo số đo gốc (tg3.S): quiet zone 4 module, module
+ * rounded-rect inset 0.08, finder lồng 0.28/0.26/0.32, avatar/logo
+ * đục lỗ module, glow radial trắng alpha trên nền trong suốt (display)
+ * hoặc #FFB800 (share).
+ */
+internal fun renderProfileQrBitmap(
+    bits: BooleanArray,
+    n: Int,
+    sizePx: Int,
+    avatar: Bitmap?,
+    avatarFraction: Float,
+    shareBg: Boolean
+): Bitmap {
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    if (shareBg) canvas.drawColor(0xFFFFB800.toInt())
+
+    val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            sizePx / 2f, sizePx * 0.45f, sizePx * 0.5f,
+            intArrayOf(0x1FFFFFFF, 0x1BFFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.45f, 0.9f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, sizePx.toFloat(), sizePx.toFloat(), glowPaint)
+
+    val module = sizePx / (n + 8f)
+    val qrSize = n * module
+    val hasAvatar = avatar != null && avatarFraction > 0f
+    val centerFraction = if (hasAvatar) avatarFraction else 0.22f
+    val centerSize = qrSize * centerFraction
+    val centerLeft = (sizePx - centerSize) / 2f
+    val centerRect = RectF(centerLeft, centerLeft, centerLeft + centerSize, centerLeft + centerSize)
+    val exclusion = RectF(centerRect).apply {
+        val expand = if (hasAvatar) sizePx * 0.004f else sizePx * 0.05f
+        inset(-expand, -expand)
+    }
+
+    val path = AndroidPath().apply { fillType = AndroidPath.FillType.EVEN_ODD }
+    val inset = module * 0.08f
+    val moduleRadius = (module - 2f * inset) * 0.45f
+    val moduleRect = RectF()
+    fun inFinder(x: Int, y: Int): Boolean =
+        (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
+    for (y in 0 until n) for (x in 0 until n) {
+        if (!bits[y * n + x] || inFinder(x, y)) continue
+        val left = (x + 4) * module
+        val top = (y + 4) * module
+        moduleRect.set(left, top, left + module, top + module)
+        if (RectF.intersects(moduleRect, exclusion)) continue
+        moduleRect.inset(inset, inset)
+        path.addRoundRect(moduleRect, moduleRadius, moduleRadius, AndroidPath.Direction.CW)
+    }
+    for ((fx, fy) in listOf(0 to 0, (n - 7) to 0, 0 to (n - 7))) {
+        val left = (fx + 4) * module
+        val top = (fy + 4) * module
+        val finder = RectF(left, top, left + 7 * module, top + 7 * module)
+        addFinderLayer(path, finder, inset, 0.28f)
+        addFinderLayer(path, finder, module, 0.26f)
+        addFinderLayer(path, finder, 2 * module, 0.32f)
+    }
+    canvas.drawPath(
+        path,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
+    )
+
+    if (hasAvatar && avatar != null) {
+        val scale = max(centerSize / avatar.width, centerSize / avatar.height)
+        val shader = BitmapShader(avatar, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        shader.setLocalMatrix(Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(
+                centerRect.centerX() - avatar.width * scale / 2f,
+                centerRect.centerY() - avatar.height * scale / 2f
+            )
+        })
+        canvas.drawOval(
+            centerRect,
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
+        )
+    } else {
+        drawCenterLogo(canvas, centerRect)
+    }
+    return bitmap
+}
+
+private fun addFinderLayer(path: AndroidPath, finder: RectF, inset: Float, radiusFactor: Float) {
+    val rect = RectF(finder).apply { inset(inset, inset) }
+    val radius = rect.width() * radiusFactor
+    path.addRoundRect(rect, radius, radius, AndroidPath.Direction.CW)
+}
+
+private fun drawCenterLogo(canvas: AndroidCanvas, rect: RectF) {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.BLACK
+    val radius = rect.width() * 0.25f
+    canvas.drawRoundRect(rect, radius, radius, paint)
+    paint.color = 0xFFFFB800.toInt()
+    val heart = AndroidPath().apply {
+        moveTo(rect.centerX(), rect.top + rect.height() * 0.78f)
+        cubicTo(
+            rect.left + rect.width() * 0.08f, rect.top + rect.height() * 0.52f,
+            rect.left + rect.width() * 0.22f, rect.top + rect.height() * 0.16f,
+            rect.centerX(), rect.top + rect.height() * 0.36f
+        )
+        cubicTo(
+            rect.left + rect.width() * 0.78f, rect.top + rect.height() * 0.16f,
+            rect.left + rect.width() * 0.92f, rect.top + rect.height() * 0.52f,
+            rect.centerX(), rect.top + rect.height() * 0.78f
+        )
+        close()
+    }
+    canvas.drawPath(heart, paint)
+}
+
+/**
+ * Lưu bản share vuông (không chữ) vào Thư viện, tên Locket-QR-<uuid>.png
+ * như gốc; thư mục Pictures/LocketX theo quy tắc export của repo.
  */
 internal fun saveQrBitmapToGallery(context: Context, bitmap: Bitmap): Result<String> {
     return try {
-        val fileName = "locket-qr-${System.currentTimeMillis()}.png"
+        val fileName = "Locket-QR-${UUID.randomUUID()}.png"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LocketX")
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/LocketX"
+                )
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
