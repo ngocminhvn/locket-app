@@ -2,6 +2,7 @@ package com.locket.app.feature.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -11,7 +12,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,11 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.locket.app.R
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.LocketXAnimatedScreenDialog
 import com.locket.app.designsystem.theme.LocketXGold
@@ -41,7 +44,7 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
         Triple("🎥", "Video dài, ảnh chất lượng cao", "Quay và gửi video, ảnh giữ chất lượng tốt nhất có thể"),
         Triple("💬", "Phụ đề đủ loại", "Nhạc, thời tiết, bình chọn, đánh giá, liên kết, trạng thái..."),
         Triple("🎞️", "Photobooth 304 khung", "Khung ảnh vui nhộn chụp và gửi ngay cho bạn bè"),
-        Triple("💛", "Biểu tượng ứng dụng tùy chỉnh", "78 biểu tượng trang trí Màn hình chính của bạn"),
+        Triple("💛", "Biểu tượng ứng dụng tùy chỉnh", "22 biểu tượng Locket X Edition trang trí Màn hình chính của bạn"),
         Triple("🎨", "Khung widget + chủ đề máy ảnh", "Trang trí widget và màu sắc giao diện camera theo ý bạn"),
         Triple("🔤", "Kiểu chữ tùy chọn", "Đổi font chữ toàn ứng dụng trong Mod Center"),
         Triple("👥", "Đa tài khoản", "Chuyển nhanh giữa các tài khoản Locket trên cùng máy"),
@@ -60,10 +63,13 @@ internal fun FreeFeaturesScreen(onDismiss: () -> Unit) {
                         IconButton(onClick = close, modifier = Modifier.align(Alignment.TopEnd)) {
                             Icon(Icons.Default.Close, "Đóng", tint = Color.White.copy(alpha = 0.65f))
                         }
+                        val appIcon = remember(context) {
+                            context.getDrawable(R.mipmap.ic_launcher)?.toBitmap(228, 228)?.asImageBitmap()
+                        }
                         Box(Modifier.align(Alignment.Center).padding(top = 18.dp).size(76.dp)
                             .clip(RoundedCornerShape(22.dp)).background(LocketXGoldBanner)
                             .border(4.dp, Color(0xFF494125), RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Favorite, null, tint = LocketXGold, modifier = Modifier.size(48.dp))
+                            if (appIcon != null) Image(appIcon, "Biểu tượng LocketX", Modifier.fillMaxSize())
                         }
                     }
                     Spacer(Modifier.height(20.dp))

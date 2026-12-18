@@ -96,8 +96,8 @@ internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismis
                     LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(AppearancePrefs.displayOrder.size, key = { AppearancePrefs.displayOrder[it] }) { pos ->
-                            val i = AppearancePrefs.displayOrder[pos]
+                        items(AppearancePrefs.approvedIcons.size, key = { AppearancePrefs.approvedIcons[it] }) { pos ->
+                            val i = AppearancePrefs.approvedIcons[pos]
                             val press = remember { MutableInteractionSource() }
                             Column(Modifier.clickable(enabled = !iconBusy, interactionSource = press, indication = null) {
                                 if (!iconBusy && (!iconVerified || icon != i)) {
