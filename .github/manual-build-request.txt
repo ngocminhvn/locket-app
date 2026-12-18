@@ -1,3 +1,2 @@
-Build Dev: profile/settings cleanup, features page on info, blocked users confirm (fix push filter removal)
-Base: a06f4e38f58682bba3cec9980a5111f37b3d3459
-Requested: 2026-12-18
+Build Dev: use the cream orbit heart and X as the default LocketX launcher icon
+Base: caf492549d1d4a23a946bccc25fe4ac5b827f8e7
