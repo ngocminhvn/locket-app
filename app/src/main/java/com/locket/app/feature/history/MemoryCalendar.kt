@@ -115,6 +115,7 @@ internal fun MonthCardDynamic(
     historyIndex: HistoryIndex,
     birthdays: Map<Int, List<CalendarBirthday>>,
     today: java.time.LocalDate,
+    streak: LocketXViewModel.OwnStreakDisplay?,
     isLoading: Boolean = false,
     onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
@@ -181,7 +182,15 @@ internal fun MonthCardDynamic(
                 }
             }
             val cellHeightPx = cellWidths.maxOrNull() ?: roundedCell
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val rowGap = 12.dp
+            val rowGapPx = with(gridDensity) { rowGap.roundToPx() }
+            val segment = remember(firstDate, streak) {
+                streak?.end?.let { calendarSegment(firstDate, it, streak.count) }
+            }
+            Column(
+                Modifier.fillMaxWidth().calendarStreak(segment, cellWidths, gapPx, rowGapPx),
+                verticalArrangement = Arrangement.spacedBy(rowGap)
+            ) {
             repeat(rows) { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(7) { col ->
@@ -284,13 +293,13 @@ internal fun MonthCardDynamic(
                                 val bodyWidthPx = spanWidth(first, count)
                                 val bodyWidth = with(density) { bodyWidthPx.toDp() }
                                 val bodyHeight = with(density) { cellHeightPx.toDp() }
-                                val arrowHeight = with(density) { gapPx.toDp() }
+                                val arrowHeight = rowGap
                                 val fromStart = (first until col).sumOf { cellWidths[it] + gapPx }
                                 val cellCenter = fromStart + cellWidths[col] / 2f
                                 val arrowCenter = if (direction == LayoutDirection.Ltr) cellCenter else bodyWidthPx - cellCenter
                                 // The first calendar row has no row above it; use the next row instead.
                                 val below = row == 0
-                                val positionProvider = remember(first, col, bodyWidthPx, cellHeightPx, gapPx, direction, below, cellWidths) {
+                                val positionProvider = remember(first, col, bodyWidthPx, cellHeightPx, rowGapPx, direction, below, cellWidths) {
                                     object : PopupPositionProvider {
                                         override fun calculatePosition(
                                             anchorBounds: IntRect,
@@ -301,7 +310,7 @@ internal fun MonthCardDynamic(
                                             val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left - fromStart
                                                 else anchorBounds.right + fromStart - bodyWidthPx
                                             val y = if (below) anchorBounds.top + cellHeightPx
-                                                else anchorBounds.top - cellHeightPx - gapPx
+                                                else anchorBounds.top - cellHeightPx - rowGapPx
                                             return IntOffset(x, y)
                                         }
                                     }

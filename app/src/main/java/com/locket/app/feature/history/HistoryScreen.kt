@@ -205,11 +205,15 @@ fun HistoryScreen(
             viewModel.loadOwnHistory(countOnly = true)
         }
     }
-    val streakState by remember(viewModel, currentUser.uid, today, zone) {
-        viewModel.observeOwnStreak(currentUser.uid, today, zone)
-    }.collectAsStateWithLifecycle(LocketXViewModel.OwnStreakDisplay(0, false))
+    val streakState by key(viewModel, currentUser.uid, today, zone) {
+        remember { viewModel.observeOwnStreak(currentUser.uid, today, zone) }
+            .collectAsStateWithLifecycle(LocketXViewModel.OwnStreakDisplay(0, false))
+    }
     val streak = streakState.count
     val serverCoverage by viewModel.ownHistoryCoveredThrough.collectAsStateWithLifecycle()
+    val streakIncomplete = !streakState.authoritative && serverHasMore &&
+        (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())
+    val calendarStreak = streakState.takeUnless { streakIncomplete }
     val visibleOldest = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key as? String
     val oldestVisibleMonth = visibleOldest?.let { key -> calendarMonths.firstOrNull { "${it.year}-${it.month}" == key } }
         ?: calendarMonths.last()
@@ -278,6 +282,7 @@ fun HistoryScreen(
                     historyIndex = index,
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
+                    streak = calendarStreak,
                     isLoading = monthLoading,
                     onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
@@ -316,7 +321,7 @@ fun HistoryScreen(
                     Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.15f)))
                     Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFDE83), modifier = Modifier.size(21.dp))
                     Text(
-                        text = if (!streakState.authoritative && serverHasMore && (serverCoverage == null || serverCoverage!! >= today.minusDays(streak.toLong() + 1).atStartOfDay(zone).toEpochSecond())) "— ngày chuỗi" else "$streak ngày chuỗi",
+                        text = if (streakIncomplete) "— ngày chuỗi" else "$streak ngày chuỗi",
                         color = Color.White,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold

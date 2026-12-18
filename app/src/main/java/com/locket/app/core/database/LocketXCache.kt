@@ -93,14 +93,14 @@ class LocketXCache(
         dao.observeOwnMomentCount(owner).map { count -> if (isActive(owner)) count else null }.distinctUntilChanged()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal fun observeOwnStreak(owner: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<Int> =
+    internal fun observeOwnStreak(owner: String, today: java.time.LocalDate, zone: java.time.ZoneId): Flow<CachedStreak> =
         db.invalidationTracker.createFlow("moments").mapLatest {
-            if (!isActive(owner)) return@mapLatest 0
+            if (!isActive(owner)) return@mapLatest CachedStreak()
             val value = countOwnStreak(today) { day ->
                 dao.hasOwnMomentBetween(owner, day.atStartOfDay(zone).toEpochSecond(),
                     day.plusDays(1).atStartOfDay(zone).toEpochSecond())
             }
-            if (isActive(owner)) value else 0
+            if (isActive(owner)) value else CachedStreak()
         }.distinctUntilChanged()
 
     suspend fun latestMomentByFriend(uid: String): Moment? = dao.latestMomentByFriend(uid)?.toModel()
@@ -288,7 +288,9 @@ class LocketXCache(
 }
 
 
-internal suspend fun countOwnStreak(today: java.time.LocalDate, hasMoment: suspend (java.time.LocalDate) -> Boolean): Int {
+internal data class CachedStreak(val count: Int = 0, val end: java.time.LocalDate? = null)
+
+internal suspend fun countOwnStreak(today: java.time.LocalDate, hasMoment: suspend (java.time.LocalDate) -> Boolean): CachedStreak {
     val todayPresent = hasMoment(today)
     var day = today.minusDays(1)
     var count = if (todayPresent) 1 else 0
@@ -296,5 +298,9 @@ internal suspend fun countOwnStreak(today: java.time.LocalDate, hasMoment: suspe
         count++
         day = day.minusDays(1)
     }
-    return count
+    return when {
+        count == 0 -> CachedStreak()
+        todayPresent -> CachedStreak(count, today)
+        else -> CachedStreak(count, today.minusDays(1))
+    }
 }

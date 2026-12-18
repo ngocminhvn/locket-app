@@ -407,7 +407,11 @@ class LocketXViewModel(
 
     internal val rewindLock = Mutex()
 
-    internal data class OwnStreakDisplay(val count: Int, val authoritative: Boolean)
+    internal data class OwnStreakDisplay(
+        val count: Int,
+        val authoritative: Boolean,
+        val end: java.time.LocalDate? = null
+    )
     internal data class StreakSnapshot(
         val owner: String,
         val fetchedDay: java.time.LocalDate,

@@ -88,11 +88,11 @@ internal fun LocketXViewModel.observeOwnStreak(account: String, today: java.time
         emitAll(displayStreak.flatMapLatest { snapshot ->
             val server = snapshot?.takeIf { it.owner == account && it.fetchedDay == today }?.streak
             if (server == null || (server.lastUpdated?.isAfter(today) == true)) {
-                cache.observeOwnStreak(account, today, zone).map { OwnStreakDisplay(it, false) }
+                cache.observeOwnStreak(account, today, zone).map { OwnStreakDisplay(it.count, false, it.end) }
             } else {
                 val count = if (server.lastUpdated == today || server.lastUpdated == today.minusDays(1))
                     server.count else 0
-                flowOf(OwnStreakDisplay(count, true))
+                flowOf(OwnStreakDisplay(count, true, server.lastUpdated.takeIf { count > 0 }))
             }
         }.distinctUntilChanged())
     }
