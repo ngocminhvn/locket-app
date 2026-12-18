@@ -7,6 +7,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +87,7 @@ fun HomeMomentScreen(
         }
     }
     val photoZoom = rememberPhotoZoom(currentMoment?.id, isActive, onZoomChange)
+    val momentShape = remember { RoundedCornerShape(46.dp) }
     val pinching = photoZoom.active
     LaunchedEffect(isActive) { if (!isActive) menuAction = null }
     androidx.activity.compose.BackHandler(isActive && pinching) { photoZoom.release() }
@@ -110,8 +112,8 @@ fun HomeMomentScreen(
                     .aspectRatio(1.0f)
                     .then(momentTransitionModifier(MomentSurface.Feed, currentMoment?.id, measure = isActive))
                     // Không clip thẻ: zoom tràn ra ngoài như gốc, bo góc nằm
-                    // trên chính ảnh/video trong imageModifier.
-                    .background(Color(0xFF1E1E1E), RoundedCornerShape(46.dp))
+                    // trên chính ảnh/video kể cả khi đang cuộn.
+                    .background(Color(0xFF1E1E1E), momentShape)
                     .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
                         onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
                         // A single photo tap must not navigate away from the Moment.
@@ -129,7 +131,10 @@ fun HomeMomentScreen(
                         contentDescription = "Moment",
                         modifier = Modifier.fillMaxSize()
                             .then(photoZoom.gestureModifier(isActive && videoUrl.isNullOrBlank()))
-                            .then(if (isActive && videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
+                            .then(
+                                if (isActive && videoUrl.isNullOrBlank()) photoZoom.imageModifier()
+                                else Modifier.clip(momentShape)
+                            ),
                         contentScale = ContentScale.Crop,
                         onLoading = { imageLoading = true },
                         onSuccess = {
