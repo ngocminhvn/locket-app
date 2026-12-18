@@ -96,6 +96,8 @@ import com.locket.app.feature.moment.MomentCaption
 import com.locket.app.feature.moment.OwnMomentActivityBar
 import com.locket.app.feature.moment.PhotoZoomHost
 import com.locket.app.feature.moment.refreshMomentViews
+import com.locket.app.feature.moment.gestureModifier
+import com.locket.app.feature.moment.imageModifier
 import com.locket.app.feature.moment.rememberPhotoZoom
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue

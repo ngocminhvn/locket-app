@@ -78,6 +78,8 @@ import com.locket.app.feature.caption.overlay
 import com.locket.app.feature.chat.GroupAvatar
 import com.locket.app.feature.moment.MomentOverlayPill
 import com.locket.app.feature.moment.PollCaptionContent
+import com.locket.app.feature.moment.gestureModifier
+import com.locket.app.feature.moment.imageModifier
 import com.locket.app.feature.moment.rememberPhotoZoom
 import com.locket.app.feature.settings.openAppPermissionSettings
 
