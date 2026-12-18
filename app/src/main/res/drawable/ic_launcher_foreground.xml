@@ -1,47 +1,23 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="1080"
     android:viewportHeight="1080">
-    <group android:translateX="166" android:translateY="180">
-        <path android:pathData="M102,463 C105,427 139,394 192,362 L209,389 C162,419 139,443 151,453 L130,480 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:startX="175" android:startY="375"
-                    android:endX="125" android:endY="432"
-                    android:startColor="#FFC44F"
-                    android:centerColor="#FFE48B"
-                    android:endColor="#FFDF80" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M370,277 C302,176 169,235 169,342 C169,438 270,512 361,585 Q375,596 390,584 C486,509 575,440 575,340 C575,228 446,173 370,277 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:startX="360" android:startY="245"
-                    android:endX="390" android:endY="571"
-                    android:startColor="#9E5403"
-                    android:endColor="#AE5E00" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M102,463 C104,441 133,414 163,410 C126,448 148,466 218,459 C327,449 523,373 584,320 C604,302 607,289 595,278 C586,268 597,255 610,261 C650,280 654,320 621,353 C547,431 343,510 218,519 C134,525 96,502 102,463 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:startX="360" android:startY="363"
-                    android:endX="400" android:endY="462"
-                    android:startColor="#FFCE56"
-                    android:centerColor="#FFEB9A"
-                    android:endColor="#FFD05C" />
-            </aapt:attr>
-        </path>
-        <path android:pathData="M583,170 C568,155 545,177 560,193 L576,209 L560,225 C545,241 568,263 583,248 L600,232 L617,248 C632,263 655,241 640,225 L624,209 L640,193 C655,177 632,155 617,170 L600,186 Z">
-            <aapt:attr name="android:fillColor">
-                <gradient
-                    android:startX="600" android:startY="165"
-                    android:endX="600" android:endY="253"
-                    android:startColor="#FFE597"
-                    android:endColor="#FFDB79" />
-            </aapt:attr>
-        </path>
+    <group
+        android:translateX="173"
+        android:translateY="178">
+        <!-- Rear arcs tuck behind the heart. -->
+        <path
+            android:fillColor="#FBEABA"
+            android:pathData="M91,420 C93,399 122,375 183,345 L190,361 C146,383 121,400 123,411 L109,427 Z
+                M522,262 C599,253 650,271 644,303 L607,297 C621,275 581,275 530,279 Z" />
+        <path
+            android:fillColor="#9E6F02"
+            android:pathData="M364,251 C299,162 163,199 163,313 C163,403 244,483 364,577 C482,484 561,401 561,319 C561,201 428,162 364,251 Z" />
+        <!-- Front of the ring and rounded X. -->
+        <path
+            android:fillColor="#FBEABA"
+            android:pathData="M91,420 Q92,406 123,408 C119,427 241,415 365,381 C493,348 606,313 608,290 L644,297 C646,342 510,397 376,433 C233,473 87,478 91,420 Z
+                M558,126 Q547,116 536,126 Q525,137 535,148 L552,165 L535,182 C521,197 543,218 558,205 L575,188 L592,205 C607,219 629,197 614,182 L597,165 L614,148 C629,133 607,111 592,126 L575,143 Z" />
     </group>
 </vector>

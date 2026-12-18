@@ -1,2 +1,2 @@
-Build Dev: avatar source sheet and connected calendar streaks
-Base: 34f3b3031bcbc916b32d13baa111941d79c0e0dd
+Build Dev: refresh the default LocketX icon with a cream planetary ring
+Base: 881fbe6a30e5fbfd301e9b60bdc5a0370c5008d4
