@@ -660,6 +660,12 @@ fun MemoryDetailDialog(
     var deleting by remember(active.id) { mutableStateOf(false) }
     val photoZoom = rememberPhotoZoom(active.id, mediaActive)
     val zoomActive = photoZoom.active
+    val controlsAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (zoomActive) 0f else 1f,
+        animationSpec = tween(300),
+        label = "memory zoom controls"
+    )
+    val cardShape = remember { RoundedCornerShape(46.dp) }
     var thumbDragging by remember { mutableStateOf(false) }
     val moving = pager.isScrollInProgress || thumbDragging || kotlin.math.abs(pager.currentPageOffsetFraction) > 0.001f
     LaunchedEffect(pager.currentPage, photos.size, hasMore, loadingOlder, historyError, mediaActive) {
@@ -680,10 +686,11 @@ fun MemoryDetailDialog(
             }
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth
+                val viewportHeight = maxHeight
                 // Reserve space for the activity chip above the filmstrip on compact displays.
                 val activityLimit = if (reserveActivitySlot) (maxHeight - 320.dp).coerceAtLeast(1.dp) else maxHeight
                 val photoSize = minOf(viewportWidth - 48.dp, maxHeight * 0.48f, activityLimit).coerceAtLeast(1.dp)
-                val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { photoSize.roundToPx().coerceAtLeast(1) }
+                val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { viewportWidth.roundToPx().coerceAtLeast(1) }
                 val thumbnailPx = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.roundToPx() }
                 val imageContext = androidx.compose.ui.platform.LocalContext.current
                 var previousPage by remember(pager) { mutableIntStateOf(pager.currentPage) }
@@ -699,8 +706,9 @@ fun MemoryDetailDialog(
                 LaunchedEffect(window, imagePx, mediaActive) {
                     if (mediaActive) viewModel.prefetchMomentWindow(window, imagePx)
                 }
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp).height(58.dp)) {
-                    IconButton(onClick = close, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp).height(58.dp)
+                    .graphicsLayer { alpha = controlsAlpha }) {
+                    IconButton(onClick = close, enabled = !zoomActive, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
@@ -711,34 +719,40 @@ fun MemoryDetailDialog(
                         Text("${date.get(Calendar.DAY_OF_MONTH)} tháng ${date.get(Calendar.MONTH) + 1}",
                             color = Color.White.copy(alpha = 0.90f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
-                    IconButton(onClick = { share = true }, enabled = !moving, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
+                    IconButton(onClick = { share = true }, enabled = !moving && !zoomActive, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
                         Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(26.dp))
                     }
                 }
 
-                Column(Modifier.align(Alignment.Center).offset(y = (if (reserveActivitySlot) -3 else -31).dp),
+                Column(Modifier.align(Alignment.Center).zIndex(if (zoomActive) 1f else 0f)
+                    .offset(y = (if (reserveActivitySlot) -3 else -31).dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     var destinationBounds by remember { mutableStateOf<Rect?>(null) }
-                    Box(Modifier.fillMaxWidth().height(photoSize).onGloballyPositioned { coordinates ->
+                    Box(Modifier.fillMaxWidth().height(photoSize).zIndex(if (zoomActive) 1f else 0f).onGloballyPositioned { coordinates ->
                         val origin = coordinates.localToScreen(Offset.Zero)
                         if (origin.x.isFinite() && origin.y.isFinite()) {
                             destinationBounds = Rect(origin.x, origin.y,
                                 origin.x + coordinates.size.width, origin.y + coordinates.size.height)
                         }
                     }) {
-                    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().graphicsLayer {
-                        val fraction = transition.value
-                        val source = sourceBounds
-                        val destination = destinationBounds
-                        if (fraction < 1f && active.id == moment.id && source != null &&
-                            destination != null && destination.height > 0f && source.width > 0f) {
-                            val initialScale = (source.width / destination.height).coerceIn(0.05f, 1f)
-                            scaleX = initialScale + (1f - initialScale) * fraction
-                            scaleY = scaleX
-                            translationX = (source.center.x - destination.center.x) * (1f - fraction)
-                            translationY = (source.center.y - destination.center.y) * (1f - fraction)
-                        }
-                    },
+                    // Keep the square layout slot and gesture node stable. During pinch and
+                    // spring-back, extend the pager's clip above and below its centered page.
+                    HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth()
+                        .requiredHeight(if (zoomActive) viewportHeight * 2 else photoSize)
+                        .graphicsLayer {
+                            val fraction = transition.value
+                            val source = sourceBounds
+                            val destination = destinationBounds
+                            if (fraction < 1f && active.id == moment.id && source != null &&
+                                destination != null && destination.height > 0f && source.width > 0f) {
+                                val initialScale = (source.width / destination.height).coerceIn(0.05f, 1f)
+                                scaleX = initialScale + (1f - initialScale) * fraction
+                                scaleY = scaleX
+                                translationX = (source.center.x - destination.center.x) * (1f - fraction)
+                                translationY = (source.center.y - destination.center.y) * (1f - fraction)
+                            }
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
                         pageSize = PageSize.Fixed(photoSize),
                         reverseLayout = true,
                         contentPadding = PaddingValues(horizontal = (viewportWidth - photoSize) / 2),
@@ -747,18 +761,22 @@ fun MemoryDetailDialog(
                         key = { photos[it].id },
                         userScrollEnabled = motionSettled && !zoomActive && !share && !delete && !thumbDragging) { page ->
                         val photo = photos[page]
+                        val selected = page == pager.settledPage
+                        val canZoomPhoto = selected && mediaActive && photo.videoUrl.isNullOrBlank()
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Box(Modifier.size(photoSize).graphicsLayer {
                                 val distance = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                                 scaleY = 1f - 0.28f * distance
                                 if (active.id == moment.id && sourceBounds != null && page != pager.settledPage) alpha = transition.value
-                            }.background(Color(0xFF1E1E20), RoundedCornerShape(46.dp))) {
-                                val selected = page == pager.settledPage
+                                if (zoomActive && !selected) alpha = 0f
+                            }.background(Color(0xFF1E1E20), cardShape)) {
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
                                 MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, photo.caption,
                                     Modifier.fillMaxSize()
-                                        .then(photoZoom.gestureModifier(selected && mediaActive && photo.videoUrl.isNullOrBlank()))
-                                        .then(if (selected && mediaActive && photo.videoUrl.isNullOrBlank()) photoZoom.imageModifier() else Modifier),
+                                        .then(
+                                            if (canZoomPhoto) photoZoom.gestureModifier(true).then(photoZoom.imageModifier())
+                                            else Modifier.clip(cardShape)
+                                        ),
                                     contentScale = ContentScale.Crop,
                                     onLoading = { posterLoading = true },
                                     onSuccess = { posterLoading = false },
@@ -781,7 +799,7 @@ fun MemoryDetailDialog(
                     Spacer(Modifier.height(16.dp))
                     // History uses the same capture-time row for every Moment audience.
                     // Group identity and music attribution belong to Feed, not this viewer.
-                    Text(time, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(time, modifier = Modifier.graphicsLayer { alpha = controlsAlpha }, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (reserveActivitySlot) {
                         // Do not remove the bar or change its height during a swipe.
                         // Keep the old chip visible until settledPage changes, then
@@ -808,7 +826,7 @@ fun MemoryDetailDialog(
                     pager.dispatchRawDelta(delta * dragRatio)
                 }
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 23.dp)
-                    .height(60.dp).clipToBounds()
+                    .height(60.dp).clipToBounds().graphicsLayer { alpha = controlsAlpha }
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
@@ -847,7 +865,7 @@ fun MemoryDetailDialog(
                                 contentAlignment = Alignment.Center) {
                                 MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx, PhotoRequestPurpose.Ui).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
-                                        .clickable(enabled = !share && !delete) {
+                                        .clickable(enabled = !zoomActive && !share && !delete) {
                                             photoZoom.reset()
                                             scope.launch { pager.animateScrollToPage(index) }
                                         }, contentScale = ContentScale.Crop)
