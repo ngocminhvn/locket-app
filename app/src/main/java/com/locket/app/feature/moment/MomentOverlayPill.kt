@@ -44,7 +44,11 @@ import com.locket.app.designsystem.motion.locketXCaptionPress
 import com.locket.app.feature.caption.CaptionClockArtwork
 import com.locket.app.core.model.CaptionOverlay
 import com.locket.app.core.model.CaptionOverlays
-import com.locket.app.core.model.CaptionSymbol
+import com.locket.app.feature.caption.CaptionVisualScale
+import com.locket.app.feature.caption.RegularCaptionArgb
+import com.locket.app.feature.caption.captionGlyph
+import com.locket.app.feature.caption.musicFallbackGlyph
+import androidx.compose.ui.draw.scale
 import com.locket.app.feature.caption.CaptionWeatherArtwork
 import com.locket.app.core.model.CaptionWeatherSymbol
 import com.locket.app.feature.caption.MomentMusicPreviewSheet
@@ -83,7 +87,7 @@ internal val CaptionReviewBackground = Color(0xB3000000)
 
 // Neutral translucent material shared by text captions and video sound controls.
 internal fun captionMaterialBackground(blur: String?): Color = when (blur) {
-    "regular" -> Color(0xCC333333)
+    "regular" -> Color(RegularCaptionArgb)
     "ultra_thin" -> Color(0x66333333)
     else -> Color.Black.copy(alpha = 0.40f)
 }
@@ -225,7 +229,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val label = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { fallback }
     val colors = remember(data) { data?.colors?.map { Color(it) }.orEmpty() }
     if (type == "color_palette" && colors.isNotEmpty()) {
-        Row(modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
+        Row(modifier.scale(CaptionVisualScale).widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
             .background(captionMaterialBackground(data?.blur ?: "ultra_thin"))
             .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -242,7 +246,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val review = type == "review"
     val rating = data?.rating ?: 0f
     if (label.isBlank() && !review) return
-    val bounded = modifier.widthIn(max = 315.dp)
+    val bounded = modifier.scale(CaptionVisualScale).widthIn(max = 315.dp)
     val surface = bounded.clip(shape).then(
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
@@ -290,34 +294,15 @@ private fun PillContent(data: CaptionOverlay?, type: String?, label: String, for
         if (weather != null) {
             CaptionWeatherIcon(weather, iconSize)
         } else if (symbol != null) {
-            val vector = when (symbol) {
-                CaptionSymbol.LOCATION -> Icons.Default.LocationOn
-                CaptionSymbol.CLOCK -> null
-                CaptionSymbol.FLAME -> Icons.Default.LocalFireDepartment
-                CaptionSymbol.SUN -> Icons.Default.WbSunny
-                CaptionSymbol.MOON -> Icons.Default.NightsStay
-                CaptionSymbol.PARTLY_CLOUDY -> Icons.Default.WbCloudy
-                CaptionSymbol.SNOW -> Icons.Default.AcUnit
-                CaptionSymbol.RAIN -> Icons.Default.Grain
-                CaptionSymbol.THUNDER -> Icons.Default.Thunderstorm
-                CaptionSymbol.CLOUD -> Icons.Default.Cloud
-                CaptionSymbol.WIND -> Icons.Default.Air
-                CaptionSymbol.FOG -> Icons.Default.Cloud
-                CaptionSymbol.SLEET -> Icons.Default.Grain
-            }
-            val tint = when (symbol) {
-                CaptionSymbol.LOCATION -> foreground
-                CaptionSymbol.SUN -> Color(0xFFFFC107)
-                else -> iconColor
-            }
-            if (vector == null) CaptionClockIcon(label)
-            else Icon(vector, null, modifier = Modifier.size(iconSize), tint = tint)
+            val glyph = captionGlyph(symbol, foreground, iconColor)
+            if (glyph == null) CaptionClockIcon(label)
+            else Icon(glyph.vector, null, modifier = Modifier.size(iconSize), tint = glyph.tint)
         } else when (data?.iconKind) {
             "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
             "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(iconSize).then(
                     if (type == "music") Modifier.clip(RoundedCornerShape(3.dp)) else Modifier),
                     contentScale = if (type == "music") androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit)
-            else -> if (type == "music") Icon(Icons.Default.MusicNote, null, tint = Color(0xFF1ED760), modifier = Modifier.size(21.dp))
+            else -> if (type == "music") Icon(musicFallbackGlyph.vector, null, tint = musicFallbackGlyph.tint, modifier = Modifier.size(21.dp))
         }
         if (type == "music" && musicCredits != null) {
             val styled = remember(musicCredits, foreground) {

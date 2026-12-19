@@ -15,7 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import com.locket.app.designsystem.components.headerChromeRim
+import kotlin.math.tanh
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -37,7 +41,8 @@ private val inset = 4.dp
 internal fun Modifier.navigationSurface(
     base: Color?,
     strongAmbientTint: Boolean,
-    cameraChrome: Boolean = false
+    cameraChrome: Boolean = false,
+    tabBar: Boolean = false
 ): Modifier {
     val color = base ?: LocketXBlack
     val tint = when {
@@ -47,7 +52,8 @@ internal fun Modifier.navigationSurface(
     }
     val surface = clip(CircleShape).background(tint)
     if (strongAmbientTint) return surface
-    return surface.border(0.75.dp, Brush.verticalGradient(
+    if (tabBar) return surface.border(0.8.dp, headerChromeRim, CircleShape)
+    return surface.border(0.75.dp, androidx.compose.ui.graphics.Brush.verticalGradient(
         listOf(Color(0x26FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF))
     ), CircleShape)
 }
@@ -61,60 +67,117 @@ internal fun LocketXGlassTabBar(
     ambientBase: Color? = null,
     strongAmbientTint: Boolean = false,
     cameraChrome: Boolean = false,
-    item: @Composable (index: Int, isSelected: Boolean) -> Unit
+    item: @Composable (index: Int, selection: Float) -> Unit
 ) {
     val base = ambientBase ?: LocketXBlack
     val pill = if (cameraChrome) cameraChromeTint(base, lift = 0.20f, alpha = 0.85f)
         else lerp(base, Color.White, 0.18f).copy(alpha = 0.78f)
     val select by rememberUpdatedState(onSelected)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    var held by remember { mutableStateOf<Float?>(null) }
-    val position = animateFloatAsState(
-        held ?: selectedIndex.toFloat(), tween(if (held == null) 180 else 60),
-        label = "navigation selector"
-    )
+    val committed by rememberUpdatedState(selectedIndex)
+    var position by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var pressed by remember { mutableIntStateOf(-1) }
+    var release by remember { mutableIntStateOf(0) }
+    var velocity by remember { mutableFloatStateOf(0f) }
+    val touching = pressed >= 0
+    val lift = animateFloatAsState(if (touching) 1.04f else 1f, tween(75), label = "tab lift")
+
+    // Follow the finger directly. A new touch cancels any running settle.
+    LaunchedEffect(selectedIndex, touching, release) {
+        if (touching) return@LaunchedEffect
+        val target = selectedIndex.toFloat()
+        var launch = velocity.takeIf { it * (target - position) > 0f } ?: 0f
+        velocity = 0f
+        // Short free flight at medium inertia, then settle onto the chosen tab.
+        if (abs(launch) > 0.85f && abs(target - position) > 0.26f) {
+            val start = position
+            val startTime = withFrameNanos { it }
+            while (pressed < 0) {
+                val elapsed = ((withFrameNanos { it } - startTime) / 1_000_000_000f).coerceAtMost(0.093f)
+                if (pressed >= 0) return@LaunchedEffect
+                val decay = kotlin.math.exp(-5f * elapsed)
+                val travel = launch * (1f - decay) / 5f
+                val limit = abs(target - start) - 0.26f
+                position = start + travel.coerceIn(-limit, limit)
+                if (elapsed >= 0.093f || abs(travel) >= limit) {
+                    launch = (launch * decay).coerceIn(-8f, 8f)
+                    break
+                }
+            }
+        }
+        if (position != target) {
+            animate(position, target, initialVelocity = launch,
+                animationSpec = spring(dampingRatio = 0.87f, stiffness = 680f, visibilityThreshold = 0.001f)) { value, _ ->
+                if (pressed < 0) position = value.coerceIn(-0.11f, itemCount - 1f + 0.11f)
+            }
+        }
+    }
     Box(
-        modifier.height(54.dp).navigationSurface(base, strongAmbientTint, cameraChrome)
+        modifier.height(54.dp).navigationSurface(base, strongAmbientTint, cameraChrome, tabBar = true)
             .selectableGroup()
             .pointerInput(itemCount, rtl) {
-                // Leave taps (including Home reselect) to selectable. Claim only
-                // horizontal drags before a child can commit its original tab.
+                val last = itemCount - 1
+                val edge = inset.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                    val width = size.width.coerceAtLeast(1)
-                    val cell = width.toFloat() / itemCount
-                    fun indexAt(x: Float): Float {
-                        val relative = if (rtl) width - x else x
-                        return (relative / cell - 0.5f).coerceIn(0f, itemCount - 1f)
-                    }
-                    val slop = viewConfiguration.touchSlop
-                    held = indexAt(down.position.x).roundToInt().toFloat()
+                    // Own pointer taps and drags together. The child selectable
+                    // nodes still handle TalkBack and keyboard activation.
+                    down.consume()
+                    val width = size.width.toFloat()
+                    val cell = ((width - 2 * edge) / itemCount).coerceAtLeast(1f)
+                    fun at(x: Float) = ((if (rtl) width - x else x) - edge) / cell - 0.5f
+                    val start = at(down.position.x)
+                    val tab = start.roundToInt().coerceIn(0, last)
+                    val caught = abs(position - committed) > 0.05f && abs(start - position) < 0.47f
+                    val origin = if (abs(start - position) < 0.53f) position else start.coerceIn(0f, last.toFloat())
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    pressed = tab
                     var dragging = false
+                    var lastMove = down.uptimeMillis
+                    var previous = start
                     try {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.singleOrNull() ?: break
                             if (change.id != down.id || change.isConsumed) break
                             val point = change.position
-                            val delta = point - down.position
-                            if (point.y < -slop || point.y > size.height + slop) break
-                            if (!dragging && abs(delta.x) > slop && abs(delta.x) > abs(delta.y)) {
-                                dragging = true
-                            }
-                            if (dragging) {
+                            val current = at(point.x)
+                            val delta = current - start
+                            tracker.addPosition(change.uptimeMillis, point)
+                            if (abs(current - previous) > 0.012f) lastMove = change.uptimeMillis
+                            previous = current
+                            if (abs(delta) > 0.037f) dragging = true
+                            val outside = maxOf(-point.y, point.y - size.height)
+                            if (outside > 110.dp.toPx() || (!dragging && outside > viewConfiguration.touchSlop)) {
                                 change.consume()
-                                held = indexAt(point.x)
+                                break
+                            }
+                            change.consume()
+                            if (dragging) {
+                                val raw = origin + delta
+                                val bounded = raw.coerceIn(0f, last.toFloat())
+                                position = bounded + 0.135f * tanh((raw - bounded) / 0.36f)
+                                pressed = position.roundToInt().coerceIn(0, last)
                             }
                             if (!change.pressed) {
-                                if (dragging && point.x in 0f..size.width.toFloat() &&
-                                    point.y in 0f..size.height.toFloat()) {
-                                    select(indexAt(point.x).roundToInt())
+                                val speed = if (dragging && change.uptimeMillis - lastMove <= 48L)
+                                    (tracker.calculateVelocity().x / cell * (if (rtl) -1f else 1f)).coerceIn(-14f, 14f)
+                                else 0f
+                                val tap = !caught && (!dragging || (abs(delta) < 0.14f && abs(speed) < 1.7f))
+                                val target = when {
+                                    tap -> tab
+                                    !dragging -> position.roundToInt().coerceIn(0, last)
+                                    else -> navigationLanding(origin, position, speed, last)
                                 }
+                                velocity = if (tap) 0f else speed
+                                if (target != committed || tap) select(target)
                                 break
                             }
                         }
                     } finally {
-                        held = null
+                        pressed = -1
+                        release++
                     }
                 }
             }
@@ -122,14 +185,17 @@ internal fun LocketXGlassTabBar(
         Box(Modifier.fillMaxSize().padding(inset)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(1f / itemCount)
                 .graphicsLayer {
-                    translationX = size.width * position.value * (if (rtl) -1f else 1f)
+                    translationX = size.width * position * (if (rtl) -1f else 1f)
+                    scaleX = lift.value
+                    scaleY = lift.value
                 }
-                .background(pill, CircleShape)
-                .border(0.75.dp, Color.White.copy(alpha = if (held != null) 0.24f else 0.11f), CircleShape))
+                .background(pill, CircleShape))
         }
         Row(Modifier.fillMaxSize()) {
             repeat(itemCount) { index ->
                 val selected = index == selectedIndex
+                val iconScale = animateFloatAsState(if (pressed == index) 0.91f else 1f,
+                    tween(65), label = "nav press")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().selectable(
                         selected = selected,
@@ -141,8 +207,9 @@ internal fun LocketXGlassTabBar(
                     contentAlignment = Alignment.Center
                 ) {
                     // Align content with the inset selector while keeping the edges tappable.
-                    Box(Modifier.offset(x = inset * (1f - (2 * index + 1f) / itemCount))) {
-                        item(index, selected)
+                    Box(Modifier.offset(x = inset * (1f - (2 * index + 1f) / itemCount))
+                        .graphicsLayer { scaleX = iconScale.value; scaleY = iconScale.value }) {
+                        item(index, (1f - abs(position - index)).coerceIn(0f, 1f))
                     }
                 }
             }

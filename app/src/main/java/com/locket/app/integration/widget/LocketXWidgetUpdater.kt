@@ -38,6 +38,7 @@ import com.locket.app.feature.settings.AppearancePrefs
  * Anh thumbnail tai that bang Coil ra Bitmap; that bai thi giu khung hinh, khong dung anh gia.
  */
 object LocketXWidgetUpdater {
+    private const val FOOTER_AVATAR_DP = 30f
 
     private val renderLock = kotlinx.coroutines.sync.Mutex()
     internal const val EXTRA_WIDGET_ID = "locket_widget_id"
@@ -605,7 +606,7 @@ object LocketXWidgetUpdater {
             return Triple(views, cachedArtwork, true)
         }
 
-        val avatarDp = 32f * scale
+        val avatarDp = FOOTER_AVATAR_DP * scale
         val density = context.resources.displayMetrics.density
         val request = if (account != null && avatarSource.url.isNotBlank()) {
             AvatarImages.request(context, account, latest.userUid, avatarSource,
@@ -730,7 +731,7 @@ object LocketXWidgetUpdater {
     private fun buildFooter(context: Context, avatar: Bitmap?, caption: Bitmap?, scale: Float): Bitmap? {
         if (avatar == null && caption == null) return null
         val density = context.resources.displayMetrics.density
-        val avatarSize = if (avatar != null) (32f * scale * density).toInt().coerceAtLeast(1) else 0
+        val avatarSize = if (avatar != null) (FOOTER_AVATAR_DP * scale * density).toInt().coerceAtLeast(1) else 0
         val gap = if (avatar != null && caption != null) (6f * scale * density).toInt() else 0
         val width = avatarSize + gap + (caption?.width ?: 0)
         val height = maxOf(avatarSize, caption?.height ?: 0)

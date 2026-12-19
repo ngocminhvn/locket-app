@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -123,8 +124,8 @@ fun FeedBottomBar(
             ambientBase = ambientBase,
             strongAmbientTint = strongAmbientTint,
             cameraChrome = currentScreen == "camera" && !strongAmbientTint
-        ) { index, isSelected ->
-            val tint = if (isSelected) LocketXTextWhite else inactive
+        ) { index, selection ->
+            val tint = lerp(inactive, LocketXTextWhite, selection)
             val label = when (index) {
                 0 -> "Kỷ niệm"
                 1 -> "Trang chủ"

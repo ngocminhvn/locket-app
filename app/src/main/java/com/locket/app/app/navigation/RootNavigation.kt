@@ -20,6 +20,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import kotlinx.coroutines.flow.collect
@@ -667,6 +668,13 @@ LocketXTheme {
                     }
                 }
                 val pager = rememberPagerState(initialPage = mainTab.coerceIn(0, 2)) { 3 }
+                val pageDragging by pager.interactionSource.collectIsDraggedAsState()
+                var pendingNav by remember(pager) { mutableStateOf<Int?>(null) }
+                LaunchedEffect(pageDragging) { if (pageDragging) pendingNav = null }
+                fun selectRoute(tab: Int, route: String) {
+                    pendingNav = tab.takeIf { it != mainTab }
+                    currentScreen = route
+                }
                 val activeRoute by rememberUpdatedState(currentScreen)
                 val baseRouteActive by rememberUpdatedState(baseInteractive)
                 var homeNavVisible by remember { mutableStateOf(true) }
@@ -715,11 +723,13 @@ LocketXTheme {
                 }
                 // Programmatic taps and Android Back use the same pager motion.
                 LaunchedEffect(mainTab, chatRoute) {
-                    if (pager.currentPage != mainTab || pager.currentPageOffsetFraction != 0f) {
-                        // A notification may open chat from another tab. Do not
-                        // animate the pager at the same time as the detail overlay.
-                        if (chatRoute != "none") pager.scrollToPage(mainTab)
-                        else pager.animateLocketXPage(mainTab)
+                    try {
+                        if (pager.currentPage != mainTab || pager.currentPageOffsetFraction != 0f) {
+                            if (chatRoute != "none") pager.scrollToPage(mainTab)
+                            else pager.animateLocketXPage(mainTab)
+                        }
+                    } finally {
+                        if (pendingNav == mainTab) pendingNav = null
                     }
                 }
                 // Do not write navigation state mid-drag; update once settled.
@@ -732,7 +742,7 @@ LocketXTheme {
                             "chat", "chat_detail", "group_detail" -> 2
                             else -> -1
                         }
-                        if (baseRouteActive && routeTab >= 0 && page != routeTab) {
+                        if ((pendingNav == null || pendingNav == page) && !pager.isScrollInProgress && baseRouteActive && routeTab >= 0 && page != routeTab) {
                             // Returning horizontally restores the retained Home page.
                             // Do not clear its filter or reset the vertical Moment pager.
                             currentScreen = when {
@@ -760,8 +770,7 @@ LocketXTheme {
                     }
                 }
                 val homeSettled = pager.settledPage == 1
-                // The glass API accepts a whole index. Move its lens at
-                // the same page midpoint used by the header and side actions.
+                // Header and side actions still follow the actual page midpoint.
                 val headerPage = pager.currentPage
                 val feedChrome = homeGridShown || homeNavFeed
                 fun returnToViewedMoment() {
@@ -888,10 +897,10 @@ LocketXTheme {
                         FeedBottomBar(
                             onGridClick = { if (!homeFilterOpen && !pager.isScrollInProgress) openPhotoGrid() },
                             onHistoryClick = {
-                                if (!homeFilterOpen && !pager.isScrollInProgress) currentScreen = "history"
+                                if (!homeFilterOpen && !pageDragging) selectRoute(0, "history")
                             },
                             onShutterClick = {
-                                if (homeFilterOpen || pager.isScrollInProgress) return@FeedBottomBar
+                                if (homeFilterOpen || pageDragging || (mainTab == 1 && pager.isScrollInProgress)) return@FeedBottomBar
                                 if (isGrid && homeSettled) {
                                     // Explicit Home reselect leaves the grid for the camera.
                                     retainedHomeGrid = false
@@ -908,18 +917,18 @@ LocketXTheme {
                                 } else {
                                     // First tap only selects Home, preserving its
                                     // current Moment, friend filter and scroll anchor.
-                                    currentScreen = when {
+                                    selectRoute(1, when {
                                         retainedHomeGrid -> "grid"
                                         homeNavFeed -> "feed"
                                         else -> "camera"
-                                    }
+                                    })
                                 }
                             },
                             onChatClick = {
-                                if (!homeFilterOpen && !pager.isScrollInProgress) currentScreen = "chat"
+                                if (!homeFilterOpen && !pageDragging) selectRoute(2, "chat")
                             },
                             onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
-                            currentScreen = tabRoutes[headerPage],
+                            currentScreen = tabRoutes.getOrElse(mainTab) { tabRoutes[headerPage] },
                             // Follow the same live Moment palette as the background, including during a swipe.
                             ambientBase = chatRouteColors.palette(homeChromeMotion.palette?.invoke() ?: mainAmbient).bottom,
                             strongAmbientTint = headerPage == 1 && feedChrome,

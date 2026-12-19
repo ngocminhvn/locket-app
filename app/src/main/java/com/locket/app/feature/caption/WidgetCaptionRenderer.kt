@@ -1,6 +1,7 @@
 package com.locket.app.feature.caption
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -22,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 17
+    const val RENDER_VERSION = 18
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -33,14 +34,14 @@ internal object WidgetCaptionRenderer {
         val type = data?.kind.orEmpty()
         val colors = data?.colors.orEmpty()
         if (type == "color_palette" && colors.isNotEmpty()) {
-            val scale = context.resources.displayMetrics.density * (if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
+            val scale = context.resources.displayMetrics.density * CaptionVisualScale * (if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
             val swatches = colors.take(5)
             val width = minOf(maxWidth * context.resources.displayMetrics.density, (14f + swatches.size * 17f) * scale).toInt().coerceAtLeast(1)
             val height = (32f * scale).toInt().coerceAtLeast(1)
             val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(output)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.color = 0xCC333333.toInt()
+            paint.color = RegularCaptionArgb.toInt()
             canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), height / 2f, height / 2f, paint)
             val spacing = width.toFloat() / swatches.size
             swatches.forEachIndexed { i, tint -> paint.color = tint; canvas.drawCircle(spacing * (i + 0.5f), height / 2f, minOf(6.5f * scale, spacing * 0.4f), paint) }
@@ -54,30 +55,26 @@ internal object WidgetCaptionRenderer {
         val clockLabel = data?.text.orEmpty().ifBlank { data?.altText.orEmpty() }.ifBlank { moment.caption }
         val clock = if (captionSymbol == CaptionSymbol.CLOCK) captionClockTime(clockLabel) else null
         val weather = data?.weatherSymbol
-        val prefix = if (weather != null) "" else when (captionSymbol) {
-            CaptionSymbol.LOCATION -> "📍"
-            CaptionSymbol.CLOCK -> if (clock == null) "🕒" else ""
-            CaptionSymbol.FLAME -> "🔥"
-            CaptionSymbol.SUN -> "☀"
-            CaptionSymbol.MOON -> "☾"
-            CaptionSymbol.PARTLY_CLOUDY -> "🌤"
-            CaptionSymbol.SNOW -> "❄"
-            CaptionSymbol.RAIN -> "☂"
-            CaptionSymbol.THUNDER -> "⛈"
-            CaptionSymbol.CLOUD -> "☁"
-            CaptionSymbol.WIND -> "💨"
-            CaptionSymbol.FOG -> "🌫"
-            CaptionSymbol.SLEET -> "🌨"
-            null -> if (data?.iconKind == "emoji") symbol else ""
+        val foreground = data?.let { Color(it.foreground) } ?: Color.White
+        val glyph = when {
+            weather != null || clock != null || review -> null
+            captionSymbol != null -> captionGlyph(captionSymbol, foreground, data?.let { Color(it.iconColor) } ?: foreground)
+            type == "music" && data?.iconKind != "image" && data?.iconKind != "emoji" -> musicFallbackGlyph
+            else -> null
         }
-        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null || weather != null) clockLabel else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        val prefix = when {
+            weather != null || glyph != null || clock != null -> ""
+            captionSymbol == CaptionSymbol.CLOCK -> "🕒"
+            data?.iconKind == "emoji" -> symbol
+            else -> ""
+        }
+        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null || weather != null || glyph != null) clockLabel.ifBlank { CaptionOverlays.label(moment) } else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
-        // Slightly smaller caption pill and text at every widget size; leave the avatar unchanged.
         val newerStyle = type == "music" || type == "poll" || type == "color_palette"
         val captionScale = if (!newerStyle) widgetScale * 0.89f
             else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
-        val scale = context.resources.displayMetrics.density * captionScale
+        val scale = context.resources.displayMetrics.density * captionScale * CaptionVisualScale
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = if (newerStyle) 13f else 14f
             typeface = FontStylePrefs.widgetTypeface(context, bold = true)
@@ -85,8 +82,13 @@ internal object WidgetCaptionRenderer {
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
-        val iconSpace = if ((clock != null || weather != null) && limit >= 44f) 18f
-            else if (captionIcon != null && !review && limit >= 44f) 24f else 0f
+        val glyphSize = paint.textSize * (if (type == "music") 21f else 22f) / 17f
+        val iconSpace = when {
+            limit < 44f || review -> 0f
+            clock != null -> glyphSize * 0.82f + 4f
+            glyph != null || weather != null || captionIcon != null -> glyphSize + 4f
+            else -> 0f
+        }
         val padding = if (newerStyle) 7f else 8f
         val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 2 * padding + iconSpace
         // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
@@ -124,9 +126,8 @@ internal object WidgetCaptionRenderer {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 review -> 0xB3000000.toInt()
+                data?.blur == "regular" -> RegularCaptionArgb.toInt()
                 !newerStyle && multiline -> 0x59000000.toInt()
-                // Original material blur: regular rgba(51,51,51,0.8), ultra_thin rgba(51,51,51,0.4).
-                data?.blur == "regular" -> 0xCC333333.toInt()
                 data?.blur == "ultra_thin" -> 0x66333333.toInt()
                 else -> if (newerStyle) 0x66333333.toInt() else 0x40000000.toInt()
             }
@@ -142,12 +143,30 @@ internal object WidgetCaptionRenderer {
             canvas.restoreToCount(save)
         }
         if (clock != null && drawnIconSpace > 0f) {
-            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - 14f) / 2f, 14f)
+            val dial = glyphSize * 0.82f
+            CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - dial) / 2f, dial)
         } else if (weather != null && drawnIconSpace > 0f) {
-            CaptionWeatherFace(weather).draw(canvas, horizontalPadding, (height - 14f) / 2f, 14f)
+            CaptionWeatherFace(weather).draw(canvas, horizontalPadding, (height - glyphSize) / 2f, glyphSize)
+        } else if (glyph != null && drawnIconSpace > 0f) {
+            glyph.draw(canvas, horizontalPadding, (height - glyphSize) / 2f, glyphSize)
         } else if (captionIcon != null && drawnIconSpace > 0f) {
-            val top = (height - 20f) / 2f
-            canvas.drawBitmap(captionIcon, null, RectF(horizontalPadding, top, horizontalPadding + 20f, top + 20f), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val top = (height - glyphSize) / 2f
+            val bounds = RectF(horizontalPadding, top, horizontalPadding + glyphSize, top + glyphSize)
+            val save = canvas.save()
+            val fitX = glyphSize / captionIcon.width
+            val fitY = glyphSize / captionIcon.height
+            val fit = if (type == "music") {
+                val r = glyphSize * 3f / 21f
+                canvas.clipPath(Path().apply { addRoundRect(bounds, r, r, Path.Direction.CW) })
+                maxOf(fitX, fitY)
+            } else minOf(fitX, fitY)
+            canvas.translate(bounds.centerX(), bounds.centerY())
+            canvas.scale(fit, fit)
+            val halfW = captionIcon.width / 2f
+            val halfH = captionIcon.height / 2f
+            canvas.drawBitmap(captionIcon, null, RectF(-halfW, -halfH, halfW, halfH),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restoreToCount(save)
         }
         if (type == "weather" && data != null) {
             val save = canvas.save()
