@@ -3,17 +3,11 @@ package com.locket.app.feature.caption
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.LruCache
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 
 /** Static clock face shared by the Compose caption and the bitmap widget. */
 internal class CaptionClockFace(private val time: CaptionClockTime) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rim = LinearGradient(0f, 1f, 0f, 23f,
-        0xFFF5F5F5.toInt(), 0xFF8C8C8C.toInt(), Shader.TileMode.CLAMP)
-    private val dial = LinearGradient(0f, 3f, 0f, 21f,
-        0xFFFFFFFF.toInt(), 0xFFE0E0E0.toInt(), Shader.TileMode.CLAMP)
 
     fun draw(canvas: Canvas, left: Float, top: Float, side: Float) {
         if (side <= 0f) return
@@ -21,27 +15,12 @@ internal class CaptionClockFace(private val time: CaptionClockTime) {
         canvas.translate(left, top)
         canvas.scale(side / 24f, side / 24f)
         paint.style = Paint.Style.FILL
-        paint.shader = rim
-        canvas.drawCircle(12f, 12f, 11.5f, paint)
-        paint.shader = null
-        paint.color = 0xFF969696.toInt()
-        canvas.drawCircle(12f, 12f, 9.9f, paint)
-        paint.shader = dial
-        canvas.drawCircle(12f, 12f, 9.3f, paint)
-        paint.shader = null
-        paint.color = 0xFFB0B0B0.toInt()
-        paint.strokeWidth = 0.65f
+        paint.color = 0xFFD9D9D9.toInt()
+        canvas.drawCircle(12f, 12f, 12f, paint)
+        paint.color = 0xFF353535.toInt()
         paint.strokeCap = Paint.Cap.ROUND
-        val ticks = canvas.save()
-        repeat(12) { index ->
-            canvas.drawLine(12f, 3.8f, 12f, if (index % 3 == 0) 5.1f else 4.6f, paint)
-            canvas.rotate(30f, 12f, 12f)
-        }
-        canvas.restoreToCount(ticks)
-        paint.color = 0xFF555555.toInt()
-        hand(canvas, time.hourDegrees, 5.1f, 1.75f)
-        hand(canvas, time.minuteDegrees, 7.5f, 1.15f)
-        canvas.drawCircle(12f, 12f, 0.85f, paint)
+        hand(canvas, time.hourDegrees, 5f, 2.4f)
+        hand(canvas, time.minuteDegrees, 6.6f, 2.4f)
         canvas.restoreToCount(saved)
     }
 

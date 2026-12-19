@@ -23,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 18
+    const val RENDER_VERSION = 19
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -82,11 +82,10 @@ internal object WidgetCaptionRenderer {
         }
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
-        val glyphSize = paint.textSize * (if (type == "music") 21f else 22f) / 17f
+        val glyphSize = paint.textSize * (if (clock != null || type == "music") 21f else 22f) / 17f
         val iconSpace = when {
             limit < 44f || review -> 0f
-            clock != null -> glyphSize * 0.82f + 4f
-            glyph != null || weather != null || captionIcon != null -> glyphSize + 4f
+            clock != null || glyph != null || weather != null || captionIcon != null -> glyphSize + 4f
             else -> 0f
         }
         val padding = if (newerStyle) 7f else 8f
@@ -126,7 +125,7 @@ internal object WidgetCaptionRenderer {
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 review -> 0xB3000000.toInt()
-                data?.blur == "regular" -> RegularCaptionArgb.toInt()
+                clock != null || data?.blur == "regular" -> RegularCaptionArgb.toInt()
                 !newerStyle && multiline -> 0x59000000.toInt()
                 data?.blur == "ultra_thin" -> 0x66333333.toInt()
                 else -> if (newerStyle) 0x66333333.toInt() else 0x40000000.toInt()
@@ -143,7 +142,7 @@ internal object WidgetCaptionRenderer {
             canvas.restoreToCount(save)
         }
         if (clock != null && drawnIconSpace > 0f) {
-            val dial = glyphSize * 0.82f
+            val dial = glyphSize
             CaptionClockFace(clock).draw(canvas, horizontalPadding, (height - dial) / 2f, dial)
         } else if (weather != null && drawnIconSpace > 0f) {
             CaptionWeatherFace(weather).draw(canvas, horizontalPadding, (height - glyphSize) / 2f, glyphSize)
