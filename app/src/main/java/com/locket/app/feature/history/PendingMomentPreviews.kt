@@ -1,5 +1,8 @@
 package com.locket.app.feature.history
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -107,10 +110,10 @@ internal fun PendingMomentPreviews(
         }
     }
     discardId?.takeIf { id -> uploads.any { it.id == id && it.status == UploadPreviewStatus.FAILED } }?.let { id ->
-        AlertDialog(onDismissRequest = { discardId = null }, title = { Text("Xóa khỏi hàng đợi?") },
+        LocketXDialog(onDismissRequest = { discardId = null }, title = { Text("Xóa khỏi hàng đợi?") },
             text = { Text("Không xóa Moment đã đăng.") },
-            confirmButton = { TextButton(onClick = { discardId = null; viewModel.discardMomentUpload(id) }) { Text("Xóa") } },
-            dismissButton = { TextButton(onClick = { discardId = null }) { Text("Hủy") } })
+            confirmButton = { DialogAction(destructive = true, onClick = { discardId = null; viewModel.discardMomentUpload(id) }) { Text("Xóa") } },
+            dismissButton = { DialogAction(secondary = true, onClick = { discardId = null }) { Text("Hủy") } })
     }
 }
 

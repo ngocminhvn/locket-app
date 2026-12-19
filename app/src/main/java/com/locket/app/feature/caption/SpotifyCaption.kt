@@ -1,5 +1,8 @@
 package com.locket.app.feature.caption
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -220,7 +223,7 @@ internal fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, on
         error = null
     }
 
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onDismiss,
         title = { Text("Chọn bài hát") },
         text = {
@@ -265,16 +268,14 @@ internal fun SpotifyLinkDialog(initial: CaptionMusic?, onDismiss: () -> Unit, on
                 error?.let { com.locket.app.designsystem.components.FailureDetails(it, color = MaterialTheme.colorScheme.error) }
             }
         },
+        extraButton = if (initial != null) {
+            { DialogAction(secondary = true, onClick = { onSelect(null) }) { Text("Bỏ bài hát") } }
+        } else null,
         confirmButton = {
-            TextButton(enabled = !loading && track != null && artist.isNotBlank() &&
+            DialogAction(enabled = !loading && track != null && artist.isNotBlank() &&
                 track?.spotifyUrl == SpotifyCaptionSource.canonicalTrack(link),
                 onClick = { track?.let { onSelect(it.copy(artist = artist.trim())) } }) { Text("Chọn") }
         },
-        dismissButton = {
-            Row {
-                if (initial != null) TextButton(onClick = { onSelect(null) }) { Text("Bỏ bài hát") }
-                TextButton(onClick = onDismiss) { Text("Hủy") }
-            }
-        }
+        dismissButton = { DialogAction(secondary = true, onClick = onDismiss) { Text("Hủy") } }
     )
 }

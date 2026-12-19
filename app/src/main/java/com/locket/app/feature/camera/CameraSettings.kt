@@ -1,5 +1,8 @@
 package com.locket.app.feature.camera
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.content.Context
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -8,8 +11,6 @@ import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.Recorder
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -25,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXOnYellow
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.designsystem.theme.LocketXYellow
@@ -145,11 +145,11 @@ internal fun CameraSettingsDialog(onClose: () -> Unit) {
     val stabilizationSupported = if (native) nativeSupport?.stabilization else caps?.stabilization
     val effectiveExtension = if (native && nativeSupport?.extensions?.contains(settings.extension) != true)
         ExtensionMode.NONE else settings.extension
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onClose,
         title = { Text("Cài đặt Camera", fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CameraEngineOptions(settings.engine) {
                     save(settings.copy(engine = it))
@@ -196,10 +196,7 @@ internal fun CameraSettingsDialog(onClose: () -> Unit) {
                 }
             }
         },
-        containerColor = LocketXModalBg,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        confirmButton = { TextButton(onClick = onClose) { Text("Xong", color = LocketXYellow) } }
+        confirmButton = { DialogAction(onClick = onClose) { Text("Xong") } }
     )
 }
 

@@ -1,19 +1,20 @@
 package com.locket.app.feature.moment
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectableGroup
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+import com.locket.app.designsystem.components.DialogPanel
+import com.locket.app.designsystem.components.DialogChoice
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXRed
-import com.locket.app.designsystem.theme.LocketXTextDim
 
 @Composable
 internal fun DeleteMomentDialog(
@@ -23,40 +24,26 @@ internal fun DeleteMomentDialog(
     onDelete: (Boolean) -> Unit
 ) {
     var globally by remember { mutableStateOf(true) }
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = LocketXModalBg,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
+        title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(true, false).forEach { global ->
-                    val selected = globally == global
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = if (selected) LocketXRed.copy(alpha = 0.12f) else Color(0xFF29292B),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) LocketXRed.copy(alpha = 0.65f) else Color.Transparent),
-                        modifier = Modifier.fillMaxWidth().clickable(enabled = !busy) { globally = global }
-                    ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = selected, onClick = null, enabled = !busy,
-                                colors = RadioButtonDefaults.colors(selectedColor = LocketXRed))
-                            Spacer(Modifier.width(8.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(if (global) "Xóa cho mọi người" else "Chỉ xóa của mình", fontWeight = FontWeight.SemiBold)
-                                Text(if (global) "Bạn bè cũng không còn xem được." else "Bạn bè vẫn xem được.", color = LocketXTextDim, fontSize = 13.sp)
-                            }
-                        }
-                    }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(DialogPanel).selectableGroup()) {
+                DialogChoice("Xóa cho mọi người", "Bạn bè cũng không còn xem được.", globally, !busy) {
+                    globally = true
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Color.White.copy(alpha = 0.1f))
+                DialogChoice("Chỉ xóa của mình", "Bạn bè vẫn xem được.", !globally, !busy) {
+                    globally = false
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = { onDelete(globally) },
-                colors = ButtonDefaults.buttonColors(containerColor = LocketXRed, contentColor = Color.White)) {
-                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                else Text("Xóa", fontWeight = FontWeight.Bold)
+            DialogAction(enabled = !busy, destructive = true, onClick = { onDelete(globally) }) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                else Text("Xóa")
             }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Hủy", color = Color.White) } }
+        dismissButton = { DialogAction(enabled = !busy, secondary = true, onClick = onDismiss) { Text("Hủy") } }
     )
 }

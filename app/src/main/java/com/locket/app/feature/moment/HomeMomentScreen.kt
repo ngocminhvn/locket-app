@@ -1,5 +1,8 @@
 package com.locket.app.feature.moment
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 
 
 import android.widget.Toast
@@ -33,8 +36,6 @@ import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.LocalMomentGridTransition
 import com.locket.app.designsystem.motion.MomentSurface
 import com.locket.app.designsystem.motion.momentTransitionModifier
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.feature.chat.ChatDetailScreen
 import com.locket.app.core.media.PhotoRequestPurpose
@@ -76,9 +77,6 @@ fun HomeMomentScreen(
 
     // Menu tuy chon cua moment dang xem: null = dong; "menu" = danh sach
     // muc; "delete"/"report"/"hide"/"block" = hop thoai xac nhan muc do.
-    // Mau theo ChatDetailScreen (AlertDialog nen 0xFF1E1E22, chu do cho
-    // thao tac nguy hiem). Chi hien muc phu hop: moment cua minh thi chi
-    // co "Xoa khoanh khac", moment cua nguoi khac thi Bao cao / An / Chan.
     var menuAction by remember(currentMoment?.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(openActionsRequested, isActive, currentMoment?.id) {
         if (openActionsRequested && isActive && currentMoment != null) {
@@ -190,8 +188,6 @@ fun HomeMomentScreen(
             Spacer(Modifier.height(footerHeight))
         }
 
-        // Menu tuy chon cua moment + hop thoai xac nhan (pattern giong
-        // ChatDetailScreen: 1 AlertDialog, text doi theo menuAction).
         if (menuAction == "menu" && currentMoment != null) {
             MomentActionsSheet(currentMoment, currentMoment.userUid == currentUser.uid,
                 onDismiss = { menuAction = null }, onAction = { menuAction = it }, ambientBase = ambientBase)
@@ -216,9 +212,8 @@ fun HomeMomentScreen(
             val moment = currentMoment
             val isOwn = moment.userUid == currentUser.uid
             val firstName = moment.userName.trim().substringBefore(' ').ifBlank { moment.userUid }
-            AlertDialog(
+            LocketXDialog(
                 onDismissRequest = { menuAction = null },
-                containerColor = LocketXModalBg,
                 title = {
                     Text(
                         text = when (menuAction) {
@@ -253,7 +248,7 @@ fun HomeMomentScreen(
                 },
                 confirmButton = {
                     when (menuAction) {
-                        "report" -> TextButton(onClick = {
+                        "report" -> DialogAction(destructive = true, onClick = {
                             viewModel.reportMoment(
                                 moment = moment,
                                 onSuccess = {
@@ -266,9 +261,9 @@ fun HomeMomentScreen(
                                 }
                             )
                         }) {
-                            Text("Báo cáo", color = LocketXRed, fontWeight = FontWeight.Bold)
+                            Text("Báo cáo", fontWeight = FontWeight.Bold)
                         }
-                        "hide" -> TextButton(onClick = {
+                        "hide" -> DialogAction(destructive = true, onClick = {
                             viewModel.hideFriend(
                                 userUid = moment.userUid,
                                 onSuccess = {
@@ -281,9 +276,9 @@ fun HomeMomentScreen(
                                 }
                             )
                         }) {
-                            Text("Ẩn", color = LocketXRed, fontWeight = FontWeight.Bold)
+                            Text("Ẩn", fontWeight = FontWeight.Bold)
                         }
-                        "block" -> TextButton(onClick = {
+                        "block" -> DialogAction(destructive = true, onClick = {
                             viewModel.blockFriend(
                                 userUid = moment.userUid,
                                 onSuccess = {
@@ -296,14 +291,14 @@ fun HomeMomentScreen(
                                 }
                             )
                         }) {
-                            Text("Chặn", color = LocketXRed, fontWeight = FontWeight.Bold)
+                            Text("Chặn", fontWeight = FontWeight.Bold)
                         }
                         else -> {}
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { menuAction = null }) {
-                        Text("Hủy", color = Color.White)
+                    DialogAction(secondary = true, onClick = { menuAction = null }) {
+                        Text("Hủy")
                     }
                 }
             )

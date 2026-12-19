@@ -1,5 +1,10 @@
 package com.locket.app.feature.history
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+import com.locket.app.designsystem.components.DialogSegments
+import com.locket.app.designsystem.components.DialogSlider
+
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.Canvas
@@ -107,65 +112,37 @@ internal fun RewindOptionsDialog(
     onPlay: (RewindOptions) -> Unit
 ) {
     var options by remember(month, owner) { mutableStateOf(RewindOptions()) }
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Tháng ${month.monthValue}/${month.year}", modifier = Modifier.weight(1f),
-                    fontWeight = FontWeight.Bold)
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, "Đóng")
-                }
-            }
-        },
+        showClose = true,
+        title = { Text("Tháng ${month.monthValue}/${month.year}") },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Nội dung", modifier = Modifier.weight(1f))
-                    FilterChip(selected = !options.ownOnly, enabled = !loading,
-                        onClick = { options = options.copy(ownOnly = false) }, label = { Text("Tất cả") })
-                    FilterChip(selected = options.ownOnly, enabled = !loading,
-                        onClick = { options = options.copy(ownOnly = true) }, label = { Text("Chỉ mình") })
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogSegments(listOf("Tất cả", "Chỉ mình"), if (options.ownOnly) 1 else 0, !loading) {
+                    options = options.copy(ownOnly = it == 1)
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ảnh", modifier = Modifier.weight(1f))
-                    Text((options.imageDurationMs / 1000f).toString().replace('.', ',') + "s",
-                        color = LocketXYellow, fontWeight = FontWeight.Bold)
+                DialogSlider(
+                    "Thời lượng mỗi ảnh", (options.imageDurationMs / 1000f).toString().replace('.', ',') + " s",
+                    options.imageDurationMs / 100f, 3f..20f, steps = 16, enabled = !loading
+                ) {
+                    options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L)
                 }
-                Slider(value = options.imageDurationMs / 100f, enabled = !loading,
-                    onValueChange = { options = options.copy(imageDurationMs = kotlin.math.round(it).toLong().coerceIn(3L, 20L) * 100L) },
-                    valueRange = 3f..20f, steps = 16,
-                    colors = SliderDefaults.colors(thumbColor = LocketXYellow, activeTrackColor = LocketXYellow))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Video", modifier = Modifier.weight(1f))
-                    Text(options.videoSpeed.toString().replace('.', ',') + "×",
-                        color = LocketXYellow, fontWeight = FontWeight.Bold)
+                DialogSlider(
+                    "Tốc độ video", options.videoSpeed.toString().replace('.', ',') + "×",
+                    options.videoSpeed * 10f, 5f..20f, steps = 14, enabled = !loading
+                ) {
+                    options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f)
                 }
-                Slider(value = options.videoSpeed * 10f, enabled = !loading,
-                    onValueChange = { options = options.copy(videoSpeed = kotlin.math.round(it).coerceIn(5f, 20f) / 10f) },
-                    valueRange = 5f..20f, steps = 14,
-                    colors = SliderDefaults.colors(thumbColor = LocketXYellow, activeTrackColor = LocketXYellow))
                 if (error != null) com.locket.app.designsystem.components.FailureDetails(error,
                     color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onPlay(options) },
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = LocketXYellow, contentColor = Color.Black)
-            ) {
-                if (loading) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                } else {
-                    Icon(Icons.Default.PlayArrow, null)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text("Play")
+            DialogAction(onClick = { onPlay(options) }, enabled = !loading) {
+                if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                else Icon(Icons.Default.PlayArrow, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Phát kỷ niệm")
             }
         }
     )

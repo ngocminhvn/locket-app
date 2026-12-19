@@ -1,5 +1,8 @@
 package com.locket.app.feature.capture
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -18,10 +21,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -407,9 +408,9 @@ internal fun PhotoInfoDialog(
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { "Không đọc được ảnh đã mã hóa" }
     }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Thông tin ảnh") },
+    LocketXDialog(onDismissRequest = onClose, title = { Text("Thông tin ảnh") },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+            Column(Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Ảnh nguồn trước khi mã hóa", fontWeight = FontWeight.Bold)
                 Text("${bitmap.width} × ${bitmap.height} px · ${bitmap.width.toLong() * bitmap.height} pixel")
@@ -422,7 +423,7 @@ internal fun PhotoInfoDialog(
                 Text("Không gian màu sau giải mã: ${uploadColorSpace ?: "Chưa xác định"}")
                 captureToPreviewMs?.let { Text("Chụp → preview sẵn sàng: $it ms") }
             }
-        }, confirmButton = { TextButton(onClick = onClose) { Text("Đóng") } })
+        }, confirmButton = { DialogAction(onClick = onClose) { Text("Đóng") } })
 }
 
 internal fun photoByteSize(bytes: Long): String =

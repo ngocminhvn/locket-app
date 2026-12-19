@@ -1,5 +1,10 @@
 package com.locket.app.feature.capture
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+import com.locket.app.designsystem.components.DialogTrack
+import com.locket.app.designsystem.components.LocketXInputField
+
 import androidx.compose.ui.graphics.graphicsLayer
 
 
@@ -23,7 +28,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -226,8 +230,8 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
             preview=withContext(Dispatchers.Default){renderPhoto(source,baseEdit,null,480)}
         } catch(e:CancellationException){throw e} catch(e:Exception){error=e.message}
     }
-    AlertDialog(onDismissRequest={if(!working)onDismiss()},title={Text("Chỉnh sửa ảnh")},text={
-        Column(Modifier.fillMaxWidth().heightIn(max=520.dp).verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally) {
+    LocketXDialog(onDismissRequest={if(!working)onDismiss()},title={Text("Chỉnh sửa ảnh")},text={
+        Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                 val displayed = preview ?: source
                 Image(remember(displayed) { displayed.asImageBitmap() }, null, Modifier.matchParentSize(),
@@ -292,17 +296,17 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                         } }
                     }
                     Text((edit.adjust[slider]*100).roundToInt().toString())
-                    Slider(edit.adjust[slider],{ value -> edit=edit.copy(adjust=edit.adjust.toMutableList().apply {set(slider,value)}) },
+                    DialogTrack(edit.adjust[slider],{ value -> edit=edit.copy(adjust=edit.adjust.toMutableList().apply {set(slider,value)}) },
                         valueRange=if(slider in listOf(7,8,10)) 0f..1f else -1f..1f,enabled=!working)
                 }
                 2 -> { TextButton(onClick={framePicker.launch(arrayOf("image/png","image/webp"))},enabled=!working){Text("Chọn khung từ máy")}
                     TextButton(onClick={frame=null},enabled=!working&&frame!=null){Text("Bỏ khung")} }
                 PhotoEditorTool.STICKER.ordinal -> {
-                    OutlinedTextField(edit.sticker,{edit=edit.copy(sticker=it.take(20))},label={Text("Emoji hoặc chữ")},singleLine=true,enabled=!working)
+                    LocketXInputField(edit.sticker,{edit=edit.copy(sticker=it.take(20))},label={Text("Emoji hoặc chữ")},singleLine=true,enabled=!working)
                     if (edit.sticker.isNotBlank()) Text("Kéo sticker trực tiếp trên ảnh để di chuyển.",
                         style=MaterialTheme.typography.bodySmall)
-                    Text("Kích thước");Slider(edit.scale,{edit=edit.copy(scale=it)},valueRange=.05f.. .5f,enabled=!working)
-                    Text("Xoay");Slider(edit.angle,{edit=edit.copy(angle=it)},valueRange=-180f..180f,enabled=!working)
+                    Text("Kích thước");DialogTrack(edit.scale,{edit=edit.copy(scale=it)},valueRange=.05f.. .5f,enabled=!working)
+                    Text("Xoay");DialogTrack(edit.angle,{edit=edit.copy(angle=it)},valueRange=-180f..180f,enabled=!working)
                 }
                 PhotoEditorTool.EFFECT.ordinal -> StudioChoiceList(StudioEffect.entries, edit.effect,
                     { it.label }, !working) { edit=edit.copy(effect=it) }
@@ -311,8 +315,10 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
             error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
             if(working && !applying) CircularProgressIndicator(Modifier.size(24.dp))
         }
-    },confirmButton={TextButton(enabled=!working,onClick={
-        if(edit==PhotoEdit() && frame==null){onDismiss();return@TextButton}
+    },extraButton = {
+        DialogAction(secondary = true, enabled = !working, onClick = { edit = PhotoEdit(); frame = null; error = null }) { Text("Đặt lại") }
+    }, confirmButton={DialogAction(enabled=!working,onClick={
+        if(edit==PhotoEdit() && frame==null){onDismiss();return@DialogAction}
         working=true
         applying=true
         scope.launch {
@@ -321,8 +327,7 @@ internal fun CreativePhotoEditor(source: Bitmap, initialTool: PhotoEditorTool = 
                 onApply(output)
             }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{applying=false;working=false}
         }
-    }){Text("Áp dụng")}},dismissButton={
-        Row {TextButton(enabled=!working,onClick={edit=PhotoEdit();frame=null;error=null}){Text("Đặt lại")}
-            TextButton(enabled=!working,onClick=onDismiss){Text("Hủy")} }
+    }){Text("Áp dụng")}},dismissButton = {
+        DialogAction(secondary = true, enabled = !working, onClick = onDismiss) { Text("Hủy") }
     })
 }

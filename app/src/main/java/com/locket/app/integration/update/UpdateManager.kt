@@ -1,5 +1,8 @@
 package com.locket.app.integration.update
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.content.Context
 import android.content.ClipData
 import android.content.ActivityNotFoundException
@@ -26,8 +29,6 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import com.locket.app.core.nativebridge.RustLocketXCore
 import com.locket.app.designsystem.components.reportFailure
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXYellow
 import kotlinx.coroutines.ensureActive
 
 internal val updateClient = OkHttpClient.Builder()
@@ -254,8 +255,7 @@ internal fun LocketXUpdateHost(loggedIn: Boolean, content: @Composable () -> Uni
         content()
     }
     release?.let { update ->
-        AlertDialog(onDismissRequest = { if (progress == null) { release = null; downloaded = null } },
-            containerColor = LocketXModalBg,
+        LocketXDialog(onDismissRequest = { if (progress == null) { release = null; downloaded = null } },
             title = { Text(if (update.version.endsWith("dev")) "Có bản Dev mới" else "Có bản Release mới") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,7 +266,7 @@ internal fun LocketXUpdateHost(loggedIn: Boolean, content: @Composable () -> Uni
                 }
             },
             confirmButton = {
-                TextButton(enabled = progress == null, onClick = {
+                DialogAction(enabled = progress == null, onClick = {
                     val file = downloaded
                     if (file != null) {
                         try { installUpdate(context, file) } catch (e: Exception) {
@@ -287,13 +287,13 @@ internal fun LocketXUpdateHost(loggedIn: Boolean, content: @Composable () -> Uni
                             finally { progress = null }
                         }
                     }
-                }) { Text(if (downloaded != null) "Cài đặt" else "Tải và cài đặt", color = LocketXYellow) }
+                }) { Text(if (downloaded != null) "Cài đặt" else "Tải và cài đặt") }
             },
-            dismissButton = { TextButton(enabled = progress == null, onClick = { release = null; downloaded = null }) { Text("Đóng") } }
+            dismissButton = { DialogAction(secondary = true, enabled = progress == null, onClick = { release = null; downloaded = null }) { Text("Đóng") } }
         )
     }
     message?.let { value ->
-        AlertDialog(onDismissRequest = { message = null }, title = { Text("Cập nhật") },
-            text = { Text(value) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
+        LocketXDialog(onDismissRequest = { message = null }, title = { Text("Cập nhật") },
+            text = { Text(value) }, confirmButton = { DialogAction(onClick = { message = null }) { Text("OK") } })
     }
 }

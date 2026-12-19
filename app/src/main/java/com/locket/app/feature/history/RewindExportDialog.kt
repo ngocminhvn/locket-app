@@ -1,5 +1,8 @@
 package com.locket.app.feature.history
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.content.ClipData
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,7 +57,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
             }
         }
     }
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = { if (!busy && !saving) onDismiss() },
         title = { Text("Xuất Rewind") },
         text = {
@@ -84,11 +87,11 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
             }
         },
         confirmButton = {
-            if (output != null) TextButton(enabled = !saving, onClick = {
+            if (output != null) DialogAction(enabled = !saving, onClick = {
                 error = null
                 savePicker.launch(filename)
             }) { Text("Lưu video") }
-            else TextButton(enabled = !busy && selection.size >= 2, onClick = {
+            else DialogAction(enabled = !busy && selection.size >= 2, onClick = {
                 busy = true
                 error = null
                 progress = 0f
@@ -102,7 +105,7 @@ internal fun RewindExportDialog(moments: List<Moment>, month: YearMonth, speed: 
             }) { Text("Tạo video") }
         },
         dismissButton = {
-            TextButton(enabled = !saving, onClick = {
+            DialogAction(secondary = true, enabled = !saving, onClick = {
                 if (busy) job?.cancel() else onDismiss()
             }) { Text(if (busy) "Hủy xuất" else "Đóng") }
         }

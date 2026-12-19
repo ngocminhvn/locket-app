@@ -1,5 +1,8 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -19,7 +22,6 @@ import kotlinx.coroutines.launch
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.designsystem.components.FailureDetails
 import com.locket.app.designsystem.components.LocketXInputField
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.designsystem.theme.LocketXYellow
@@ -50,9 +52,8 @@ internal fun ChangePasswordDialog(
     val validation = passwordChangeError(current, new, confirm)
     val hasEmail = !email.isNullOrBlank()
 
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = LocketXModalBg,
         title = { Text("Đổi mật khẩu", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -93,9 +94,8 @@ internal fun ChangePasswordDialog(
             }
         },
         confirmButton = {
-            Button(
+            DialogAction(
                 enabled = hasEmail && validation == null && !busy,
-                colors = ButtonDefaults.buttonColors(containerColor = LocketXYellow, contentColor = Color.Black),
                 onClick = {
                     busy = true
                     error = null
@@ -118,7 +118,7 @@ internal fun ChangePasswordDialog(
             }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) { Text("Đóng", color = Color.White) }
+            DialogAction(secondary = true, enabled = !busy, onClick = onDismiss) { Text("Đóng") }
         }
     )
 }

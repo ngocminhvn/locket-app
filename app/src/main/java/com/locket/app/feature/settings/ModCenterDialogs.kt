@@ -1,5 +1,8 @@
 package com.locket.app.feature.settings
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -9,14 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.app.session.sendsReadReceipts
 import com.locket.app.app.session.setSendsReadReceipts
 import com.locket.app.core.model.Moment
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.feature.camera.CameraOption
 import com.locket.app.feature.moment.sendsMomentViewReceipts
 import com.locket.app.feature.moment.setSendsMomentViewReceipts
@@ -30,9 +30,8 @@ internal fun ModPrivacyDialog(viewModel: LocketXViewModel, onClose: () -> Unit) 
     val showViewCount by viewModel.showViewCount.collectAsStateWithLifecycle()
     var momentReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsMomentViewReceipts(user.uid)) }
     var chatReceipt by remember(user.uid) { mutableStateOf(viewModel.sendsReadReceipts(user.uid)) }
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onClose,
-        containerColor = LocketXModalBg,
         title = { Text("Riêng tư", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -49,6 +48,6 @@ internal fun ModPrivacyDialog(viewModel: LocketXViewModel, onClose: () -> Unit) 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Xong", color = LocketXYellow) } }
+        confirmButton = { DialogAction(onClick = onClose) { Text("Xong") } }
     )
 }

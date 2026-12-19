@@ -1,5 +1,8 @@
 package com.locket.app.feature.rollcall
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -674,12 +677,12 @@ internal fun RollcallBrowseDialog(viewModel: LocketXViewModel, owner: String, fr
         )
     }
     confirmDeletePost?.let { post ->
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (postActionInFlight == null) confirmDeletePost = null },
             title = { Text("Xóa Rollcall?") },
             text = { Text("Bài Rollcall tuần này của bạn sẽ bị xóa khỏi máy chủ.") },
             confirmButton = {
-                Button(
+                DialogAction(destructive = true,
                     enabled = postActionInFlight == null,
                     onClick = {
                         val postUid = post.string("uid").orEmpty()
@@ -700,18 +703,18 @@ internal fun RollcallBrowseDialog(viewModel: LocketXViewModel, owner: String, fr
                 ) { Text("Xóa") }
             },
             dismissButton = {
-                TextButton(enabled = postActionInFlight == null,
+                DialogAction(secondary = true, enabled = postActionInFlight == null,
                     onClick = { confirmDeletePost = null }) { Text("Hủy") }
             }
         )
     }
     confirmReportPost?.let { post ->
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (postActionInFlight == null) confirmReportPost = null },
             title = { Text("Báo cáo Rollcall?") },
             text = { Text("Bài này sẽ được gửi tới Locket để kiểm tra.") },
             confirmButton = {
-                Button(
+                DialogAction(destructive = true,
                     enabled = postActionInFlight == null,
                     onClick = {
                         val postUid = post.string("uid").orEmpty()
@@ -730,7 +733,7 @@ internal fun RollcallBrowseDialog(viewModel: LocketXViewModel, owner: String, fr
                 ) { Text("Báo cáo") }
             },
             dismissButton = {
-                TextButton(enabled = postActionInFlight == null,
+                DialogAction(secondary = true, enabled = postActionInFlight == null,
                     onClick = { confirmReportPost = null }) { Text("Hủy") }
             }
         )
@@ -983,7 +986,7 @@ internal fun RollcallUploadPreview(
     onPickAgain: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onDismiss,
         title = { Text("Đăng Rollcall") },
         text = {
@@ -1018,12 +1021,12 @@ internal fun RollcallUploadPreview(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm, enabled = !uploading) {
+            DialogAction(onClick = onConfirm, enabled = !uploading) {
                 Text(if (retry && error != null) "Thử lại" else "Đăng")
             }
         },
         dismissButton = {
-            TextButton(onClick = onPickAgain, enabled = !uploading) { Text("Chọn lại") }
+            DialogAction(secondary = true, onClick = onPickAgain, enabled = !uploading) { Text("Chọn lại") }
         }
     )
 }
@@ -1373,7 +1376,7 @@ internal fun RollcallCommentsSheet(
 
     confirmAction?.let { (comment, action) ->
         val isDelete = action == "delete"
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (!actionInFlight) confirmAction = null },
             title = { Text(if (isDelete) "Xóa bình luận?" else "Báo cáo bình luận?") },
             text = {
@@ -1381,7 +1384,7 @@ internal fun RollcallCommentsSheet(
                     else "Bình luận này sẽ được gửi tới Locket để kiểm tra.")
             },
             confirmButton = {
-                Button(
+                DialogAction(destructive = true,
                     enabled = !actionInFlight,
                     onClick = {
                         val commentUid = comment.string("uid").orEmpty()
@@ -1416,7 +1419,7 @@ internal fun RollcallCommentsSheet(
                 ) { Text(if (isDelete) "Xóa" else "Báo cáo") }
             },
             dismissButton = {
-                TextButton(enabled = !actionInFlight,
+                DialogAction(secondary = true, enabled = !actionInFlight,
                     onClick = { confirmAction = null }) { Text("Hủy") }
             }
         )

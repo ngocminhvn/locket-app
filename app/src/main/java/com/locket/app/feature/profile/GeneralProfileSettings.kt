@@ -1,5 +1,8 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 
 import android.util.Patterns
 import androidx.compose.foundation.layout.*
@@ -22,9 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.designsystem.components.FailureDetails
 import com.locket.app.designsystem.components.LocketXInputField
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXRed
-import com.locket.app.designsystem.theme.LocketXYellow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -94,9 +95,8 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
                 (!codeSent || Regex("""\d{4,8}""").matches(code))
             else -> false
         }
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (!busy) editing = null },
-            containerColor = LocketXModalBg,
             title = { Text(title, color = Color.White) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -110,7 +110,7 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
                 }
             },
             confirmButton = {
-                Button(enabled = valid && !busy, colors = ButtonDefaults.buttonColors(containerColor = LocketXYellow, contentColor = Color.Black), onClick = {
+                DialogAction(enabled = valid && !busy, onClick = {
                     busy = true
                     error = null
                     scope.launch {
@@ -134,12 +134,12 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
                     }
                 }) { Text(if (kind == "phone" && !codeSent) "Gửi mã" else "Xác nhận", fontWeight = FontWeight.SemiBold) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { editing = null }) { Text("Hủy", color = Color.White) } }
+            dismissButton = { DialogAction(secondary = true, enabled = !busy, onClick = { editing = null }) { Text("Hủy") } }
         )
     }
     notice?.let { value ->
-        AlertDialog(onDismissRequest = { notice = null }, title = { Text("Tổng quát") }, text = { Text(value) },
-            confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } })
+        LocketXDialog(onDismissRequest = { notice = null }, title = { Text("Tổng quát") }, text = { Text(value) },
+            confirmButton = { DialogAction(onClick = { notice = null }) { Text("OK") } })
     }
 }
 

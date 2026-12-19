@@ -1,5 +1,8 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -148,13 +151,12 @@ internal fun BlockedUsersBottomSheet(
     }
 
     confirmUnblock?.let { blocked ->
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (unblockingUid == null) confirmUnblock = null },
-            containerColor = com.locket.app.designsystem.theme.LocketXModalBg,
             title = { Text("Bỏ chặn ${blocked.displayName.ifBlank { blocked.username }}?", color = Color.White, fontWeight = FontWeight.Bold) },
             text = { Text("Người này sẽ có thể gửi Locket và tin nhắn cho bạn trở lại.", color = LocketXTextDim) },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     enabled = unblockingUid == null,
                     onClick = {
                         unblockingUid = blocked.uid
@@ -171,11 +173,11 @@ internal fun BlockedUsersBottomSheet(
                             }
                         )
                     }
-                ) { Text("Bỏ chặn", color = LocketXRed, fontWeight = FontWeight.Bold) }
+                ) { Text("Bỏ chặn", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(enabled = unblockingUid == null, onClick = { confirmUnblock = null }) {
-                    Text("Hủy", color = Color.White)
+                DialogAction(secondary = true, enabled = unblockingUid == null, onClick = { confirmUnblock = null }) {
+                    Text("Hủy")
                 }
             }
         )

@@ -1,5 +1,8 @@
 package com.locket.app.feature.friends
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
@@ -50,7 +53,6 @@ import com.locket.app.designsystem.glass.liquidGlassEffect
 import com.locket.app.designsystem.motion.locketXPressScale
 import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXBlack
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXSearchBg
 import com.locket.app.designsystem.theme.LocketXSheetSurface
@@ -90,15 +92,13 @@ fun FriendsScreen(
     removeCandidate?.let { friend ->
         val busy = removing[friend.uid] == true
         val name = friend.displayName.ifBlank { friend.username.ifBlank { "người bạn này" } }
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (!busy) removeCandidate = null },
-            containerColor = LocketXModalBg,
             title = { Text("Xóa bạn bè?", color = Color.White, fontWeight = FontWeight.Bold) },
             text = { Text("Bạn có chắc muốn xóa $name khỏi danh sách bạn bè?", color = Color.White) },
             confirmButton = {
-                Button(
+                DialogAction(destructive = true,
                     enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = LocketXRed, contentColor = Color.White),
                     onClick = {
                         removing[friend.uid] = true
                         viewModel.removeFriend(friend.uid, onError = { error ->
@@ -112,13 +112,13 @@ fun FriendsScreen(
                         }
                     }
                 ) {
-                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
                     else Text("Xóa", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { removeCandidate = null }) {
-                    Text("Hủy", color = Color.White)
+                DialogAction(secondary = true, enabled = !busy, onClick = { removeCandidate = null }) {
+                    Text("Hủy")
                 }
             }
         )

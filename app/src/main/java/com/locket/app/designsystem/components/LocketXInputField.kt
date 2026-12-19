@@ -31,7 +31,8 @@ internal fun LocketXInputField(
         androidx.compose.ui.text.input.VisualTransformation.None,
     shape: Shape = RoundedCornerShape(22.dp)
 ) {
-    val surface = LocketXSearchBg
+    val inDialog = LocalInLocketXDialog.current
+    val surface = if (inDialog) DialogPanel else LocketXSearchBg
     val muted = Color.White.copy(alpha = 0.55f)
     TextField(
         value = value,
@@ -46,7 +47,7 @@ internal fun LocketXInputField(
         supportingText = supportingText,
         keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
-        shape = shape,
+        shape = if (inDialog) RoundedCornerShape(17.dp) else shape,
         colors = TextFieldDefaults.colors(
             focusedContainerColor = surface,
             unfocusedContainerColor = surface,

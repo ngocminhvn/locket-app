@@ -1,5 +1,8 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -76,7 +79,6 @@ import com.locket.app.designsystem.motion.rememberLocketXContentEntrance
 import com.locket.app.designsystem.motion.rememberLocketXSheetExit
 import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXChatSent
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXSheetSurface
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.designsystem.theme.LocketXYellow
@@ -874,9 +876,8 @@ internal fun GroupsBrowseDialog(
     }
 
     sendRecovery?.let { recovery ->
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (!busy) sendRecovery = null },
-            containerColor = LocketXModalBg,
             title = { Text("Tin nhắn chưa xác nhận", color = Color.White) },
             text = {
                 Text(if (recovery.allEntries)
@@ -884,8 +885,9 @@ internal fun GroupsBrowseDialog(
                 else
                     "Lần gửi trước có thể đã thành công. Hãy kiểm tra lịch sử nhóm. Nếu bỏ theo dõi lệnh cũ, bạn có thể gửi lại thủ công, nhưng tin có thể bị trùng.")
             },
+            stackActions = true,
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                DialogAction(destructive = true, enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
@@ -894,10 +896,10 @@ internal fun GroupsBrowseDialog(
                             revision++
                         } finally { busy = false }
                     }
-                }) { Text(if (recovery.allEntries) "Bỏ toàn bộ nhật ký" else "Bỏ theo dõi lệnh", color = yellow) }
+                }) { Text(if (recovery.allEntries) "Bỏ toàn bộ nhật ký" else "Bỏ theo dõi lệnh") }
             },
             dismissButton = {
-                TextButton(enabled = !busy, onClick = { sendRecovery = null; revision++ }) { Text("Kiểm tra lại") }
+                DialogAction(secondary = true, enabled = !busy, onClick = { sendRecovery = null; revision++ }) { Text("Kiểm tra lại") }
             }
         )
     }
@@ -1191,9 +1193,8 @@ internal fun GroupsBrowseDialog(
     }
 
     if (editNameOpen && id != null) {
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { if (!busy) editNameOpen = false },
-            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text("Đổi tên nhóm", color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
                 LocketXInputField(
@@ -1204,40 +1205,39 @@ internal fun GroupsBrowseDialog(
                 )
             },
             confirmButton = {
-                TextButton(
+                DialogAction(
                     enabled = !busy && groupName.isNotBlank(),
                     onClick = {
-                        val active = id ?: return@TextButton
+                        val active = id ?: return@DialogAction
                         editNameOpen = false
                         write("updateGroup", JsonObject().apply {
                             addProperty("group_id", active)
                             addProperty("name", groupName.trim())
                         })
                     }
-                ) { Text("Lưu", color = yellow, fontWeight = FontWeight.Bold) }
+                ) { Text("Lưu", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { editNameOpen = false }) { Text("Hủy", color = Color.White) }
+                DialogAction(secondary = true, onClick = { editNameOpen = false }) { Text("Hủy") }
             }
         )
     }
 
     memberMenuUid?.let { uid ->
         val isSelf = uid == owner
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { memberMenuUid = null },
-            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text(name(uid), color = Color.White, fontWeight = FontWeight.Bold) },
             confirmButton = {
                 if (isSelf) {
-                    TextButton(onClick = { memberMenuUid = null; leaveConfirm = true }) {
-                        Text("Rời nhóm", color = MaterialTheme.colorScheme.error)
+                    DialogAction(destructive = true, onClick = { memberMenuUid = null; leaveConfirm = true }) {
+                        Text("Rời nhóm")
                     }
                 } else {
-                    TextButton(
+                    DialogAction(destructive = true,
                         enabled = !busy && id != null,
                         onClick = {
-                            val active = id ?: return@TextButton
+                            val active = id ?: return@DialogAction
                             memberMenuUid = null
                             write("groupUserOp", JsonObject().apply {
                                 addProperty("type", "removeUser")
@@ -1245,11 +1245,11 @@ internal fun GroupsBrowseDialog(
                                 addProperty("user_id", uid)
                             })
                         }
-                    ) { Text("Xóa khỏi nhóm", color = MaterialTheme.colorScheme.error) }
+                    ) { Text("Xóa khỏi nhóm") }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { memberMenuUid = null }) { Text("Đóng", color = Color.White) }
+                DialogAction(secondary = true, onClick = { memberMenuUid = null }) { Text("Đóng") }
             }
         )
     }
@@ -1257,15 +1257,14 @@ internal fun GroupsBrowseDialog(
     androidx.activity.compose.BackHandler(enabled = groupMenu != null && screen == "chat") { groupMenu = null }
 
     deleteCandidate?.let { messageId ->
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { deleteCandidate = null },
-            containerColor = LocketXModalBg,
             title = { Text("Thu hồi tin nhắn?", color = Color.White) },
             confirmButton = {
-                TextButton(
+                DialogAction(destructive = true,
                     enabled = !busy,
                     onClick = {
-                        val active = id ?: return@TextButton
+                        val active = id ?: return@DialogAction
                         deleteCandidate = null
                         write("groupChatOp", JsonObject().apply {
                             addProperty("type", "deleteMessage")
@@ -1276,25 +1275,24 @@ internal fun GroupsBrowseDialog(
                             viewModel.forgetGroupChat(owner, active)
                         }
                     }
-                ) { Text("Thu hồi", color = yellow) }
+                ) { Text("Thu hồi") }
             },
             dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Hủy", color = Color.White) }
+                DialogAction(secondary = true, onClick = { deleteCandidate = null }) { Text("Hủy") }
             }
         )
     }
 
     if (leaveConfirm) {
-        AlertDialog(
+        LocketXDialog(
             onDismissRequest = { leaveConfirm = false },
-            containerColor = lerp(groupChatColor, Color.White, 0.07f),
             title = { Text("Rời nhóm?", color = Color.White) },
             text = { Text("Bạn sẽ không còn nhận tin nhắn từ nhóm này.", color = LocketXTextDim) },
             confirmButton = {
-                TextButton(
+                DialogAction(destructive = true,
                     enabled = !busy,
                     onClick = {
-                        val active = id ?: return@TextButton
+                        val active = id ?: return@DialogAction
                         leaveConfirm = false
                         write("groupUserOp", JsonObject().apply {
                             addProperty("type", "removeUser")
@@ -1308,10 +1306,10 @@ internal fun GroupsBrowseDialog(
                             if (initialGroupId != null) onDismiss() else { id = null; screen = "list" }
                         }
                     }
-                ) { Text("Rời nhóm", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Rời nhóm") }
             },
             dismissButton = {
-                TextButton(onClick = { leaveConfirm = false }) { Text("Hủy", color = Color.White) }
+                DialogAction(secondary = true, onClick = { leaveConfirm = false }) { Text("Hủy") }
             }
         )
     }

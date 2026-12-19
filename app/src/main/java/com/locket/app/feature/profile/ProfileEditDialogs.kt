@@ -1,5 +1,8 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
@@ -15,8 +18,6 @@ import com.locket.app.app.LocketXViewModel
 import com.locket.app.core.network.changeProfileInfo
 import com.locket.app.designsystem.components.LocketXInputField
 import com.locket.app.designsystem.components.reportFailure
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXYellow
 
 /**
  * Dialog doi ten hien thi that (changeProfileInfo {first_name,
@@ -42,9 +43,8 @@ internal fun EditNameDialog(
     }
     var isLoading by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    LocketXDialog(
         onDismissRequest = onDismiss,
-        containerColor = LocketXModalBg,
         title = { Text("Đổi tên hồ sơ", color = Color.White, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -65,11 +65,12 @@ internal fun EditNameDialog(
             }
         },
         confirmButton = {
-            Button(
+            DialogAction(
+                enabled = !isLoading,
                 onClick = {
                     if (firstName.isBlank() && lastName.isBlank()) {
                         Toast.makeText(context, "Nhập tên hiển thị", Toast.LENGTH_SHORT).show()
-                        return@Button
+                        return@DialogAction
                     }
                     isLoading = true
                     viewModel.updateProfileName(
@@ -86,14 +87,13 @@ internal fun EditNameDialog(
                         }
                     )
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = LocketXYellow)
             ) {
                 if (isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.Black)
-                else Text("Lưu", color = Color.Black, fontWeight = FontWeight.Bold)
+                else Text("Lưu", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Hủy", color = Color.White) }
+            DialogAction(secondary = true, onClick = onDismiss) { Text("Hủy") }
         }
     )
 }

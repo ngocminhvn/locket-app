@@ -1,5 +1,7 @@
 package com.locket.app.feature.camera
 
+import com.locket.app.designsystem.components.LocketXDialog
+
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import android.Manifest
@@ -2478,21 +2480,14 @@ fun CameraScreen(
                     }
                 }
                 if (pendingPickerOpen && unfinishedUploads.isNotEmpty()) {
-                    AlertDialog(
+                    LocketXDialog(
                         onDismissRequest = { pendingPickerOpen = false },
-                        title = {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Tiến trình · ${unfinishedUploads.size}", modifier = Modifier.weight(1f))
-                                IconButton(onClick = { pendingPickerOpen = false }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Đóng tiến trình")
-                                }
-                            }
-                        },
+                        showClose = true,
+                        title = { Text("Tiến trình · ${unfinishedUploads.size}") },
                         text = {
                             PendingMomentPreviews(unfinishedUploads, viewModel, animate = true,
                                 tileSize = 112.dp, contentPadding = PaddingValues(0.dp))
-                        },
-                        confirmButton = {}
+                        }
                     )
                 }
 

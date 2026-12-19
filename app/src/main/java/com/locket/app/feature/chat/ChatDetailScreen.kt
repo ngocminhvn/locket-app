@@ -1,5 +1,8 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.designsystem.components.DialogAction
+
 
 import android.widget.Toast
 import android.content.ClipData
@@ -57,8 +60,6 @@ import com.locket.app.designsystem.components.MediaAsyncImage
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.rememberLiveHeadMotion
 import com.locket.app.designsystem.theme.LocketXChatSent
-import com.locket.app.designsystem.theme.LocketXModalBg
-import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXSheetSurface
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.core.media.PhotoRequestPurpose
@@ -537,16 +538,15 @@ fun ChatDetailScreen(
             })
         } else if (menuConfirm != null) {
             val deleting = menuConfirm == "delete"
-            AlertDialog(
+            LocketXDialog(
                 onDismissRequest = { if (!menuBusy) dismissMessageMenu() },
-                containerColor = LocketXModalBg,
                 title = { Text(if (deleting) "Thu hồi tin nhắn?" else "Báo cáo tin nhắn?", color = Color.White) },
                 text = { Text(if (deleting) "Tin nhắn này sẽ bị thu hồi." else "Tin nhắn này sẽ được gửi báo cáo.", color = Color.White) },
                 confirmButton = {
-                    TextButton(enabled = !menuBusy && !activeConversationId.isNullOrBlank(),
+                    DialogAction(destructive = true, enabled = !menuBusy && !activeConversationId.isNullOrBlank(),
                         onClick = {
-                            val convId = activeConversationId ?: return@TextButton
-                            if (deleting != target.isMe) return@TextButton
+                            val convId = activeConversationId ?: return@DialogAction
+                            if (deleting != target.isMe) return@DialogAction
                             menuBusy = true
                             val success: () -> Unit = {
                                 menuBusy = false
@@ -560,9 +560,9 @@ fun ChatDetailScreen(
                             }
                             if (deleting) viewModel.deleteChatMessage(target.id, convId, success, failure)
                             else viewModel.reportChatMessage(target.id, convId, success, failure)
-                        }) { Text(if (deleting) "Thu hồi" else "Báo cáo", color = LocketXRed) }
+                        }) { Text(if (deleting) "Thu hồi" else "Báo cáo") }
                 },
-                dismissButton = { TextButton(enabled = !menuBusy, onClick = { dismissMessageMenu() }) { Text("Hủy") } }
+                dismissButton = { DialogAction(secondary = true, enabled = !menuBusy, onClick = { dismissMessageMenu() }) { Text("Hủy") } }
             )
         }
     }

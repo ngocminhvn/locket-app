@@ -1,5 +1,7 @@
 package com.locket.app.feature.settings
 
+import com.locket.app.designsystem.components.LocketXDialog
+
 
 import android.content.Context
 import androidx.compose.material.icons.filled.CameraAlt
@@ -22,7 +24,6 @@ import com.locket.app.app.LocketXViewModel
 import com.locket.app.designsystem.theme.FontStyle
 import com.locket.app.designsystem.theme.FontStylePrefs
 import com.locket.app.designsystem.theme.LocalLocketXFontStyle
-import com.locket.app.designsystem.theme.LocketXModalBg
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.designsystem.theme.compactLabelSize
@@ -66,10 +67,12 @@ fun ModCenterSettings(viewModel: LocketXViewModel) {
         onClick = { showFontPicker = true }
     )
     if (showFontPicker) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showFontPicker = false }) {
-            Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp), color = LocketXModalBg) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Kiểu chữ", fontWeight = FontWeight.Bold, fontSize = 22.sp)
+        LocketXDialog(
+            onDismissRequest = { showFontPicker = false },
+            showClose = true,
+            title = { Text("Kiểu chữ") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     FontStyle.entries.forEach { style ->
                         val selected = style == fontStyle
                         Card(
@@ -92,10 +95,9 @@ fun ModCenterSettings(viewModel: LocketXViewModel) {
                             }
                         }
                     }
-                    TextButton(onClick = { showFontPicker = false }, modifier = Modifier.align(Alignment.End)) { Text("Đóng") }
                 }
             }
-        }
+        )
     }
 
     StreakRecoverySetting(viewModel)

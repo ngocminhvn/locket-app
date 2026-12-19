@@ -1,5 +1,7 @@
 package com.locket.app.feature.capture
 
+import com.locket.app.designsystem.components.LocketXDialog
+
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
@@ -42,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlin.math.roundToInt
 import com.locket.app.designsystem.motion.locketXPressScale
 import com.locket.app.designsystem.motion.locketXSelectionBorder
@@ -107,28 +108,17 @@ internal fun BoothPreviewDialog(
             unpublished?.recycle()
         }
     }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Xem trước", style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold)
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Đóng")
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Spacer(Modifier.fillMaxWidth().aspectRatio(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .semantics { contentDescription = "Xem trước Photobooth: ${frames.size}/${template.cells.size} ảnh" }
-                    .boothPreview(template, frames, filling, { 1f }, detailedPreview ?: templatePreview))
-            }
+    LocketXDialog(
+        onDismissRequest = onDismiss,
+        showClose = true,
+        title = { Text("Xem trước") },
+        text = {
+            Spacer(Modifier.fillMaxWidth().aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .semantics { contentDescription = "Xem trước Photobooth: ${frames.size}/${template.cells.size} ảnh" }
+                .boothPreview(template, frames, filling, { 1f }, detailedPreview ?: templatePreview))
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
