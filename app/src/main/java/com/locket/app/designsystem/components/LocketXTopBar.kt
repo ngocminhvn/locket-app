@@ -47,13 +47,14 @@ internal fun headerActionSurface(
     adaptiveBackground: Boolean = false,
     ambientBase: Color? = null,
     homeFeedFraction: (() -> Float)? = null,
-    homeAmbientColor: () -> Color? = { ambientBase }
+    homeAmbientColor: () -> Color? = { ambientBase },
+    drawRim: Boolean = true
 ): Modifier = when {
-    homeFeedFraction != null -> Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
+    homeFeedFraction != null -> Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor, drawRim)
     adaptiveBackground -> Modifier.clip(CircleShape)
         .background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.075f), lift = 0.055f))
     else -> Modifier.clip(CircleShape).background(headerChromeTint(ambientBase))
-        .border(0.8.dp, headerChromeRim, CircleShape)
+        .then(if (drawRim) Modifier.border(0.8.dp, headerChromeRim, CircleShape) else Modifier)
 }
 
 @Composable
@@ -180,7 +181,7 @@ fun LocketXTopBar(
         }
         if (showAvatar) LocketXProfileAvatar(
             avatarUrl, onAvatarClick,
-            emptySurface = headerActionSurface(adaptiveBackground, ambientBase, homeFeedFraction, homeAmbientColor)
+            emptySurface = headerActionSurface(adaptiveBackground, ambientBase, homeFeedFraction, homeAmbientColor, drawRim = false)
         )
         else Spacer(Modifier.size(46.dp))
     }

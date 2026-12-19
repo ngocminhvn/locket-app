@@ -312,7 +312,7 @@ fun ConversationsScreen(
                                             .background(avatarBackground),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid)
+                                        AvatarAsyncImage(conv.friend.avatarUrl, null, Modifier.fillMaxSize(), name = conv.friend.displayName.ifBlank { conv.friend.username }, uid = conv.friend.uid, hasOuterRing = true)
                                     }
     
                                     Spacer(modifier = Modifier.width(14.dp))

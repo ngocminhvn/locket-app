@@ -1,2 +1,2 @@
-Build Dev: rounded avatar initials and shared Rollcall header surface
-Base: 8bbee6373a80609d684e7af7ef9e1117fb20ff37
+Build Dev: ring empty avatars except in header
+Base: 68a984967cf9ba1949e2b403a86a68007c54737a

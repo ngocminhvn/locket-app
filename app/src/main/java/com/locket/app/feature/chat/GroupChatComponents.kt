@@ -379,7 +379,7 @@ internal fun GroupInfoMemberRow(
                 model = avatarUrl,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
-                name = name, uid = uid
+                name = name, uid = uid, hasOuterRing = true
             )
         }
         Text(

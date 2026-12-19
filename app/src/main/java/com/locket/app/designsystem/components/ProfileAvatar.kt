@@ -22,7 +22,7 @@ fun LocketXProfileAvatar(
     avatarUrl: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    emptySurface: Modifier = headerActionSurface()
+    emptySurface: Modifier = headerActionSurface(drawRim = false)
 ) {
     val app = LocalContext.current.applicationContext as? LocketXApplication
     val user = app?.sessionManager?.currentUser
@@ -34,7 +34,7 @@ fun LocketXProfileAvatar(
                 emptyAvatar = {
                     Box(Modifier.fillMaxSize().then(emptySurface)
                         .semantics { contentDescription = "Hồ sơ" }
-                        .avatarInitials(name, Color.Transparent))
+                        .avatarInitials(name, Color.Transparent, drawRing = false))
                 }
             )
         }

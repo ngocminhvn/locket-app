@@ -515,7 +515,7 @@ fun FriendsScreen(
                                         .background(LocketXAvatarBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid)
+                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid, hasOuterRing = true)
                                 }
 
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -608,9 +608,7 @@ fun FriendsScreen(
                                 Box(Modifier.size(44.dp).clip(CircleShape).background(LocketXAvatarBg),
                                     contentAlignment = Alignment.Center) {
                                     AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(),
-                                        name = request.displayName.ifBlank { request.username }, uid = request.uid) {
-                                        Icon(Icons.Default.Person, null, tint = Color.White)
-                                    }
+                                        name = request.displayName.ifBlank { request.username }, uid = request.uid)
                                 }
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                                     Text(request.displayName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -668,7 +666,7 @@ fun FriendsScreen(
                                         .size(48.dp)
                                         .clip(CircleShape)
                                         .background(LocketXAvatarBg)
-                                        .border(2.dp, LocketXYellow, CircleShape),
+                                        .then(if (rec.avatarUrl.isBlank()) Modifier else Modifier.border(2.dp, LocketXYellow, CircleShape)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid)
@@ -798,7 +796,7 @@ fun FriendsScreen(
                                         .fillMaxSize()
                                         .clip(CircleShape)
                                         .background(LocketXAvatarBg)
-                                        .border(2.dp, LocketXYellow, CircleShape),
+                                        .then(if (friend.avatarUrl.isBlank()) Modifier else Modifier.border(2.dp, LocketXYellow, CircleShape)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)

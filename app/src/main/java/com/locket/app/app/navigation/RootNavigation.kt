@@ -862,7 +862,7 @@ LocketXTheme {
                         }
                         LocketXProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
                             Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp),
-                            emptySurface = headerActionSurface(feedChrome, mainAmbient.top, headerFraction, headerAmbient))
+                            emptySurface = headerActionSurface(feedChrome, mainAmbient.top, headerFraction, headerAmbient, drawRim = false))
                     }
                 }
                     },

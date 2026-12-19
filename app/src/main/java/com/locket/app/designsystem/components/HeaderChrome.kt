@@ -49,14 +49,15 @@ internal fun headerChromeTint(base: Color?): Color =
 /** Blend the existing camera and feed header surfaces in the draw phase. */
 internal fun Modifier.homeHeaderSurface(
     feedFraction: () -> Float,
-    ambientColor: () -> Color?
+    ambientColor: () -> Color?,
+    drawRim: Boolean = true
 ): Modifier = clip(CircleShape).drawBehind {
     val fraction = feedFraction().coerceIn(0f, 1f)
     val base = ambientColor()
     val feedTint = momentChromeTint(base, Color.White.copy(alpha = 0.075f), lift = 0.055f)
     drawRect(lerp(com.locket.app.designsystem.theme.cameraChromeTint(base, lift = 0.105f), feedTint, fraction))
     val stroke = 0.8.dp.toPx()
-    if (fraction < 1f && size.width > stroke && size.height > stroke) {
+    if (drawRim && fraction < 1f && size.width > stroke && size.height > stroke) {
         val inset = stroke / 2f
         val radius = (minOf(size.width, size.height) / 2f - inset).coerceAtLeast(0f)
         drawRoundRect(

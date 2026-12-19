@@ -127,7 +127,7 @@ internal fun MediaAsyncImage(
 }
 
 @Composable
-internal fun Modifier.avatarInitials(name: String, background: Color?): Modifier {
+internal fun Modifier.avatarInitials(name: String, background: Color?, drawRing: Boolean): Modifier {
     val resources = LocalContext.current.resources
     val font = remember(resources) {
         val family = resources.getFont(com.locket.app.R.font.nunito_variable)
@@ -143,7 +143,7 @@ internal fun Modifier.avatarInitials(name: String, background: Color?): Modifier
             val canvas = drawContext.canvas.nativeCanvas
             val save = canvas.save()
             canvas.translate((size.width - side) / 2f, (size.height - side) / 2f)
-            fallback.draw(canvas, side, fallbackBackground)
+            fallback.draw(canvas, side, fallbackBackground, drawRing)
             canvas.restoreToCount(save)
         }
     }
@@ -159,6 +159,7 @@ internal fun AvatarAsyncImage(
     name: String = contentDescription.orEmpty(),
     uid: String,
     displayDp: Float = 64f,
+    hasOuterRing: Boolean = false,
     emptyAvatar: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -187,9 +188,14 @@ internal fun AvatarAsyncImage(
             AvatarImages.request(context, it, uid, source, sizePx)
         }
     }
+    val missing = source.url.isBlank()
     Box(modifier.semantics {
         if (contentDescription != null) this.contentDescription = contentDescription
-    }.avatarInitials(name, LocalAvatarFallbackBackground.current)) {
+    }.avatarInitials(
+        name,
+        if (missing) null else LocalAvatarFallbackBackground.current,
+        drawRing = missing && !hasOuterRing
+    )) {
         // Friend avatars already decoded once are drawn synchronously from the
         // retained cache: no async cache lookup, no initials flash on re-entry.
         // Keyed by uid, not URL: the same friend arrives with different signed

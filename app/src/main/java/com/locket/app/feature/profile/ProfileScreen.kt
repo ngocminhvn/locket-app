@@ -234,11 +234,11 @@ fun ProfileScreen(
                                 onLongClickLabel = "Đổi ảnh đại diện",
                                 onLongClick = { showAvatarSources = true }
                             )
-                            .background(LocketXBlack).border(3.dp, LocketXYellow, CircleShape)
+                            .background(LocketXBlack).border(3.dp, if (user.profilePictureUrl.isBlank()) LocketXAvatarBg else LocketXYellow, CircleShape)
                             .padding(7.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f)
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f, hasOuterRing = true)
                     }
 
                     Box(
@@ -325,11 +325,11 @@ fun ProfileScreen(
                 ) {
                     Box(
                         modifier = Modifier.size(40.dp).clip(CircleShape)
-                            .background(LocketXBlack).border(2.dp, LocketXYellow, CircleShape)
+                            .background(LocketXBlack).border(2.dp, if (user.profilePictureUrl.isBlank()) LocketXAvatarBg else LocketXYellow, CircleShape)
                             .padding(4.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid)
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, hasOuterRing = true)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {

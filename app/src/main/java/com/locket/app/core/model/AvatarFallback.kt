@@ -37,28 +37,35 @@ internal object AvatarFallback {
             typeface = if (widget) AvatarFallback.typeface else (font ?: AvatarFallback.appTypeface)
             textAlign = Paint.Align.CENTER
         }
-        private var configuredSide = 0f
-        private var baseline = 0f
+        private var configuredFace = 0f
+        private var baselineOffset = 0f
 
-        fun draw(canvas: Canvas, side: Float, backgroundColor: Int? = null) {
+        fun draw(canvas: Canvas, side: Float, backgroundColor: Int? = null, drawRing: Boolean = true) {
             val center = side / 2f
-            if (side != configuredSide) {
-                configuredSide = side
-                paint.textSize = side * if (widget) 0.32f else 0.38f
+            // The outer stroke and gap each occupy 1/28 of the diameter.
+            val face = if (drawRing) side * 6f / 7f else side
+            if (face != configuredFace) {
+                configuredFace = face
+                paint.textSize = face * if (widget) 0.32f else 0.38f
                 val width = paint.measureText(letters)
-                if (width > side * 0.65f) paint.textSize *= side * 0.65f / width
+                if (width > face * 0.65f) paint.textSize *= face * 0.65f / width
                 val metrics = paint.fontMetrics
-                baseline = center - (metrics.ascent + metrics.descent) / 2f
+                baselineOffset = -(metrics.ascent + metrics.descent) / 2f
             }
             val background = backgroundColor ?: Color.rgb(56, 55, 55) // LocketXAvatarBg
+            if (drawRing) {
+                paint.color = background
+                canvas.drawCircle(center, center, center, paint)
+                paint.color = Color.rgb(36, 36, 36)
+                canvas.drawCircle(center, center, center - side / 28f, paint)
+            }
             paint.color = background
-            canvas.drawCircle(center, center, center, paint)
+            canvas.drawCircle(center, center, face / 2f, paint)
             paint.color = when {
-                widget -> Color.WHITE
                 backgroundColor == null || background == Color.TRANSPARENT -> Color.rgb(160, 160, 160)
                 else -> initialsColor(background)
             }
-            canvas.drawText(letters, center, baseline, paint)
+            canvas.drawText(letters, center, center + baselineOffset, paint)
         }
     }
 
