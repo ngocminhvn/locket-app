@@ -380,7 +380,7 @@ fun ChatDetailScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    ChatAvatar(ownerAvatar, ownerUid.orEmpty(), 24, if (ownerUid == myUid) currentUser.displayName.ifBlank { currentUser.username } else ownerName)
+                                                    ChatAvatar(ownerAvatar, ownerUid.orEmpty(), 24, if (ownerUid == myUid) currentUser.displayName.ifBlank { currentUser.username } else ownerName, surface = ambient.middle)
                                                     Text(
                                                         text = ownerName,
                                                         color = Color.White,
@@ -418,7 +418,7 @@ fun ChatDetailScreen(
                                         verticalAlignment = Alignment.Bottom,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        ChatAvatar(friend.avatarUrl, friend.uid, 32, friend.displayName.ifBlank { friend.username })
+                                        ChatAvatar(friend.avatarUrl, friend.uid, 32, friend.displayName.ifBlank { friend.username }, surface = ambient.middle)
                                         MessageBubble(msg = msg, bubbleColor = bubbleColor, sentColor = sentColor,
                                             modifier = Modifier.weight(1f), onBounds = { messageBounds[msg.id] = it }, onLongClick = { openMessageMenu(msg) })
                                     }
@@ -441,7 +441,7 @@ fun ChatDetailScreen(
                         modifier = Modifier.align(Alignment.TopCenter)
                             .onSizeChanged { headerHeight = with(density) { it.height.toDp() } },
                         avatar = {
-                            ChatAvatar(friend.avatarUrl, friend.uid, 38, displayName)
+                            ChatAvatar(friend.avatarUrl, friend.uid, 38, displayName, surface = ambient.top)
                         }
                     )
                 if (hasUnseenMessage) {

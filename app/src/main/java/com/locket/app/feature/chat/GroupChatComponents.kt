@@ -72,6 +72,8 @@ internal fun GroupAvatar(
     ringWidth: Dp = 2.5.dp,
     feedSenderUid: String? = null
 ) {
+    val ambient = LocalAvatarFallbackBackground.current
+    val memberSurface = if (ambient == null) null else containerColor
     val ringModifier = if (showRing) {
         modifier
             .border(ringWidth, ringColor, CircleShape)
@@ -100,7 +102,7 @@ internal fun GroupAvatar(
                     val pos = when (index) { 0 -> Alignment.TopStart; 1 -> Alignment.BottomEnd; 2 -> Alignment.TopEnd; else -> Alignment.BottomStart }
                     AvatarAsyncImage(friend?.avatarUrl.orEmpty(), null,
                         Modifier.align(if (ordered.size == 1) Alignment.Center else pos).padding(if (ordered.size == 1) 0.dp else side * 0.10f)
-                            .size(cell).clip(CircleShape), name = friend?.displayName.orEmpty(), uid = uid, displayDp = cell.value)
+                            .size(cell).clip(CircleShape), name = friend?.displayName.orEmpty(), uid = uid, displayDp = cell.value, avatarSurface = memberSurface)
                 }
             }
             if (imageUrl?.startsWith("https://") == true) CachedGroupAvatarImage(imageUrl, Modifier.fillMaxSize())
@@ -124,7 +126,7 @@ internal fun GroupAvatar(
                                 .size(side * 0.62f)
                                 .align(Alignment.Center)
                                 .clip(CircleShape),
-                            name = displayName, uid = uid, displayDp = (side * 0.62f).value
+                            name = displayName, uid = uid, displayDp = (side * 0.62f).value, avatarSurface = memberSurface
                         )
                     }
                     else -> {
@@ -143,7 +145,7 @@ internal fun GroupAvatar(
                                 .padding(start = inset, top = inset)
                                 .size(subSize)
                                 .clip(CircleShape),
-                            name = firstName, uid = displayUids[0], displayDp = subSize.value
+                            name = firstName, uid = displayUids[0], displayDp = subSize.value, avatarSurface = memberSurface
                         )
                         AvatarAsyncImage(
                             model = secondFriend?.avatarUrl.orEmpty(),
@@ -154,7 +156,7 @@ internal fun GroupAvatar(
                                 .size(subSize)
                                 .border(1.5.dp, containerColor, CircleShape)
                                 .clip(CircleShape),
-                            name = secondName, uid = displayUids[1], displayDp = subSize.value
+                            name = secondName, uid = displayUids[1], displayDp = subSize.value, avatarSurface = memberSurface
                         )
                     }
                 }

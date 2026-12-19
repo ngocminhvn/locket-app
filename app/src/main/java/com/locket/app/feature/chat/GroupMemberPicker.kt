@@ -25,7 +25,6 @@ import com.locket.app.designsystem.components.FailureHost
 import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.motion.rememberLocketXSheetExit
-import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXDisabledBg
 import com.locket.app.designsystem.theme.LocketXOnYellow
 import com.locket.app.designsystem.theme.LocketXSearchFieldBg
@@ -57,7 +56,6 @@ internal fun GroupMemberPickerSheet(
     val ambientBase = LocalAvatarFallbackBackground.current
     val sheetBackground = ambientOverlayColor(ambientBase, LocketXSheetBg)
     val searchBackground = ambientOverlayColor(ambientBase, LocketXSearchFieldBg, 0.12f)
-    val avatarBackground = ambientOverlayColor(ambientBase, LocketXAvatarBg, 0.12f)
     val handleColor = ambientOverlayColor(ambientBase, Color(0xFF48484A), 0.24f)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = rememberLocketXSheetExit(sheetState)
@@ -131,7 +129,7 @@ internal fun GroupMemberPickerSheet(
                         items(friends.size, key = { friends[it].uid }) { index ->
                             val friend = friends[index]
                             val displayName = friend.displayName.ifBlank { friend.username.ifBlank { friend.uid } }
-                            CompositionLocalProvider(LocalAvatarFallbackBackground provides (if (ambientBase != null) avatarBackground else null)) {
+                            CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetBackground.takeIf { ambientBase != null }) {
                             GroupMemberGridItem(
                                 name = displayName,
                                 avatarUrl = friend.avatarUrl,

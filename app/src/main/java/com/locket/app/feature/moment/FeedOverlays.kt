@@ -47,6 +47,7 @@ internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>,
     visible: Boolean = true) {
     val base = ambientBase ?: LocalAvatarFallbackBackground.current
     val popupBackground = ambientOverlayColor(base, Color(0xF2333331), 0.10f)
+    val avatarSurface = popupBackground.takeIf { base != null }
     val avatarBackground = ambientOverlayColor(base, Color(0xFF50504D), 0.20f)
     val scrimInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     AnimatedVisibility(
@@ -74,13 +75,13 @@ internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>,
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 302.dp)
             .clip(RoundedCornerShape(24.dp)).background(popupBackground)) {
             item {
-                FilterFriendRow(null, selectedFriend == null, avatarBackground) {
+                FilterFriendRow(null, selectedFriend == null, avatarBackground, avatarSurface) {
                     if (visible) { onSelectFriend(null); onDismiss() }
                 }
             }
             items(friends, key = { it.uid }) { friend ->
                 HorizontalDivider(color = Color.Black.copy(alpha = 0.25f), thickness = 0.5.dp)
-                FilterFriendRow(friend, selectedFriend?.uid == friend.uid, avatarBackground) {
+                FilterFriendRow(friend, selectedFriend?.uid == friend.uid, avatarBackground, avatarSurface) {
                     if (visible) { onSelectFriend(friend); onDismiss() }
                 }
             }
@@ -89,7 +90,7 @@ internal fun BoxScope.FeedFriendPopup(modifier: Modifier, friends: List<Friend>,
 }
 
 @Composable
-private fun FilterFriendRow(friend: Friend?, selected: Boolean, avatarBackground: Color, onClick: () -> Unit) {
+private fun FilterFriendRow(friend: Friend?, selected: Boolean, avatarBackground: Color, avatarSurface: Color?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 55.dp).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(avatarBackground), contentAlignment = Alignment.Center) {
@@ -98,7 +99,7 @@ private fun FilterFriendRow(friend: Friend?, selected: Boolean, avatarBackground
                 val own = app?.sessionManager?.currentUser?.takeIf { it.uid == friend.uid }
                 val name = own?.let { it.displayName.ifBlank { it.username } }
                     ?: friend.displayName.ifBlank { friend.username }
-                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = name, uid = friend.uid)
+                AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = name, uid = friend.uid, avatarSurface = avatarSurface)
             } else Icon(Icons.Default.People, null, tint = Color.LightGray, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))

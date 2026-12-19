@@ -90,7 +90,7 @@ internal fun BlockedUsersBottomSheet(
                                     .background(LocketXAvatarBg),
                                 contentAlignment = Alignment.Center
                             ) {
-                                AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username }, uid = blocked.uid)
+                                AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username }, uid = blocked.uid, avatarSurface = null)
                             }
 
                             Spacer(modifier = Modifier.width(14.dp))

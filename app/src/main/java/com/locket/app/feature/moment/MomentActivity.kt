@@ -227,7 +227,7 @@ internal fun MomentReplyDialog(
                     modifier = Modifier.padding(bottom = 8.dp).locketXSmallEntrance(entrance)) {
                     Box(Modifier.size(34.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center) {
-                        AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName, uid = moment.userUid)
+                        AvatarAsyncImage(moment.userAvatarUrl, null, Modifier.fillMaxSize(), name = moment.userName, uid = moment.userUid, avatarSurface = ambientBase)
                     }
                     Column {
                         Text("Đang trả lời", color = Color.White.copy(alpha = 0.60f),
@@ -358,7 +358,7 @@ internal fun OwnMomentActivityBar(
                 if (emojis.isNotEmpty()) Text(emojis.joinToString(" "), fontSize = 16.sp)
                 if (people.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy((-7).dp), verticalAlignment = Alignment.CenterVertically) {
-                        people.take(3).forEach { ViewerAvatar(it, 32.dp) }
+                        people.take(3).forEach { ViewerAvatar(it, 32.dp, ambientPalette?.bottom) }
                         if (people.size > 3) Box(Modifier.size(32.dp).clip(CircleShape)
                             .background(Color(0xFF595350)), contentAlignment = Alignment.Center) {
                             Text("+${people.size - 3}", color = Color.White, fontSize = 11.sp)
@@ -416,7 +416,7 @@ internal fun OwnMomentActivityBar(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    ViewerAvatar(viewer, 44.dp)
+                                    ViewerAvatar(viewer, 44.dp, sheetPalette.bottom)
                                     Column(Modifier.weight(1f)) {
                                         Text(viewer.displayName.trim().substringBefore(' ').ifBlank { viewer.username.ifBlank { viewer.uid } },
                                             color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
@@ -437,8 +437,8 @@ internal fun OwnMomentActivityBar(
 }
 
 @Composable
-internal fun ViewerAvatar(viewer: Friend, size: Dp) {
+internal fun ViewerAvatar(viewer: Friend, size: Dp, surface: Color?) {
     Box(Modifier.size(size).clip(CircleShape).background(LocketXAvatarBg), contentAlignment = Alignment.Center) {
-        AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), name = viewer.displayName.ifBlank { viewer.username }, uid = viewer.uid)
+        AvatarAsyncImage(viewer.avatarUrl, null, Modifier.fillMaxSize(), name = viewer.displayName.ifBlank { viewer.username }, uid = viewer.uid, avatarSurface = surface)
     }
 }

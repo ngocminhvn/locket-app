@@ -73,7 +73,8 @@ internal object AvatarFallback {
     private fun initialsColor(background: Int): Int {
         val light = Color.luminance(background) < 0.18f
         val target = if (light) 255 else 0
-        fun channel(value: Int) = (value + (target - value) * 0.75f).toInt()
+        val contrast = if (light) 0.60f else 0.75f
+        fun channel(value: Int) = (value + (target - value) * contrast).toInt()
         return Color.rgb(channel(Color.red(background)), channel(Color.green(background)), channel(Color.blue(background)))
     }
 

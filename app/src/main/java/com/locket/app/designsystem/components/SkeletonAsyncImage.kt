@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,7 +46,7 @@ import com.locket.app.core.storage.AvatarProfiles
 /** Retained tabs keep their layout and drawn image without starting new requests. */
 internal val LocalTabMediaActive = staticCompositionLocalOf { true }
 
-/** Optional ambient tint for initials only; never filters an actual avatar image. */
+/** Surface behind initials. Null keeps the fixed gray palette on neutral screens. */
 internal val LocalAvatarFallbackBackground = compositionLocalOf<Color?> { null }
 
 @Composable
@@ -160,6 +161,7 @@ internal fun AvatarAsyncImage(
     uid: String,
     displayDp: Float = 64f,
     showMissingAvatarRing: Boolean = false,
+    avatarSurface: Color? = LocalAvatarFallbackBackground.current,
     emptyAvatar: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -193,7 +195,7 @@ internal fun AvatarAsyncImage(
         if (contentDescription != null) this.contentDescription = contentDescription
     }.avatarInitials(
         name,
-        if (missing) null else LocalAvatarFallbackBackground.current,
+        if (missing) avatarSurface?.let { lerp(it, Color.White, 0.10f) } else LocalAvatarFallbackBackground.current,
         drawRing = missing && showMissingAvatarRing
     )) {
         // Friend avatars already decoded once are drawn synchronously from the

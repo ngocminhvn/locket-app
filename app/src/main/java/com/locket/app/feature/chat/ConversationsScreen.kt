@@ -229,7 +229,7 @@ fun ConversationsScreen(
                 contentPadding = PaddingValues(top = ScrollUnderTabHeaderTopPadding, bottom = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
                 items(unifiedEntries, key = { it.key }) { entry ->
-                    CompositionLocalProvider(LocalAvatarFallbackBackground provides avatarBackground) {
+                    CompositionLocalProvider(LocalAvatarFallbackBackground provides ambient.middle) {
                         when (entry) {
                             is ConversationListEntry.Group -> {
                                 Row(

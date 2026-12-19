@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
+import com.locket.app.designsystem.theme.LocketXAvatarBg
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,10 +40,8 @@ import com.locket.app.core.common.formatChatRelativeTime
 import com.locket.app.core.model.ChatMessage
 import com.locket.app.core.model.MessageReaction
 import com.locket.app.designsystem.components.AvatarAsyncImage
-import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
 import com.locket.app.designsystem.motion.locketXSmallEntrance
 import com.locket.app.designsystem.motion.rememberLocketXEntrance
-import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXTextDim
 
@@ -259,10 +259,10 @@ internal fun ReactionAnchor(
 }
 
 @Composable
-internal fun ChatAvatar(url: String, uid: String, sizeDp: Int, name: String) {
+internal fun ChatAvatar(url: String, uid: String, sizeDp: Int, name: String, surface: Color) {
     val background = LocalAvatarFallbackBackground.current ?: LocketXAvatarBg
     Box(Modifier.size(sizeDp.dp).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
-        AvatarAsyncImage(url, null, Modifier.fillMaxSize(), name = name, uid = uid)
+        AvatarAsyncImage(url, null, Modifier.fillMaxSize(), name = name, uid = uid, avatarSurface = surface)
     }
 }
 

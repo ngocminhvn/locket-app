@@ -1180,7 +1180,7 @@ internal fun RollcallCommentsSheet(
                         val timestampKey = comment.string("uid") ?: comment.toString()
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                             Box(Modifier.padding(top = 19.dp).size(36.dp).clip(CircleShape).background(commentAvatarColor)) {
-                                CompositionLocalProvider(LocalAvatarFallbackBackground provides commentAvatarColor) {
+                                CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetColor) {
                                     AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = name, uid = uid)
                                 }
                             }

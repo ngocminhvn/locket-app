@@ -128,7 +128,7 @@ fun FriendFilterSheet(
                                 .background(LocketXAvatarBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
+                            AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid, avatarSurface = null)
                         }
 
                         Spacer(modifier = Modifier.width(16.dp))

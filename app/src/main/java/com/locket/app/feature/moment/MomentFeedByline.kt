@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,7 +93,8 @@ internal fun MomentFeedByline(viewModel: LocketXViewModel, moment: Moment, owner
         Row(Modifier.widthIn(max = 300.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GroupAvatar(row.text("image_url"), members, profiles, owner, Modifier.size(44.dp),
-                containerColor = Color(0xFF383737), feedSenderUid = moment.userUid)
+                containerColor = LocalAvatarFallbackBackground.current?.let { lerp(it, Color.White, 0.07f) }
+                    ?: LocketXAvatarBg, feedSenderUid = moment.userUid)
             Column(Modifier.weight(1f, fill = false)) {
                 Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.32.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val name = if (own) "Bạn" else sender.trim()

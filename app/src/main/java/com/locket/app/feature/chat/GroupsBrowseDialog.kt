@@ -582,7 +582,7 @@ internal fun GroupsBrowseDialog(
                         title = if (screen == "draft") groupName.ifBlank { "Nhóm mới" } else group?.let(::title) ?: "Nhóm",
                         onBack = { back() },
                         avatar = if (screen == "draft") null else ({
-                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatAvatar) {
+                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatColor) {
                                 GroupAvatar(
                                     imageUrl = group?.string("image_url"),
                                     memberUids = members,
@@ -725,7 +725,7 @@ internal fun GroupsBrowseDialog(
                                                 .background(groupChatAvatar),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatAvatar) {
+                                            CompositionLocalProvider(LocalAvatarFallbackBackground provides groupChatColor) {
                                                 AvatarAsyncImage(
                                                     model = senderFriend?.avatarUrl.orEmpty(),
                                                     contentDescription = null,
@@ -916,7 +916,6 @@ internal fun GroupsBrowseDialog(
         val sheetBackground = groupChatColor.copy(alpha = 1f)
         // Keep all sheet surfaces in this chat's tonal family.
         val sheetSurface = lerp(sheetBackground, Color.White, 0.07f)
-        val sheetAvatar = lerp(sheetBackground, Color.White, 0.13f)
         val sheetRing = lerp(sheetBackground, Color.White, 0.17f)
         val sheetHandle = lerp(sheetBackground, Color.White, 0.24f)
         val sheetMuted = lerp(sheetBackground, Color.White, 0.50f)
@@ -928,7 +927,7 @@ internal fun GroupsBrowseDialog(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             handleColor = sheetHandle
         ) {
-            CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetAvatar) {
+            CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetBackground) {
             com.locket.app.designsystem.components.FailureHost(priority = 20)
             LazyColumn(
                 modifier = Modifier

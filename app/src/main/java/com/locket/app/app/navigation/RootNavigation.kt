@@ -493,7 +493,7 @@ LocketXTheme {
         ) { surfaceRoute ->
         CompositionLocalProvider(
             LocalAvatarFallbackBackground provides mainAmbient.middle.takeIf {
-                isLoggedIn && surfaceRoute != "profile" && mainTab >= 0
+                isLoggedIn && surfaceRoute == "base" && mainTab >= 0
             }
         ) {
         Box(Modifier.fillMaxSize()) {
