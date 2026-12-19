@@ -204,15 +204,12 @@ internal fun DialogTrack(
     value: Float, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>,
     enabled: Boolean, steps: Int = 0
 ) {
-    val range = valueRange
     Slider(
-        value = value, onValueChange = onValueChange, valueRange = range, steps = steps, enabled = enabled,
-        thumb = { Box(Modifier.size(20.dp).background(LocketXYellow, CircleShape)) },
-        track = { state ->
-            val fraction = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0xFF505155), CircleShape)) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(LocketXYellow, CircleShape))
-            }
-        }
+        value = value, onValueChange = onValueChange, valueRange = valueRange, steps = steps, enabled = enabled,
+        colors = SliderDefaults.colors(
+            thumbColor = LocketXYellow,
+            activeTrackColor = LocketXYellow,
+            inactiveTrackColor = Color(0xFF505155)
+        )
     )
 }
