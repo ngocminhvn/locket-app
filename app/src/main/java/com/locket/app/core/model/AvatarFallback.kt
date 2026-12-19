@@ -32,9 +32,9 @@ internal object AvatarFallback {
     private val typeface by lazy { Typeface.create("sans-serif-rounded", Typeface.BOLD) }
     private val appTypeface by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
 
-    class Drawing(private val letters: String, private val widget: Boolean = false) {
+    class Drawing(private val letters: String, private val widget: Boolean = false, font: Typeface? = null) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = if (widget) AvatarFallback.typeface else AvatarFallback.appTypeface
+            typeface = if (widget) AvatarFallback.typeface else (font ?: AvatarFallback.appTypeface)
             textAlign = Paint.Align.CENTER
         }
         private var configuredSide = 0f
@@ -44,7 +44,7 @@ internal object AvatarFallback {
             val center = side / 2f
             if (side != configuredSide) {
                 configuredSide = side
-                paint.textSize = side * if (widget) 0.32f else 0.40f
+                paint.textSize = side * if (widget) 0.32f else 0.38f
                 val width = paint.measureText(letters)
                 if (width > side * 0.65f) paint.textSize *= side * 0.65f / width
                 val metrics = paint.fontMetrics
@@ -53,7 +53,11 @@ internal object AvatarFallback {
             val background = backgroundColor ?: Color.rgb(56, 55, 55) // LocketXAvatarBg
             paint.color = background
             canvas.drawCircle(center, center, center, paint)
-            paint.color = if (widget || backgroundColor == null) Color.WHITE else initialsColor(background)
+            paint.color = when {
+                widget -> Color.WHITE
+                backgroundColor == null || background == Color.TRANSPARENT -> Color.rgb(160, 160, 160)
+                else -> initialsColor(background)
+            }
             canvas.drawText(letters, center, baseline, paint)
         }
     }

@@ -67,6 +67,7 @@ import com.locket.app.designsystem.components.FeedBottomBar
 import com.locket.app.designsystem.components.LocalAvatarFallbackBackground
 import com.locket.app.designsystem.components.LocalTabMediaActive
 import com.locket.app.designsystem.components.LocketXProfileAvatar
+import com.locket.app.designsystem.components.headerActionSurface
 import com.locket.app.designsystem.components.LocketXScaffold
 import com.locket.app.designsystem.components.LocketXTopBar
 import com.locket.app.designsystem.components.MediaAsyncImage
@@ -814,6 +815,10 @@ LocketXTheme {
                             }
                         } else Modifier
                     )) {
+                        val headerFraction: (() -> Float)? = if (homeGridShown) null else {
+                            { homeChromeMotion.feedFraction?.invoke() ?: if (feedChrome) 1f else 0f }
+                        }
+                        val headerAmbient = { homeChromeMotion.palette?.invoke()?.top ?: mainAmbient.top }
                         if (headerPage == 1) {
                             LocketXTopBar(
                                 title = if (!feedChrome) "${friends.size} Bạn bè"
@@ -841,8 +846,8 @@ LocketXTheme {
                                 showAvatar = false,
                                 transitionProgress = headerProgress,
                                 titleContentProgress = { if (homeGridShown) 1f else 0.65f + 0.35f * homeVerticalProgress() },
-                                homeFeedFraction = if (homeGridShown) null else { { homeChromeMotion.feedFraction?.invoke() ?: if (feedChrome) 1f else 0f } },
-                                homeAmbientColor = { homeChromeMotion.palette?.invoke()?.top ?: mainAmbient.top },
+                                homeFeedFraction = headerFraction,
+                                homeAmbientColor = headerAmbient,
                                 leadingContainerProgress = headerProgress,
                                 leadingIconProgress = { 1f }
                             )
@@ -856,7 +861,8 @@ LocketXTheme {
                             }
                         }
                         LocketXProfileAvatar(profile.profilePictureUrl, { showProfileScreen = true },
-                            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp))
+                            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp, top = 10.dp),
+                            emptySurface = headerActionSurface(feedChrome, mainAmbient.top, headerFraction, headerAmbient))
                     }
                 }
                     },

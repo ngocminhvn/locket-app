@@ -43,6 +43,19 @@ fun LocketXBackButton(
     }
 }
 
+internal fun headerActionSurface(
+    adaptiveBackground: Boolean = false,
+    ambientBase: Color? = null,
+    homeFeedFraction: (() -> Float)? = null,
+    homeAmbientColor: () -> Color? = { ambientBase }
+): Modifier = when {
+    homeFeedFraction != null -> Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
+    adaptiveBackground -> Modifier.clip(CircleShape)
+        .background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.075f), lift = 0.055f))
+    else -> Modifier.clip(CircleShape).background(headerChromeTint(ambientBase))
+        .border(0.8.dp, headerChromeRim, CircleShape)
+}
+
 @Composable
 internal fun LocketXLeadingAction(
     onClick: () -> Unit,
@@ -57,9 +70,7 @@ internal fun LocketXLeadingAction(
     Box(
         modifier = Modifier.size(46.dp)
             .locketXHeaderTransition(containerProgress)
-            .then(if (homeFeedFraction != null) Modifier.homeHeaderSurface(homeFeedFraction, homeAmbientColor)
-                else if (adaptiveBackground) Modifier.clip(CircleShape).background(momentChromeTint(ambientBase, Color.White.copy(alpha = 0.075f), lift = 0.055f))
-                else Modifier.clip(CircleShape).background(headerChromeTint(ambientBase)).border(0.8.dp, headerChromeRim, CircleShape))
+            .then(headerActionSurface(adaptiveBackground, ambientBase, homeFeedFraction, homeAmbientColor))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -167,7 +178,10 @@ fun LocketXTopBar(
         }
 
         }
-        if (showAvatar) LocketXProfileAvatar(avatarUrl, onAvatarClick)
+        if (showAvatar) LocketXProfileAvatar(
+            avatarUrl, onAvatarClick,
+            emptySurface = headerActionSurface(adaptiveBackground, ambientBase, homeFeedFraction, homeAmbientColor)
+        )
         else Spacer(Modifier.size(46.dp))
     }
 }

@@ -1,33 +1,41 @@
 package com.locket.app.designsystem.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.locket.app.app.LocketXApplication
-import com.locket.app.designsystem.theme.LocketXAvatarBg
 
 @Composable
-fun LocketXProfileAvatar(avatarUrl: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.locket.app.app.LocketXApplication
+fun LocketXProfileAvatar(
+    avatarUrl: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    emptySurface: Modifier = headerActionSurface()
+) {
+    val app = LocalContext.current.applicationContext as? LocketXApplication
     val user = app?.sessionManager?.currentUser
-    Box(modifier.size(46.dp).clip(CircleShape).background(LocketXAvatarBg)
-        .clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        // Match Profile's neutral initials even when the header inherits the ambient palette.
+    val name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty()
+    Box(modifier.size(46.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalAvatarFallbackBackground provides null) {
             AvatarAsyncImage(
-                avatarUrl, "Hồ sơ", Modifier.fillMaxSize(),
-                name = user?.let { it.displayName.ifBlank { it.username } }.orEmpty(),
-                uid = user?.uid.orEmpty()
+                avatarUrl, "Hồ sơ", Modifier.fillMaxSize(), name = name, uid = user?.uid.orEmpty(),
+                emptyAvatar = {
+                    Box(Modifier.fillMaxSize().then(emptySurface)
+                        .semantics { contentDescription = "Hồ sơ" }
+                        .avatarInitials(name, Color.Transparent))
+                }
             )
         }
     }

@@ -126,6 +126,29 @@ internal fun MediaAsyncImage(
     }
 }
 
+@Composable
+internal fun Modifier.avatarInitials(name: String, background: Color?): Modifier {
+    val resources = LocalContext.current.resources
+    val font = remember(resources) {
+        val family = resources.getFont(com.locket.app.R.font.nunito_variable)
+        if (android.os.Build.VERSION.SDK_INT >= 28) android.graphics.Typeface.create(family, 800, false)
+        else android.graphics.Typeface.create(family, android.graphics.Typeface.BOLD)
+    }
+    val initials = remember(name) { AvatarFallback.initials(name) }
+    val fallback = remember(initials, font) { AvatarFallback.Drawing(initials, font = font) }
+    val fallbackBackground = background?.toArgb()
+    return this.drawBehind {
+        val side = minOf(size.width, size.height)
+        if (side > 0f) {
+            val canvas = drawContext.canvas.nativeCanvas
+            val save = canvas.save()
+            canvas.translate((size.width - side) / 2f, (size.height - side) / 2f)
+            fallback.draw(canvas, side, fallbackBackground)
+            canvas.restoreToCount(save)
+        }
+    }
+}
+
 /** The caller keeps its existing layout and chooses the large bucket for avatars above 64 dp. */
 @Composable
 internal fun AvatarAsyncImage(
@@ -164,21 +187,9 @@ internal fun AvatarAsyncImage(
             AvatarImages.request(context, it, uid, source, sizePx)
         }
     }
-    val initials = remember(name) { AvatarFallback.initials(name) }
-    val fallback = remember(initials) { AvatarFallback.Drawing(initials) }
-    val fallbackBackground = LocalAvatarFallbackBackground.current?.toArgb()
     Box(modifier.semantics {
         if (contentDescription != null) this.contentDescription = contentDescription
-    }.drawBehind {
-        val side = minOf(size.width, size.height)
-        if (side > 0f) {
-            val canvas = drawContext.canvas.nativeCanvas
-            val save = canvas.save()
-            canvas.translate((size.width - side) / 2f, (size.height - side) / 2f)
-            fallback.draw(canvas, side, fallbackBackground)
-            canvas.restoreToCount(save)
-        }
-    }) {
+    }.avatarInitials(name, LocalAvatarFallbackBackground.current)) {
         // Friend avatars already decoded once are drawn synchronously from the
         // retained cache: no async cache lookup, no initials flash on re-entry.
         // Keyed by uid, not URL: the same friend arrives with different signed
