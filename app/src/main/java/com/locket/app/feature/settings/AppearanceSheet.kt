@@ -6,6 +6,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 
 
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.Image
 import androidx.core.graphics.drawable.toBitmap
 import coil3.imageLoader
@@ -88,43 +92,28 @@ internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismis
     val pager = rememberPagerState(initialPage = theme) { AppearancePrefs.themes.size }
     LocketXVerticalModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = LocketXSheetBg, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f).navigationBarsPadding(),
+        Column(Modifier.fillMaxWidth()
+            .then(if (page == "icon") Modifier else Modifier.fillMaxHeight(0.94f))
+            .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally) {
             when (page) {
                 "icon" -> {
-                    AppearanceTitle("Choose app icon", "Chọn một biểu tượng ứng dụng tùy chỉnh cho Màn hình chính của bạn")
-                    LazyVerticalGrid(columns = GridCells.Fixed(6), modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(AppearancePrefs.approvedIcons.size, key = { AppearancePrefs.approvedIcons[it] }) { pos ->
-                            val i = AppearancePrefs.approvedIcons[pos]
-                            val press = remember { MutableInteractionSource() }
-                            Column(Modifier.clickable(enabled = !iconBusy, interactionSource = press, indication = null) {
-                                if (!iconBusy && (!iconVerified || icon != i)) {
-                                    iconBusy = true
-                                    iconScope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { AppearancePrefs.setIcon(appContext, i) }
-                                            icon = i
-                                            iconVerified = true
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            iconVerified = false
-                                            com.locket.app.designsystem.components.reportFailure("Không đổi được icon")
-                                        } finally {
-                                            iconBusy = false
-                                        }
-                                    }
+                    LauncherIconPicker(icon, iconBusy) { i ->
+                        if (!iconBusy && (!iconVerified || icon != i)) {
+                            iconBusy = true
+                            iconScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { AppearancePrefs.setIcon(appContext, i) }
+                                    icon = i
+                                    iconVerified = true
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    iconVerified = false
+                                    com.locket.app.designsystem.components.reportFailure("Không đổi được icon")
+                                } finally {
+                                    iconBusy = false
                                 }
-                            }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                val previewModifier = Modifier.fillMaxWidth().aspectRatio(1f).locketXPressScale(press).clip(RoundedCornerShape(15.dp))
-                                if (i == 0) {
-                                    val bitmap = remember(context) { context.getDrawable(AppearancePrefs.icons[0])?.toBitmap(144, 144)?.asImageBitmap() }
-                                    if (bitmap != null) Image(bitmap, "Biểu tượng mặc định", previewModifier)
-                                    else Box(previewModifier.background(LocketXYellow))
-                                } else Image(painterResource(AppearancePrefs.icons[i]), "Biểu tượng ${i + 1}", previewModifier)
-                                Spacer(Modifier.height(8.dp)); AppearanceCheck(i == icon)
                             }
                         }
                     }
@@ -237,5 +226,69 @@ private fun AppearanceCheck(selected: Boolean) {
         .border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
         Icon(Icons.Default.Check, if (selected) "Đang sử dụng" else null, tint = Color.Black,
             modifier = Modifier.size(20.dp).locketXSelectionPresence(progress))
+    }
+}
+
+@Composable
+private fun LauncherIconPicker(currentIcon: Int, busy: Boolean, onSelect: (Int) -> Unit) {
+    val context = LocalContext.current
+    val columns = 5
+    val rows = remember { AppearancePrefs.approvedIcons.toList().chunked(columns) }
+    Column(
+        Modifier.widthIn(max = 430.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            "Chọn biểu tượng ứng dụng", color = Color.White, fontSize = 23.sp,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(18.dp))
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                val sideWeight = (columns - row.size) / 2f
+                if (sideWeight > 0f) Spacer(Modifier.weight(sideWeight))
+                row.forEach { id ->
+                    val press = remember { MutableInteractionSource() }
+                    val active = currentIcon == id
+                    Box(
+                        Modifier.weight(1f).aspectRatio(1f)
+                            .semantics { selected = active }
+                            .clickable(enabled = !busy, interactionSource = press, indication = null) {
+                                onSelect(id)
+                            }
+                            .locketXPressScale(press)
+                            .padding(4.dp)
+                    ) {
+                        val ring = if (active) {
+                            Modifier.border(2.5.dp, LocketXYellow, RoundedCornerShape(30))
+                        } else Modifier
+                        val preview = Modifier.fillMaxSize().then(ring).padding(5.dp)
+                            .clip(RoundedCornerShape(29))
+                        if (id == 0) {
+                            val bitmap = remember(context) {
+                                context.getDrawable(AppearancePrefs.icons[0])?.toBitmap(144, 144)?.asImageBitmap()
+                            }
+                            if (bitmap != null) Image(bitmap, "Biểu tượng mặc định", preview)
+                            else Box(preview.background(LocketXYellow))
+                        } else {
+                            Image(painterResource(AppearancePrefs.icons[id]), "Biểu tượng ${id + 1}", preview)
+                        }
+                        if (active) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp)
+                                    .size(23.dp).background(LocketXSheetBg, CircleShape)
+                                    .padding(2.dp).background(LocketXYellow, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Check, null, Modifier.size(15.dp), tint = Color.Black)
+                            }
+                        }
+                    }
+                }
+                if (sideWeight > 0f) Spacer(Modifier.weight(sideWeight))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
     }
 }

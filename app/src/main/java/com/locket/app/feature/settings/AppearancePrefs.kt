@@ -19,7 +19,7 @@ internal object AppearancePrefs {
     // Only the 22 approved Locket X Edition icons exist (default + 21 themes).
     // The 56 old artworks and their LauncherIcon aliases are removed; a saved
     // old index migrates to the default in launcherIcon().
-    val approvedIcons = intArrayOf(0, 34, 8, 9, 7, 11, 18, 25, 31, 20, 24, 19, 22, 28, 33, 23, 32, 15, 10, 26, 13, 12)
+    val approvedIcons = intArrayOf(0, 22, 20, 19, 11, 28, 7, 33, 9, 31, 8, 18, 32, 24, 13, 34, 25, 12, 15, 26, 23, 10)
     val frames = WidgetFrameRenderer.names
     val themes = listOf("Mặc định", "Vàng", "Hồng", "Xanh dương", "Tím", "Xanh lá")
     private fun prefs(c: Context) = c.getSharedPreferences("appearance", Context.MODE_PRIVATE)
