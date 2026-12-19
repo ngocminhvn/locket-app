@@ -208,7 +208,8 @@ internal fun LocketXViewModel.loadOlderMoments(minResults: Int) {
             while (active() && (friendState?.hasMore ?: serverFeedHasMore) && _historyProblem.value == null &&
                 _selectedFriend.value?.uid == selection && requests < 3 && added < minResults.coerceIn(1, 48)) {
                 currentCoroutineContext().ensureActive()
-                val cursor = friendState?.cursor ?: historyCursor
+                // Null starts a new friend query at its newest row.
+                val cursor = if (friendState != null) friendState.cursor else historyCursor
                 if (!seenCursors.add(cursor)) {
                     _historyProblem.value = HistoryPagingProblem.Stalled("Phân trang lịch sử bị lặp; hãy thử lại")
                     break

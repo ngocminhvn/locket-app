@@ -53,6 +53,7 @@ import com.locket.app.feature.camera.CameraScreen
 import com.locket.app.feature.camera.RecentPhotoStackStore
 import com.locket.app.feature.chat.selectFriend
 import com.locket.app.feature.chat.setReplyToFriend
+import com.locket.app.feature.feed.EmptyFriendPhotos
 import com.locket.app.feature.feed.loadOlderMoments
 import com.locket.app.feature.feed.loadOwnHistory
 import com.locket.app.feature.feed.momentPrefetchWindow
@@ -126,8 +127,14 @@ internal fun HomePagerScreen(
     val ownError by viewModel.ownHistoryError.collectAsStateWithLifecycle()
     val ownSelected = currentUser.uid.isNotBlank() && selectedFriend?.uid == currentUser.uid
     val loading = if (ownSelected) ownLoading || (allMoments.none { it.userUid == currentUser.uid } && feedLoading) else historyLoading || feedLoading
-    val hasMore = if (ownSelected) ownHasMore else feedHasMore
-    val error = if (ownSelected) ownError else if (allMoments.isEmpty()) latestError ?: feedError else feedError
+    val exhausted by viewModel.friendHistoryExhausted.collectAsStateWithLifecycle()
+    val friend = selectedFriend?.takeUnless { ownSelected }
+    val hasMore = when {
+        ownSelected -> ownHasMore
+        friend != null -> friend.uid !in exhausted
+        else -> feedHasMore
+    }
+    val error = if (ownSelected) ownError else if (friend == null && allMoments.isEmpty()) latestError ?: feedError else feedError
     val filterFriends = remember(friends, currentUser) {
         val own = currentUser.takeIf { it.uid.isNotBlank() }?.let {
             Friend(uid = it.uid, username = it.username, displayName = "Bạn", avatarUrl = it.profilePictureUrl)
@@ -357,7 +364,7 @@ internal fun HomePagerScreen(
 
     // Prefetch before the last cached image; a dedicated trailing page stays
     // available if the server is still loading or a filtered page has no match.
-    LaunchedEffect(tabActive, pagerState.currentPage, moments.size, loading, hasMore, error, ownSelected) {
+    LaunchedEffect(tabActive, pagerState.currentPage, moments.size, loading, hasMore, error, ownSelected, friend?.uid) {
         if (tabActive && pagerState.currentPage > 0 && pagerState.currentPage >= (moments.size - 7).coerceAtLeast(1) &&
             hasMore && !loading && error == null) {
             loadFilteredHistory()
@@ -450,6 +457,13 @@ internal fun HomePagerScreen(
                 chromeOffsetPx = { if (cameraControlProgress > 0f) feedProgress * pagerState.layoutInfo.pageSize else 0f },
                 newMoments = newMoments
             )
+        } else if (friend != null && moments.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                when {
+                    error != null -> FailureDetails(error, color = Color.White, onRetry = { loadFilteredHistory() })
+                    !loading && !hasMore -> EmptyFriendPhotos(friend)
+                }
+            }
         } else if (page > moments.size) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {

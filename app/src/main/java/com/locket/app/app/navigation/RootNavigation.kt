@@ -8,8 +8,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -473,13 +474,17 @@ LocketXTheme {
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 val duration = LocketXMicroMotion.ROUTE_VERTICAL_MS
+                // The profile avatar sits at the trailing corner of the header.
+                val avatar = TransformOrigin(0.90f, 0.09f)
                 when {
                     targetState == "profile" ->
-                        (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { it } togetherWith
+                        ((scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.88f,
+                            transformOrigin = avatar) + fadeIn(tween(duration * 2 / 3))) togetherWith
                             fadeOut(tween(1, delayMillis = duration))).apply { targetContentZIndex = 1f }
                     initialState == "profile" ->
                         (EnterTransition.None togetherWith
-                            slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { it }).apply {
+                            (scaleOut(tween(duration, easing = FastOutSlowInEasing), targetScale = 0.88f,
+                                transformOrigin = avatar) + fadeOut(tween(duration)))).apply {
                             targetContentZIndex = -1f
                         }
                     else -> locketXHorizontalRoute(targetState in listOf("friends", "login"))
@@ -773,6 +778,10 @@ LocketXTheme {
                 // Header and side actions still follow the actual page midpoint.
                 val headerPage = pager.currentPage
                 val feedChrome = homeGridShown || homeNavFeed
+                val emptyFriend = if (selectedFriend != null && selectedFriend?.uid != profile.uid) {
+                    val rows = viewModel.filteredMoments.collectAsStateWithLifecycle()
+                    remember(rows) { derivedStateOf { rows.value.isEmpty() } }.value
+                } else false
                 fun returnToViewedMoment() {
                     if (gridTransition.running) return
                     gridTransition.begin(lastViewedMomentId, MomentSurface.Feed)
@@ -932,7 +941,7 @@ LocketXTheme {
                             // Follow the same live Moment palette as the background, including during a swipe.
                             ambientBase = chatRouteColors.palette(homeChromeMotion.palette?.invoke() ?: mainAmbient).bottom,
                             strongAmbientTint = headerPage == 1 && feedChrome,
-                            showSideActions = !homeGridShown && headerPage == 1 && feedChrome,
+                            showSideActions = !homeGridShown && headerPage == 1 && feedChrome && !emptyFriend,
                             unreadConversations = unreadConversations,
                             newMoments = newMoments,
                             showNewChatAction = headerPage == 2,

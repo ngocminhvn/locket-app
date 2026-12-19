@@ -19,6 +19,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -120,7 +122,7 @@ internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismis
                 }
                 "widget" -> {
                     val moments by viewModel.moments.collectAsStateWithLifecycle()
-                    val photo = moments.firstOrNull()
+                    val photo = moments.firstOrNull { it.thumbnailUrl.isNotBlank() }
                     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
                     val systemSettings = remember(context, configuration) { WidgetFrameRenderer.settings(context) }
                     var start by remember { mutableIntStateOf(systemSettings.start) }
@@ -137,36 +139,57 @@ internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismis
                             value = (result.image as? coil3.BitmapImage)?.bitmap
                         }
                     }
-                    Box(Modifier.padding(top = 12.dp).size(146.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {
-                        if (photo != null && photo.thumbnailUrl.isNotBlank()) MediaAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.padding(top = 6.dp).sizeIn(maxWidth = 146.dp, maxHeight = 146.dp).aspectRatio(1f).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {
+                        if (photo != null) MediaAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         if (frame != 0) WidgetFramePreview(frame, 24.dp, null, settings, previewPhoto)
                     }
-                    Text("Mọi người", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
-                    if (frame == WidgetFrameRenderer.CUSTOM) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Màu đầu", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
-                                    autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                FrameColorOptions(start) { start = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Màu cuối", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
-                                    autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                FrameColorOptions(end) { end = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
-                            }
-                            Text("Độ dày", color = Color.White)
-                            Slider(value = thickness.toFloat(), onValueChange = { thickness = it.toInt() },
-                                valueRange = 1f..5f, steps = 3,
-                                onValueChangeFinished = { WidgetFrameRenderer.setCustom(context, start, end, thickness) })
-                        }
+                    Text("Mọi người", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 14.dp, bottom = 16.dp))
+                    val frames = rememberLazyGridState()
+                    LaunchedEffect(frame == WidgetFrameRenderer.CUSTOM) {
+                        if (frame == WidgetFrameRenderer.CUSTOM) frames.scrollToItem(0)
                     }
-                    LazyVerticalGrid(columns = GridCells.Fixed(3), modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    LazyVerticalGrid(
+                        state = frames,
+                        columns = GridCells.Fixed(3), modifier = Modifier.widthIn(max = 480.dp).weight(1f),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        if (frame == WidgetFrameRenderer.CUSTOM) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Màu đầu", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
+                                            autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        FrameColorOptions(start) { start = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Màu cuối", color = Color.White, modifier = Modifier.width(72.dp), fontSize = 14.sp,
+                                            autoSize = compactLabelSize(14.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                        FrameColorOptions(end) { end = it; WidgetFrameRenderer.setCustom(context, start, end, thickness) }
+                                    }
+                                    Text("Độ dày", color = Color.White)
+                                    Slider(value = thickness.toFloat(), onValueChange = { thickness = it.toInt() },
+                                        valueRange = 1f..5f, steps = 3,
+                                        onValueChangeFinished = { WidgetFrameRenderer.setCustom(context, start, end, thickness) })
+                                }
+                            }
+                        }
                         items(AppearancePrefs.frames.size) { i ->
                             val press = remember { MutableInteractionSource() }
-                            Column(Modifier.clickable(interactionSource = press, indication = null) { frame = i; AppearancePrefs.setFrame(context, i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(
+                                Modifier.semantics { selected = frame == i }
+                                    .clickable(interactionSource = press, indication = null) {
+                                        if (frame != i) {
+                                            frame = i
+                                            AppearancePrefs.setFrame(context, i)
+                                        }
+                                    },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(1f).locketXPressScale(press).clip(RoundedCornerShape(22.dp)).background(LocketXSheetSurface), contentAlignment = Alignment.Center) {
-                                    if (i == 0) Text("Không có", color = Color.White, fontWeight = FontWeight.Bold)
+                                    if (i == 0) Text("Không có", color = Color.White, fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold, maxLines = 1, autoSize = compactLabelSize(16.sp))
                                     else WidgetFramePreview(i, 22.dp, AppearancePrefs.frames[i], settings,
                                         if (i == WidgetFrameRenderer.ADAPTIVE) previewPhoto else null)
                                 }
@@ -180,30 +203,45 @@ internal fun AppearanceSheet(page: String, viewModel: LocketXViewModel, onDismis
                 }
                 "camera" -> {
                     val moments by viewModel.moments.collectAsStateWithLifecycle()
-                    val photo = moments.firstOrNull()
+                    val photo = moments.firstOrNull { it.thumbnailUrl.isNotBlank() }
                     AppearanceTitle("Choose camera theme", "Chọn một chủ đề để trang trí máy ảnh của bạn")
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        val width = maxWidth * 0.64f
-                        val height = minOf(maxHeight - 24.dp, width * 2.05f)
-                        HorizontalPager(state = pager, pageSize = PageSize.Fixed(width), contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2), pageSpacing = 24.dp) { i ->
-                            Column(Modifier.width(width).height(height).clip(RoundedCornerShape(34.dp)).background(AppearancePrefs.cameraBrush(i)),
+                        val height = (maxHeight - 24.dp).coerceAtLeast(1.dp).coerceAtMost(maxWidth * 1.31f)
+                        val width = minOf(maxWidth * 0.64f, height * 0.56f)
+                        val unit = width / 246f
+                        HorizontalPager(state = pager, pageSize = PageSize.Fixed(width), contentPadding = PaddingValues(horizontal = (maxWidth - width) / 2), pageSpacing = unit * 24f) { i ->
+                            Column(Modifier.width(width).height(height).clip(RoundedCornerShape(unit * 34f)).background(AppearancePrefs.cameraBrush(i)),
                                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Box(Modifier.size(28.dp).background(Color.White.copy(alpha = 0.23f), CircleShape))
-                                    Box(Modifier.size(72.dp, 28.dp).background(Color.White.copy(alpha = 0.23f), CircleShape))
-                                    Box(Modifier.size(28.dp).background(Color.White.copy(alpha = 0.23f), CircleShape))
+                                Row(Modifier.fillMaxWidth().padding(horizontal = unit * 18f), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Box(Modifier.size(unit * 28f).background(Color.White.copy(alpha = 0.23f), CircleShape))
+                                    Box(Modifier.size(unit * 72f, unit * 28f).background(Color.White.copy(alpha = 0.23f), CircleShape))
+                                    Box(Modifier.size(unit * 28f).background(Color.White.copy(alpha = 0.23f), CircleShape))
                                 }
-                                Box(Modifier.fillMaxWidth().height(width.coerceAtMost(height * 0.46f)).clip(RoundedCornerShape(24.dp)).background(Color(0xFF303030))) {
-                                    if (photo != null && photo.thumbnailUrl.isNotBlank()) MediaAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                Box(Modifier.fillMaxWidth().height(width.coerceAtMost(height * 0.46f)).clip(RoundedCornerShape(unit * 24f)).background(Color(0xFF303030))) {
+                                    if (photo != null) MediaAsyncImage(photo.thumbnailUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 }
-                                Box(Modifier.size(56.dp).border(3.dp, LocketXYellow, CircleShape).padding(5.dp).background(Color.White, CircleShape))
-                                Text(AppearancePrefs.themes[i], color = Color.White, fontWeight = FontWeight.Bold)
+                                Box(Modifier.size(unit * 56f).border(unit * 3f, LocketXYellow, CircleShape).padding(unit * 5f).background(Color.White, CircleShape))
+                                Text(AppearancePrefs.themes[i], color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp,
+                                    maxLines = 1, autoSize = compactLabelSize(16.sp))
                             }
                         }
                     }
-                    Button(onClick = { theme = pager.settledPage; AppearancePrefs.setCameraTheme(context, theme) }, modifier = Modifier.fillMaxWidth().padding(20.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = LocketXYellow, contentColor = LocketXOnYellow)) {
-                        Text(if (theme == pager.settledPage) "Đang sử dụng" else "Áp dụng")
+                    val applied = theme == pager.settledPage
+                    Button(
+                        onClick = {
+                            theme = pager.settledPage
+                            AppearancePrefs.setCameraTheme(context, theme)
+                        },
+                        enabled = !applied && !pager.isScrollInProgress,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)
+                            .heightIn(min = 42.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LocketXYellow, contentColor = LocketXOnYellow,
+                            disabledContainerColor = LocketXYellow, disabledContentColor = LocketXOnYellow
+                        )
+                    ) {
+                        Text(if (applied) "Đang sử dụng" else "Áp dụng")
                     }
                 }
 

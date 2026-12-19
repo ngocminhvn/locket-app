@@ -1,7 +1,22 @@
 package com.locket.app.feature.feed
 
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.locket.app.core.model.Friend
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -66,7 +81,7 @@ fun HomeGridScreen(
     // A selected friend pages their own filtered history, which can still
     // have rows after the shared feed is exhausted (and vice versa).
     val friendHasMore = selectedFriend?.let { it.uid !in friendHistoryExhausted } ?: false
-    val canLoadMore = historyHasMore || friendHasMore
+    val canLoadMore = if (selectedFriend == null) historyHasMore else friendHasMore
     val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     val mediaActive = com.locket.app.designsystem.components.LocalTabMediaActive.current && transition?.expanding != true
     LaunchedEffect(gridState, moments, cellPx, mediaActive) {
@@ -101,7 +116,7 @@ fun HomeGridScreen(
                 (moments.isEmpty() && friendHasMore)
         }
     }
-    LaunchedEffect(nearEnd, historyLoading, canLoadMore, historyError, mediaActive) {
+    LaunchedEffect(selectedFriend?.uid, nearEnd, historyLoading, canLoadMore, historyError, mediaActive) {
         if (mediaActive && nearEnd && canLoadMore && !historyLoading && historyError == null) {
             viewModel.loadOlderMoments()
         }
@@ -174,12 +189,14 @@ fun HomeGridScreen(
         // or shows the retry footer above instead.
         if (moments.isEmpty() && selectedFriend != null && !friendHasMore &&
             !historyLoading && historyError == null) {
-            Text(
-                "Chưa có ảnh nào",
-                color = LocketXTextDim,
-                fontSize = 14.sp,
-                modifier = Modifier.align(Alignment.Center)
-            )
+            selectedFriend?.let { friend ->
+                if (friend.uid == viewModel.currentUser.value.uid) {
+                    Text("Chưa có ảnh nào", color = LocketXTextDim, fontSize = 14.sp,
+                        modifier = Modifier.align(Alignment.Center))
+                } else {
+                    EmptyFriendPhotos(friend)
+                }
+            }
         }
 
         ScrollUnderTabHeader(
@@ -189,5 +206,49 @@ fun HomeGridScreen(
             onOpenProfile = {},
             sharedProfileAvatar = true
         )
+    }
+}
+
+@Composable
+internal fun EmptyFriendPhotos(friend: Friend) {
+    val name = friend.displayName.trim().substringAfterLast(' ').ifBlank {
+        friend.username.ifBlank { "Người này" }
+    }
+    val ink = Color(0xFFBDBDBD)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 96.dp)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Canvas(Modifier.size(100.dp, 84.dp)) {
+            val u = size.width / 100f
+            val radius = CornerRadius(8f * u)
+            val outline = Stroke(6f * u)
+            clipRect(left = 25f * u, top = 26f * u, clipOp = ClipOp.Difference) {
+                rotate(-10f, Offset(40f * u, 34f * u)) {
+                    drawRoundRect(ink, Offset(6f * u, 7f * u), Size(70f * u, 54f * u), radius, outline)
+                }
+            }
+            drawRoundRect(ink, Offset(25f * u, 26f * u), Size(71f * u, 54f * u), radius, outline)
+            drawCircle(ink, 8f * u, Offset(49f * u, 44f * u))
+            drawPath(Path().apply {
+                moveTo(25f * u, 70f * u)
+                lineTo(41f * u, 56f * u)
+                lineTo(53f * u, 66f * u)
+                lineTo(73f * u, 48f * u)
+                lineTo(96f * u, 68f * u)
+                lineTo(93f * u, 78f * u)
+                lineTo(28f * u, 78f * u)
+                close()
+            }, ink)
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("Chưa gửi ảnh nào", color = ink, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+            textAlign = TextAlign.Center)
+        Spacer(Modifier.height(10.dp))
+        Text("$name chưa gửi ảnh nào.\nHãy thử gửi cho họ một Locket.",
+            color = Color(0xFF929292), fontSize = 19.sp, lineHeight = 29.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
