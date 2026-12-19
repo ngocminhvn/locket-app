@@ -334,7 +334,7 @@ internal fun RecipientAvatar(
                 .padding(4.dp)
                 .clip(CircleShape).background(surfaceColor), contentAlignment = Alignment.Center) {
                 if (groupContent != null) groupContent()
-                else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName, uid = uid, hasOuterRing = true)
+                else if (!all) AvatarAsyncImage(avatar, null, Modifier.fillMaxSize(), name = avatarName, uid = uid)
                 else Icon(Icons.Default.People, null, tint = Color.White,
                     modifier = Modifier.size(18.dp))
             }

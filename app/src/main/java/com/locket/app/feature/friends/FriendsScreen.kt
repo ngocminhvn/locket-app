@@ -515,7 +515,7 @@ fun FriendsScreen(
                                         .background(LocketXAvatarBg),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid, hasOuterRing = true)
+                                    AvatarAsyncImage(request.avatarUrl, null, Modifier.fillMaxSize(), name = request.displayName.ifBlank { request.username }, uid = request.uid)
                                 }
 
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -669,7 +669,7 @@ fun FriendsScreen(
                                         .then(if (rec.avatarUrl.isBlank()) Modifier else Modifier.border(2.dp, LocketXYellow, CircleShape)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid)
+                                    AvatarAsyncImage(rec.avatarUrl, null, Modifier.fillMaxSize(), name = rec.displayName.ifBlank { rec.username }, uid = rec.uid, showMissingAvatarRing = rec.avatarUrl.isBlank())
                                 }
 
                                 Spacer(modifier = Modifier.width(14.dp))
@@ -799,7 +799,7 @@ fun FriendsScreen(
                                         .then(if (friend.avatarUrl.isBlank()) Modifier else Modifier.border(2.dp, LocketXYellow, CircleShape)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid)
+                                    AvatarAsyncImage(friend.avatarUrl, null, Modifier.fillMaxSize(), name = friend.displayName.ifBlank { friend.username }, uid = friend.uid, showMissingAvatarRing = friend.avatarUrl.isBlank())
                                 }
                                 Box(
                                     modifier = Modifier

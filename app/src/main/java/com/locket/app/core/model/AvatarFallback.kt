@@ -40,7 +40,7 @@ internal object AvatarFallback {
         private var configuredFace = 0f
         private var baselineOffset = 0f
 
-        fun draw(canvas: Canvas, side: Float, backgroundColor: Int? = null, drawRing: Boolean = true) {
+        fun draw(canvas: Canvas, side: Float, backgroundColor: Int? = null, drawRing: Boolean = false) {
             val center = side / 2f
             // The outer stroke and gap each occupy 1/28 of the diameter.
             val face = if (drawRing) side * 6f / 7f else side

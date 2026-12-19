@@ -241,7 +241,7 @@ fun ProfileScreen(
                             .padding(7.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f, hasOuterRing = true)
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, displayDp = 102f)
                     }
 
                     Box(
@@ -328,7 +328,7 @@ fun ProfileScreen(
                             .padding(4.dp).clip(CircleShape).background(LocketXAvatarBg),
                         contentAlignment = Alignment.Center
                     ) {
-                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid, hasOuterRing = true)
+                        AvatarAsyncImage(user.profilePictureUrl, null, Modifier.fillMaxSize(), name = user.displayName.ifBlank { user.username }, uid = user.uid)
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {

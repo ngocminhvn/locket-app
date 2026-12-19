@@ -159,7 +159,7 @@ internal fun AvatarAsyncImage(
     name: String = contentDescription.orEmpty(),
     uid: String,
     displayDp: Float = 64f,
-    hasOuterRing: Boolean = false,
+    showMissingAvatarRing: Boolean = false,
     emptyAvatar: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -194,7 +194,7 @@ internal fun AvatarAsyncImage(
     }.avatarInitials(
         name,
         if (missing) null else LocalAvatarFallbackBackground.current,
-        drawRing = missing && !hasOuterRing
+        drawRing = missing && showMissingAvatarRing
     )) {
         // Friend avatars already decoded once are drawn synchronously from the
         // retained cache: no async cache lookup, no initials flash on re-entry.
