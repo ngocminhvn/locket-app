@@ -91,6 +91,7 @@ import com.locket.app.designsystem.motion.rememberLocketXStateColor
 import com.locket.app.designsystem.theme.compactLabelSize
 import com.locket.app.core.model.CaptionWeatherSymbol
 import com.locket.app.feature.moment.CaptionClockIcon
+import com.locket.app.feature.moment.CaptionIconSize
 import com.locket.app.feature.moment.CaptionPillHeight
 import com.locket.app.feature.moment.CaptionReviewBackground
 import com.locket.app.feature.moment.CaptionReviewHorizontalPadding
@@ -193,7 +194,7 @@ internal fun InlineCaptionEditor(text: String, onTextChange: (String) -> Unit, m
     BasicTextField(
         value = text,
         onValueChange = onTextChange,
-        modifier = modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(18.dp))
+        modifier = modifier.widthIn(max = 315.dp).clip(RoundedCornerShape(21.dp))
             .background(captionMaterialBackground(if (text.isBlank()) null else "ultra_thin"))
             .heightIn(min = CaptionPillHeight)
             .padding(horizontal = 12.dp, vertical = 5.dp)
@@ -231,7 +232,7 @@ internal fun ReviewCaptionEditor(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier.width(158.dp).clip(RoundedCornerShape(20.dp))
+        modifier.width(CaptionReviewStarSize * 5 + CaptionReviewHorizontalPadding * 2 + 8.dp).clip(RoundedCornerShape(20.dp))
             .background(CaptionReviewBackground),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -367,8 +368,8 @@ internal fun CaptionChip(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (clockIcon) CaptionClockIcon(label, 23.sp)
-        else if (weatherIcon) CaptionWeatherIcon(com.locket.app.core.model.CaptionWeatherSymbol.CLOUD, 23.dp)
-        else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(23.dp))
+        else if (weatherIcon) CaptionWeatherIcon(com.locket.app.core.model.CaptionWeatherSymbol.CLOUD, CaptionIconSize)
+        else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(CaptionIconSize))
         Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

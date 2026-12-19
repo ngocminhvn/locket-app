@@ -61,6 +61,7 @@ import com.locket.app.designsystem.theme.LocketXStreakYellow
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.designsystem.theme.compactLabelSize
 import com.locket.app.feature.camera.CameraScreen
+import com.locket.app.feature.caption.CaptionLocationPin
 import com.locket.app.feature.caption.CaptionKind
 import com.locket.app.feature.caption.CaptionLocationData
 import com.locket.app.feature.caption.CaptionMusic
@@ -769,7 +770,7 @@ internal fun rememberMomentReviewSlots(
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Aa Văn bản") { close { choose(CaptionKind.TEXT) } }
                         CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketXYellow) { close { choose(CaptionKind.REVIEW) } }
-                        CaptionChip("Location", icon = Icons.Default.LocationOn) { close { choose(CaptionKind.LOCATION) } }
+                        CaptionChip("Location", icon = CaptionLocationPin) { close { choose(CaptionKind.LOCATION) } }
                         CaptionChip("Weather", weatherIcon = true) { close { choose(CaptionKind.WEATHER) } }
                         CaptionChip(time, clockIcon = true) { close { choose(CaptionKind.TIME) } }
                         if (streak > 0) CaptionChip(

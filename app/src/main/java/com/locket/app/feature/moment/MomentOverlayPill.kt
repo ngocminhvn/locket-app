@@ -59,7 +59,8 @@ import com.locket.app.core.model.captionSymbol
 import com.locket.app.feature.caption.weatherDecoration
 
 // Shared by picker chips, inline editing and rendered caption pills.
-internal val CaptionPillHeight = 36.dp
+internal val CaptionPillHeight = 42.dp
+internal val CaptionIconSize = 25.dp
 
 @Composable
 internal fun CaptionClockIcon(label: String, size: androidx.compose.ui.unit.TextUnit = 21.sp) {
@@ -80,7 +81,7 @@ internal fun CaptionWeatherIcon(symbol: CaptionWeatherSymbol, size: androidx.com
     Image(artwork, contentDescription = null, modifier = Modifier.size(size))
 }
 
-internal val CaptionReviewStarSize = 26.dp
+internal val CaptionReviewStarSize = 29.dp
 internal val CaptionReviewHorizontalPadding = 10.dp
 internal val CaptionReviewColor = Color(0xFFFFC107)
 internal val CaptionReviewBackground = Color(0xB3000000)
@@ -187,10 +188,10 @@ private fun GroupCardMusicCaption(data: CaptionOverlay, title: String, modifier:
         .heightIn(min = 34.dp).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (data.iconKind == "image" && data.iconData.startsWith("https://")) {
-            MediaAsyncImage(data.iconData, null, Modifier.size(16.dp).clip(RoundedCornerShape(2.dp)),
+            MediaAsyncImage(data.iconData, null, Modifier.size(18.dp).clip(RoundedCornerShape(2.dp)),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         } else {
-            Icon(Icons.Default.MusicNote, null, tint = foreground, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.MusicNote, null, tint = foreground, modifier = Modifier.size(18.dp))
         }
         Text(title, color = foreground, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -231,9 +232,9 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     if (type == "color_palette" && colors.isNotEmpty()) {
         Row(modifier.scale(CaptionVisualScale).widthIn(max = 315.dp).clip(RoundedCornerShape(20.dp))
             .background(captionMaterialBackground(data?.blur ?: "ultra_thin"))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 9.5.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            colors.take(5).forEach { Box(Modifier.size(20.dp).background(it, CircleShape)) }
+            colors.take(5).forEach { Box(Modifier.size(23.dp).background(it, CircleShape)) }
         }
         return
     }
@@ -242,9 +243,10 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
     val foreground = data?.let { Color(it.foreground) } ?: if (musicStyle) Color(0xE6FFFFFF) else Color.White
     val symbol = captionSymbol(type.orEmpty(), data?.iconKind.orEmpty(), data?.iconData.orEmpty())
     val clock = symbol == CaptionSymbol.CLOCK && data?.weatherSymbol == null
-    val shape = if (clock || type == "streak") CircleShape else RoundedCornerShape(if (musicStyle) 20.dp else 18.dp)
-    val contentPadding = if (musicStyle) Modifier.heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 8.dp)
-        else if (clock) Modifier.heightIn(min = 42.dp).padding(horizontal = 10.dp, vertical = 6.dp)
+    val location = symbol == CaptionSymbol.LOCATION
+    val shape = if (clock || type == "streak") CircleShape else RoundedCornerShape(21.dp)
+    val contentPadding = if (musicStyle) Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 10.dp, vertical = 8.dp)
+        else if (clock || location) Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 10.dp, vertical = 6.dp)
         else Modifier.heightIn(min = CaptionPillHeight).padding(horizontal = 12.dp, vertical = 5.dp)
     val review = type == "review"
     val rating = data?.rating ?: 0f
@@ -254,7 +256,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         if (review) Modifier.background(CaptionReviewBackground)
         else if (colors.size >= 2) Modifier.background(Brush.verticalGradient(colors))
         else Modifier.background(colors.firstOrNull() ?: captionMaterialBackground(
-            if (clock) "regular" else if (musicStyle) data?.blur?.takeIf { it.isNotBlank() } ?: "ultra_thin" else data?.blur))
+            if (clock || location) "regular" else if (musicStyle) data?.blur?.takeIf { it.isNotBlank() } ?: "ultra_thin" else data?.blur))
     )
     if (review && rating > 0f) {
         Column(surface.padding(horizontal = CaptionReviewHorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -287,11 +289,12 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
 @Composable
 private fun PillContent(data: CaptionOverlay?, symbol: CaptionSymbol?, type: String?, label: String, foreground: Color, modifier: Modifier,
     musicCredits: Pair<String, String>?, musicStyle: Boolean) {
-    val iconSize = if (musicStyle) 21.dp else 22.dp
+    val iconSize = if (musicStyle) 24.dp else CaptionIconSize
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(when {
             musicStyle -> 4.dp
             symbol == CaptionSymbol.CLOCK -> 10.dp
+            symbol == CaptionSymbol.LOCATION -> 5.dp
             else -> 8.dp
         })) {
         val name = data?.iconData.orEmpty()
@@ -304,11 +307,11 @@ private fun PillContent(data: CaptionOverlay?, symbol: CaptionSymbol?, type: Str
             if (glyph == null) CaptionClockIcon(label)
             else Icon(glyph.vector, null, modifier = Modifier.size(iconSize), tint = glyph.tint)
         } else when (data?.iconKind) {
-            "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 18.sp)
+            "emoji" -> if (name.isNotBlank()) Text(name, fontSize = 21.sp)
             "image" -> if (name.startsWith("https://")) MediaAsyncImage(name, null, Modifier.size(iconSize).then(
                     if (type == "music") Modifier.clip(RoundedCornerShape(3.dp)) else Modifier),
                     contentScale = if (type == "music") androidx.compose.ui.layout.ContentScale.Crop else androidx.compose.ui.layout.ContentScale.Fit)
-            else -> if (type == "music") Icon(musicFallbackGlyph.vector, null, tint = musicFallbackGlyph.tint, modifier = Modifier.size(21.dp))
+            else -> if (type == "music") Icon(musicFallbackGlyph.vector, null, tint = musicFallbackGlyph.tint, modifier = Modifier.size(iconSize))
         }
         if (type == "music" && musicCredits != null) {
             val styled = remember(musicCredits, foreground) {
@@ -324,7 +327,7 @@ private fun PillContent(data: CaptionOverlay?, symbol: CaptionSymbol?, type: Str
             lineHeight = if (musicStyle) 24.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             fontWeight = when {
                 musicStyle -> FontWeight.SemiBold
-                symbol == CaptionSymbol.CLOCK -> FontWeight.ExtraBold
+                symbol == CaptionSymbol.CLOCK || symbol == CaptionSymbol.LOCATION -> FontWeight.ExtraBold
                 else -> FontWeight.Bold
             },
             maxLines = data?.maxLines ?: 4,
