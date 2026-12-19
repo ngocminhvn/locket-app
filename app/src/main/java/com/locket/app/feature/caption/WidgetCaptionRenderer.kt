@@ -23,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 19
+    const val RENDER_VERSION = 20
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
