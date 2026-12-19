@@ -153,6 +153,7 @@ internal fun DialogAction(
     enabled: Boolean = true,
     secondary: Boolean = false,
     destructive: Boolean = false,
+    dimWhenDisabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
     val press = remember { MutableInteractionSource() }
@@ -163,7 +164,7 @@ internal fun DialogAction(
     }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).locketXPressScale(press)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.52f }
+            .graphicsLayer { alpha = if (enabled || !dimWhenDisabled) 1f else 0.52f }
             .clip(CircleShape).background(fill)
             .clickable(press, null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp),

@@ -1,5 +1,6 @@
 package com.locket.app.feature.moment
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import android.content.Context
 import android.graphics.Paint
 import android.widget.TextView
@@ -80,18 +81,14 @@ internal fun MomentEmojiSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     }
     val headerHeight = dimensionResource(EmojiPickerR.dimen.emoji_picker_header_height)
     val emojiColumns = 8
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = LocketXSheetBg,
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
         // Apply bottom safe-area padding to the visible content, not to the
         // off-screen bottom edge of the partially expanded sheet.
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        dragHandle = {
-            Box(Modifier.padding(vertical = 9.dp).size(width = 32.dp, height = 4.dp)
-                .clip(CircleShape).background(Color.White.copy(alpha = 0.35f)))
-        }
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current

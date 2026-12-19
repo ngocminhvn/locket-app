@@ -1,6 +1,7 @@
 package com.locket.app.feature.moment
 
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import android.content.ClipData
@@ -185,10 +186,10 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
         ShareTarget("Báo cáo", Icons.Default.Flag, action = "report"),
         ShareTarget("Chặn", Icons.Default.Block, action = "block")
     )
-    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() },
+    LocketXVerticalModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() },
         sheetState = sheetState,
         containerColor = sheetBackground, shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
-        dragHandle = if (compact) null else ({ BottomSheetDefaults.DragHandle() })) {
+        showHandle = !compact) {
         if (compact) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {

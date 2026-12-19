@@ -1,11 +1,11 @@
 package com.locket.app.feature.caption
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -28,19 +28,12 @@ internal fun CaptionPickerSheet(
     val contentMax = (LocalConfiguration.current.screenHeightDp.dp *
         (if (compact) 0.54f else 0.76f) - 29.dp).coerceAtLeast(0.dp)
     val close = rememberLocketXSheetExit(sheetState)
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF242424),
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-        dragHandle = {
-            Box(
-                Modifier.padding(top = 13.dp, bottom = 12.dp)
-                    .size(width = 34.dp, height = 4.dp)
-                    .background(Color.White.copy(alpha = 0.20f), CircleShape)
-            )
-        },
         content = {
             Column(Modifier.fillMaxWidth().heightIn(max = contentMax)) {
                 content(close)

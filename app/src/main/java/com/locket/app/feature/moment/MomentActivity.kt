@@ -1,5 +1,6 @@
 package com.locket.app.feature.moment
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -56,7 +57,6 @@ import com.locket.app.designsystem.components.LocalTabMediaActive
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.locketXSmallEntrance
 import com.locket.app.designsystem.motion.rememberLocketXEntrance
-import com.locket.app.designsystem.motion.rememberLocketXStateColor
 import com.locket.app.designsystem.theme.LocketXAvatarBg
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.designsystem.theme.ambientOverlayColor
@@ -262,9 +262,8 @@ internal fun MomentReplyDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     val canSend = message.isNotBlank() && !sending
-                    val sendTint by rememberLocketXStateColor(if (canSend || sending) LocketXYellow else Color.White.copy(alpha = 0.16f))
                     Box(Modifier.size(28.dp).clip(CircleShape)
-                        .background(sendTint)
+                        .background(LocketXYellow)
                         .clickable(enabled = canSend, onClick = onSend),
                         contentAlignment = Alignment.Center) {
                         ChatSendGlyph(sending, Color(0xFF242422), Modifier.size(18.dp))
@@ -373,11 +372,10 @@ internal fun OwnMomentActivityBar(
     }
     if (open && showViews && visible) {
         val sheetPalette = ambientPalette ?: rememberAmbientPalette(moment.thumbnailUrl, AmbientMode.HOME)
-        ModalBottomSheet(onDismissRequest = { open = false },
+        LocketXVerticalModalBottomSheet(onDismissRequest = { open = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = sheetPalette.bottom,
             contentColor = Color.White,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Color.White.copy(alpha = 0.55f)) },
             shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp)) {
             Box(Modifier.fillMaxWidth().clipToBounds()) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp),

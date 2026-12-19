@@ -2,6 +2,7 @@ package com.locket.app.feature.profile
 
 
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -544,10 +545,10 @@ private fun AvatarSourceSheet(
     val close = rememberLocketXSheetExit(state)
     val base = LocalAvatarFallbackBackground.current
     val divider = Color.White.copy(alpha = 0.08f)
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = state,
-        dragHandle = null,
+        showHandle = false,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = ambientOverlayColor(base, LocketXSheetBg, 0.05f)
     ) {

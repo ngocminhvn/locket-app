@@ -110,7 +110,7 @@ internal fun GeneralProfileSettings(viewModel: LocketXViewModel, displayName: St
                 }
             },
             confirmButton = {
-                DialogAction(enabled = valid && !busy, onClick = {
+                DialogAction(enabled = valid && !busy, dimWhenDisabled = kind != "phone" || codeSent, onClick = {
                     busy = true
                     error = null
                     scope.launch {

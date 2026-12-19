@@ -1,5 +1,6 @@
 package com.locket.app.feature.capture
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
 
 
@@ -132,7 +133,7 @@ internal fun CreativeCaptureDialog(timer: Int,
     val context=LocalContext.current
     val hasBoothFrames=remember(context) { hasBoothCatalog(context) }
     val maxToolsHeight = minOf(400.dp, (LocalConfiguration.current.screenHeightDp * .65f).dp)
-    ModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
+    LocketXVerticalModalBottomSheet(onDismissRequest = onDismiss, scrimColor = Color.Transparent,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(max = maxToolsHeight)
             .verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,5 +1,6 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -227,18 +227,12 @@ internal fun QrShareBottomSheet(
         }
     }
 
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = LocketXSheetBg,
         scrimColor = Color.Black.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(topStart = 42.dp, topEnd = 42.dp),
-        dragHandle = {
-            Box(
-                Modifier.padding(vertical = 12.dp).size(width = 34.dp, height = 5.dp)
-                    .background(Color(0xFF666666), RoundedCornerShape(3.dp))
-            )
-        }
+        shape = RoundedCornerShape(topStart = 42.dp, topEnd = 42.dp)
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())

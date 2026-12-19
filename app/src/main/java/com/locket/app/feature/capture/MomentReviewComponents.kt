@@ -433,7 +433,6 @@ internal fun photoByteSize(bytes: Long): String =
 @Composable
 internal fun MomentSendButton(
     enabled: Boolean,
-    normalAppearance: Boolean,
     posting: Boolean = false,
     description: String = "Gửi",
     modifier: Modifier = Modifier,
@@ -442,7 +441,7 @@ internal fun MomentSendButton(
     val press = remember { MutableInteractionSource() }
     Box(
         modifier.size(98.dp).clip(CircleShape)
-            .background(Color.White.copy(alpha = if (normalAppearance) 0.29f else 0.16f))
+            .background(Color.White.copy(alpha = 0.29f))
             .clickable(enabled = enabled && !posting, interactionSource = press, indication = null, onClick = onClick)
             .locketXPressScale(press),
         contentAlignment = Alignment.Center
@@ -452,7 +451,7 @@ internal fun MomentSendButton(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (sending) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
                 else ReviewActionIcon(ReviewIcon.SEND, description,
-                    if (normalAppearance) Color.White else Color.White.copy(alpha = 0.42f), Modifier.size(44.dp))
+                    Color.White, Modifier.size(44.dp))
             }
         }
     }

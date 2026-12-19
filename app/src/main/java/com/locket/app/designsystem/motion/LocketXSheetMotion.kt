@@ -3,6 +3,8 @@ package com.locket.app.designsystem.motion
 import androidx.compose.ui.graphics.Shape
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -108,9 +110,13 @@ internal fun LocketXAnimatedScreenDialog(
 internal fun LocketXVerticalModalBottomSheet(
     onDismissRequest: () -> Unit,
     sheetState: SheetState,
-    containerColor: Color,
-    shape: Shape,
-    dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    containerColor: Color = BottomSheetDefaults.ContainerColor,
+    shape: Shape = BottomSheetDefaults.ExpandedShape,
+    contentColor: Color = contentColorFor(containerColor),
+    scrimColor: Color = BottomSheetDefaults.ScrimColor,
+    contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
+    showHandle: Boolean = true,
+    handleColor: Color = Color.White.copy(alpha = 0.32f),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val progress = remember(sheetState) { Animatable(0f) }
@@ -123,7 +129,10 @@ internal fun LocketXVerticalModalBottomSheet(
         sheetState = sheetState,
         containerColor = containerColor,
         shape = shape,
-        dragHandle = dragHandle,
+        contentColor = contentColor,
+        scrimColor = scrimColor,
+        contentWindowInsets = contentWindowInsets,
+        dragHandle = if (showHandle) ({ BottomSheetDefaults.DragHandle(color = handleColor) }) else null,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false)
     ) {
         PredictiveBackHandler(enabled = sheetState.isVisible) { events ->

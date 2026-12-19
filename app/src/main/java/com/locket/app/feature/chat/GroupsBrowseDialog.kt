@@ -1,5 +1,6 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
@@ -920,21 +921,12 @@ internal fun GroupsBrowseDialog(
         val sheetHandle = lerp(sheetBackground, Color.White, 0.24f)
         val sheetMuted = lerp(sheetBackground, Color.White, 0.50f)
 
-        ModalBottomSheet(
+        LocketXVerticalModalBottomSheet(
             onDismissRequest = { back() },
             sheetState = infoSheetState,
             containerColor = sheetBackground,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 10.dp)
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(sheetHandle)
-                )
-            }
+            handleColor = sheetHandle
         ) {
             CompositionLocalProvider(LocalAvatarFallbackBackground provides sheetAvatar) {
             com.locket.app.designsystem.components.FailureHost(priority = 20)

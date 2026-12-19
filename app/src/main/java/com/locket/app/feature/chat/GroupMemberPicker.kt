@@ -66,16 +66,7 @@ internal fun GroupMemberPickerSheet(
         sheetState = sheetState,
         containerColor = sheetBackground,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 10.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(handleColor)
-            )
-        }
+        handleColor = handleColor
     ) {
         FailureHost(priority = 20)
         Column(

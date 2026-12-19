@@ -1,2 +1,2 @@
-Build Dev: profile photo controls, dialog and sheet motion, camera settings and friend headers
-Base: e192559938a2e84427596f32daae8b846b2880ff
+Build Dev: keep send visuals stable and unify vertical sheet gestures
+Base: a0cef036e9d8a2d22a4073608a64f3093e40a284

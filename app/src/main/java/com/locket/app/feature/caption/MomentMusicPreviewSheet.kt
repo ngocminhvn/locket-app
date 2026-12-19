@@ -1,5 +1,6 @@
 package com.locket.app.feature.caption
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -66,7 +67,7 @@ internal fun MomentMusicPreviewSheet(moment: Moment, onDismiss: () -> Unit) {
     var position by remember(moment.id) { mutableLongStateOf(0L) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = rememberLocketXSheetExit(sheetState)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    LocketXVerticalModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (overlay.iconKind == "image" && overlay.iconData.startsWith("https://"))

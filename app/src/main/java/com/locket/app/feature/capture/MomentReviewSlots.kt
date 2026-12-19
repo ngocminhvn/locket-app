@@ -506,8 +506,6 @@ internal fun rememberMomentReviewSlots(
         !sheet && !customOpen && !zodiacOpen && !musicPicker && !locationPicker &&
         !pollEditor && !reviewCommentOpen && permissionTarget == null
     val canSend = canConfirm && !videoPreparing && cropReady && (videoFile != null || previewBitmap != null)
-    val preparingMedia = (videoPreparing || (videoFile == null && previewBitmap == null)) && !previewFailed
-    // Freeze the reviewed content and audience at the tap, not at media completion.
     val reviewedSend = ReviewedMomentSend(
         kind = kind,
         caption = if (kind == CaptionKind.TEXT) text.trim() else "",
@@ -520,22 +518,6 @@ internal fun rememberMomentReviewSlots(
         streakRecovery = streakRecovery,
         crop = galleryCropState?.crop
     )
-    var pendingSend by remember(bitmap, selfUid, streakRecovery) { mutableStateOf<ReviewedMomentSend?>(null) }
-    fun performSend(reviewed: ReviewedMomentSend) {
-        if (!canSend || reviewed != reviewedSend) return
-        onSend(reviewed.caption, reviewed.recipients, reviewed.overlaysJson,
-            reviewed.selfOnly, reviewed.owner, reviewed.groupId)
-    }
-    LaunchedEffect(pendingSend, reviewedSend, canConfirm, canSend) {
-        val pending = pendingSend ?: return@LaunchedEffect
-        if (pending != reviewedSend || !canConfirm) {
-            pendingSend = null
-        } else if (canSend) {
-            pendingSend = null
-            performSend(pending)
-        }
-    }
-
     // Review owns content and interactions; CameraScreen owns geometry.
     val slots = MomentReviewSlots(
         editingCaption = editingText,
@@ -699,13 +681,12 @@ internal fun rememberMomentReviewSlots(
                     ReviewActionIcon(ReviewIcon.CLOSE, "Hủy", Color.White, Modifier.size(34.dp))
                 }
                 MomentSendButton(
-                    enabled = pendingSend == null && (canSend || (preparingMedia && canConfirm)),
-                    normalAppearance = canSend || (preparingMedia && canConfirm) || isPosting,
-                    posting = isPosting || pendingSend != null,
+                    enabled = canSend,
+                    posting = isPosting,
                     description = if (streakRecovery) "Gửi và khôi phục chuỗi" else "Gửi",
                     onClick = {
-                        if (pendingSend == null && canConfirm) {
-                            if (preparingMedia) pendingSend = reviewedSend else performSend(reviewedSend)
+                        if (canSend) with(reviewedSend) {
+                            onSend(caption, recipients, overlaysJson, selfOnly, owner, groupId)
                         }
                     }
                 )

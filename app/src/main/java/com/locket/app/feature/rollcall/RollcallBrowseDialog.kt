@@ -1,5 +1,6 @@
 package com.locket.app.feature.rollcall
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
@@ -1138,17 +1139,13 @@ internal fun RollcallCommentsSheet(
         if (comments.isNotEmpty()) listState.scrollToItem(comments.lastIndex)
     }
 
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = sheetColor,
         contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        dragHandle = {
-            Box(Modifier.padding(vertical = 10.dp).size(width = 32.dp, height = 4.dp)
-                .clip(CircleShape).background(Color.White.copy(alpha = .32f)))
-        }
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.60f)
             .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
@@ -1361,10 +1358,10 @@ internal fun RollcallCommentsSheet(
                             strokeWidth = 2.dp)
                     } else {
                         Box(Modifier.size(32.dp).clip(CircleShape).background(
-                            if (input.isNotBlank()) LocketXYellow else Color.White.copy(alpha = .10f)
+                            LocketXYellow
                         ), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
-                                tint = if (input.isNotBlank()) Color.Black else Color.White.copy(alpha = .4f),
+                                tint = Color.Black,
                                 modifier = Modifier.size(20.dp))
                         }
                     }

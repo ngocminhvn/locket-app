@@ -2496,7 +2496,6 @@ fun CameraScreen(
                 if (capturingPhoto || creativeCompositing) {
                     MomentSendButton(
                         enabled = false,
-                        normalAppearance = true,
                         modifier = Modifier.locketXHeaderTransition(chromeProgress)
                     )
                 } else Box(

@@ -391,6 +391,7 @@ fun LoginScreen(
                 else -> false
             }
 
+            val sendsPhoneCode = !showTokenInput && step == 1 && isPhoneMode
             Button(
                 onClick = { continueLogin() },
                 enabled = isValid && !isLoading,
@@ -398,10 +399,10 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .height(58.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isValid) LocketXYellow else LocketXDisabledBg,
-                    contentColor = if (isValid) LocketXOnYellow else LocketXPlaceholderText,
-                    disabledContainerColor = LocketXDisabledBg,
-                    disabledContentColor = LocketXPlaceholderText
+                    containerColor = LocketXYellow,
+                    contentColor = LocketXOnYellow,
+                    disabledContainerColor = if (sendsPhoneCode) LocketXYellow else LocketXDisabledBg,
+                    disabledContentColor = if (sendsPhoneCode) LocketXOnYellow else LocketXPlaceholderText
                 ),
                 shape = RoundedCornerShape(29.dp)
             ) {

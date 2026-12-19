@@ -1,5 +1,6 @@
 package com.locket.app.feature.friends
 
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -37,19 +38,11 @@ fun FriendFilterSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = rememberLocketXSheetExit(sheetState)
-    ModalBottomSheet(
+    LocketXVerticalModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = LocketXSheetBg,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .size(width = 40.dp, height = 4.dp)
-                    .background(Color(0xFF48484A), RoundedCornerShape(2.dp))
-            )
-        }
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
