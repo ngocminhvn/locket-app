@@ -45,7 +45,7 @@ Source of truth for dependency versions: `app/build.gradle.kts`, root Gradle fil
 | Area | Current architecture |
 | --- | --- |
 | Android | minSdk 26, targetSdk 34, compile SDK 37.1; JDK 17 |
-| UI | Kotlin, Jetpack Compose, Material 3 Expressive, Liquid Glass |
+| UI | Kotlin, Jetpack Compose, Material 3 Expressive, local glass |
 | Capture / playback | CameraX, AndroidX Media3 |
 | Network | OkHttp, Gson, Firestore REST and full Protobuf/gRPC Listen |
 | Local storage | Room / SQLite, account-scoped preferences, disk and memory image cache |
@@ -66,7 +66,7 @@ Main paths (relative to `app/src/main/java/com/locket/app/`):
 | `core/database/`, `core/storage/` | Room database, account cache, preferences |
 | `core/model/`, `core/media/`, `core/common/` | Shared models (including caption overlay/upload models), photo/video preparation and image requests, shared helpers |
 | `core/nativebridge/RustLocketXCore.kt` | Kotlin/native boundary |
-| `designsystem/` | Theme, components, motion, Liquid Glass, ambient palette, icons |
+| `designsystem/` | Theme, components, motion, local glass, ambient palette, icons |
 | `feature/` | auth, camera, capture, moment, caption, upload, feed, chat, history, rollcall, streak, friends, profile, settings |
 | `feature/upload/UploadCoordinator.kt` | Durable upload queue, journal restore, retry/discard, upload previews |
 | `feature/feed/MomentIndex.kt`, `MomentDelta.kt`, `MomentPrefetchPlan.kt` | Incremental indexes, deltas and prefetch |
@@ -126,7 +126,7 @@ Primary files: `feature/camera/CameraScreen.kt`, `feature/capture/MomentReviewSl
 
 ## 7. UI, navigation and interaction contracts
 
-- The fixed dark palette, portrait layout, Liquid Glass tabs and shallow route state are product choices. Material 3 supplies controls and semantic theme roles. Preserve the measured spacing and corner radii, including values outside an 8 dp grid.
+- The fixed dark palette, portrait layout, local glass tabs and shallow route state are product choices. Material 3 supplies controls and semantic theme roles. Preserve the measured spacing and corner radii, including values outside an 8 dp grid.
 - Retain the existing route timings and selective springs. Compose transitions follow system animator scale. Gate decorative frame loops separately where Compose does not apply that scale.
 
 - Keep one persistent `LocketXScaffold` in `MainActivity` for Camera, Feed, Grid, History and Chat. Shared top/bottom/overlay slots must remain outside changing pager content. Grid is content-only.
@@ -134,13 +134,13 @@ Primary files: `feature/camera/CameraScreen.kt`, `feature/capture/MomentReviewSl
 - Home camera: leading horn opens Rollcall. Photo viewer: hide the leading Back/horn action and preserve the centered title with an equal-size empty slot. Enter the grid using its bottom action. Grid: leading Back returns to Home camera; opening a photo or returning to the previously viewed photo through other intended actions must retain its own semantics.
 - Friends is a standalone full-screen scrollable page with `LocketXBackButton`, no drag handle and no bottom Close button. Keep lazy list behavior and a stable header.
 - Use canonical `LocketXTopBar`, `LocketXBackButton`, `FeedBottomBar`, `LocketXProfileAvatar`, `FeedFriendPopup` and shared caption/avatar/error components. Do not duplicate the whole header just to reuse a button.
-- Preserve the upstream Liquid Glass 1.0.0 Calm navigation material and its held-lens drag/release behavior. Keep the 54 dp bar, 4 dp content padding and 4 dp pill inset unless the owner requests a design change. Side buttons use the same optical preset with restrained illumination, not selector drag.
+- Keep bottom navigation in Compose with the local glass surface. Preserve tap, Home reselect and held selector drag/release. Keep the 54 dp bar, 4 dp content padding and 4 dp pill inset.
 - Keep the selector on the committed route, not a transient pager index. Use alpha-only Fade Through for fixed-size icon changes and the established 85–100% scale/fade for appearing or disappearing chrome. No extra spring, bounce, haptics, window scaling or overscroll stretch.
-- Regression guard for Grid/Share: Liquid Glass 1.0.0 ordinary glassEffect entries render in a separate overlay and ignore ancestor alpha; scaling their ancestor can also clip the circle. Compose these side actions directly in GlassOverlay, retain the 54 dp surface and original hit target, reserve 8 dp around it for optical outsets, and apply the header fade/scale to the padded drawing layer. Do not change the central bar. Verify the full lower arc and opacity at intermediate swipe positions in both directions on a device.
+- Keep Grid and Share in the navigation row with a 54 dp circle centered in a 70 dp slot. Apply the header fade/scale to the padded layer. Verify the full lower arc and opacity during swipes in both directions.
 - Do not force 120 Hz, a fixed refresh rate or a display mode.
 - Preserve image aspect ratios, caption styling, animation timing, keyboard behavior, selection state and scroll anchors. Avoid whole-screen recomposition from frame-by-frame motion; defer rapidly changing progress to drawing/graphics layers.
 - Sunghyun Sans is the reference for UI typography and spacing. Preserve its nominal sizes, line-height ratios and layouts across the other selectable fonts. Fit compact labels to available width with bounded sizing, not global font shrinking or forced wrapping; allow long user content and explanatory text to wrap naturally. Verify all four fonts with Vietnamese diacritics and system font scaling on narrow screens.
-- Use the verified Android LocketX static palette in `Color.kt` for shared surfaces and controls (2.4.1; older chat alpha where explicitly documented). Keep custom themes, image/avatar-derived ambient tint, Liquid Glass optics, caption presets and geometry separate. Do not restore baseline Material purple or globally remap colors. Preserve contrast and the press-feedback regression guard.
+- Use the verified Android LocketX static palette in `Color.kt` for shared surfaces and controls (2.4.1; older chat alpha where explicitly documented). Keep custom themes, image/avatar-derived ambient tint, local glass optics, caption presets and geometry separate. Do not restore baseline Material purple or globally remap colors. Preserve contrast and the press-feedback regression guard.
 - Use real semantic color pairs for foreground/background. Error banners must use a readable opaque surface, explicit matching text/icon colors, readable expanded diagnostic text and contrast-aware actions. Preserve retry, copy and swipe-up dismissal; redact sensitive data.
 - Reuse avatar fallback across app and widget. Derive up to two Unicode-aware initials from actual names, uppercase initials without changing the displayed name or losing diacritics, handle single-word/single-character names and use a safe fallback if no usable letters exist. Do not invent an avatar image.
 - Do not hardcode personal names or sample records into production UI.
@@ -150,7 +150,7 @@ Primary files: `feature/camera/CameraScreen.kt`, `feature/capture/MomentReviewSl
 - Never allow a default rectangular ripple, pressed-state overlay or focus/hover highlight to spill outside the visible shape of a custom control. In particular, a circular icon/avatar with a separate text label must never flash a rectangular background over the entire Column or Row.
 - Keep the existing layout, dimensions, spacing, typography, colors, selected borders and full touch target (including the label). Do not move the click handler to the smaller icon just to hide a ripple.
 - For composite icon/label controls, share a remembered MutableInteractionSource between the outer clickable/selectable (indication = null) and the visible inner surface. Reuse Modifier.locketXPressScale(interaction) from LocketXMotion.kt for restrained 100% → 96% → 100% draw-layer feedback. Preserve existing selection animations and avoid stacking duplicate press animations.
-- If ripple is appropriate for a visibly shaped control, clip to its actual CircleShape or rounded shape before clickable/selectable/combinedClickable; clipping a child does not constrain its parent's indication. Keep intentional list-row feedback and existing Liquid Glass gestures/material unchanged. Never disable ripple globally.
+- If ripple is appropriate for a visibly shaped control, clip to its actual CircleShape or rounded shape before clickable/selectable/combinedClickable; clipping a child does not constrain its parent's indication. Keep intentional list-row feedback and existing local glass gestures/material unchanged. Never disable ripple globally.
 - Preserve accessibility roles, selected/enabled semantics, click labels, keyboard/focus accessibility, long-press callbacks, and scroll/gesture cancellation. Do not replace semantic click modifiers with raw pointer handlers merely to suppress ripple.
 - Review every new or modified clickable, combinedClickable, selectable, toggleable, or custom press indication for modifier ordering and matching visible bounds. Regression examples: CameraCircleOption (filters, adjustments, effects, timer), recipient avatars, share actions, appearance previews, camera gallery/flip/history, Photobooth, chat bubbles and camera engine options.
 - On device, verify tap, held press, release, drag cancellation, label taps and disabled/selected states. No rectangular flash, clipped content, changed idle appearance or smaller hit target. A source review or successful build alone does not prove this visual regression is resolved.

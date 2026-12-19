@@ -40,7 +40,7 @@ Automatic update checks are Release-only. Dev and Release use the same repositor
 - CameraX photo/video capture, instant preview, adaptive WebP and gallery import.
 - Moments, photo grid, captions, reactions, memories, Rollcall and Rewind.
 - Friends, group chats, Firestore realtime and configurable home-screen widgets.
-- Liquid Glass navigation, Mod Center, camera settings and font customization.
+- Compose glass navigation, Mod Center, camera settings and font customization.
 - Kotlin + Rust/JNI, Room/SQLite, Coil, Media3, R8 and baseline profile.
 - Rust pixel kernel for the photo editor and effects, typed JSON parsing,
   adaptive WebP quality prediction and lifecycle-aware UI state.

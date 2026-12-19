@@ -1,92 +1,57 @@
 package com.locket.app.designsystem.glass
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.wexpa.liquidglass.GlassTabBarStyle
-import com.wexpa.liquidglass.Glass
-import com.wexpa.liquidglass.GlassInteraction
-import com.locket.app.core.model.Moment
 import com.locket.app.designsystem.theme.LocketXBlack
 import com.locket.app.designsystem.theme.ambientOverlayColor
 import com.locket.app.designsystem.theme.cameraChromeTint
 import com.locket.app.designsystem.theme.momentChromeTint
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
-// One optical preset for the entire bottom navigation group.
-private val navigationStyle = GlassTabBarStyle.Calm(true).copy(
-    height = 54.dp, contentPadding = 4.dp, pillInset = 4.dp
-)
+private val inset = 4.dp
 
-// Use exactly the central bar's optical material and directional lighting.
-// Auxiliary actions get a restrained touch glow, without moving their bounds
-// or acting as draggable tab selectors.
-private fun ambientNavigationStyle(base: Color?, strongAmbientTint: Boolean, cameraChrome: Boolean = false): GlassTabBarStyle {
-    val resolvedBase = base ?: LocketXBlack
-    val bar = navigationStyle.bar
-    val pill = navigationStyle.pill
-    val restingBar = bar.copy(
-        tint = if (cameraChrome) cameraChromeTint(resolvedBase, lift = 0.12f, alpha = 0.80f)
-            else ambientOverlayColor(resolvedBase, bar.tint, lift = 0.055f).copy(alpha = bar.tint.alpha),
-        tintLift = bar.tintLift * 0.30f,
-        specular = bar.specular * 0.30f,
-        edgeLight = bar.edgeLight * 0.30f,
-        fresnel = bar.fresnel * 0.30f,
-        bevel = bar.bevel * 0.35f,
-        capFold = bar.capFold * 0.30f
-    )
-    val restingPill = pill.copy(
-        tint = if (cameraChrome) cameraChromeTint(resolvedBase, lift = 0.20f, alpha = 0.85f)
-            else lerp(pill.tint, resolvedBase.copy(alpha = pill.tint.alpha), 0.40f),
-        tintLift = 0f
-    )
-    // Moment already has its own ambient lift. Preserve the existing flat
-    // resting material there; keep Calm geometry, lighting and held-lens gestures.
-    return navigationStyle.copy(
-        bar = if (strongAmbientTint) restingBar.copy(
-            tint = momentChromeTint(resolvedBase, bar.tint, alpha = 0.80f, lift = 0.055f),
-            tintLift = 0f,
-            specular = 0f,
-            edgeLight = 0f,
-            fresnel = 0f,
-            bevel = 0.dp,
-            capFold = 0f,
-            contactShadow = 0f,
-            innerShadow = 0f
-        ) else restingBar,
-        pill = restingPill
-    )
+internal fun Modifier.navigationSurface(
+    base: Color?,
+    strongAmbientTint: Boolean,
+    cameraChrome: Boolean = false
+): Modifier {
+    val color = base ?: LocketXBlack
+    val tint = when {
+        strongAmbientTint -> momentChromeTint(color, LocketXBlack, alpha = 0.80f, lift = 0.055f)
+        cameraChrome -> cameraChromeTint(color, lift = 0.12f, alpha = 0.80f)
+        else -> ambientOverlayColor(color, LocketXBlack, lift = 0.055f).copy(alpha = 0.84f)
+    }
+    val surface = clip(CircleShape).background(tint)
+    if (strongAmbientTint) return surface
+    return surface.border(0.75.dp, Brush.verticalGradient(
+        listOf(Color(0x26FFFFFF), Color(0x08FFFFFF), Color(0x14FFFFFF))
+    ), CircleShape)
 }
 
-@Composable
-internal fun rememberLocketXSideNavigationGlass(base: Color?, strongAmbientTint: Boolean = false): Glass = remember(base, strongAmbientTint) {
-    val style = ambientNavigationStyle(base, strongAmbientTint)
-    Glass(style = style.bar, light = style.light).interactive(response = GlassInteraction.Calm.copy(
-        pressScale = 1f, pressGrowth = 0.dp, gel = false, pull = false
-    ))
-}
-
-/** TKB SV's upstream Liquid Glass pipeline, with LocketX's background unchanged. */
-@Composable
-internal fun LocketXNavigationGlassTheme(
-    background: Color = LocketXBlack,
-    content: @Composable () -> Unit
-) {
-    // Match TKB's full-resolution recording and default optical settings.
-    com.wexpa.liquidglass.LiquidGlassTheme(
-        dark = true, background = background, content = content
-    )
-}
-
-/** Calm geometry, refraction, selector and gestures with a toned moment surface.
- * Item content and color remain owned by the caller.
- */
 @Composable
 internal fun LocketXGlassTabBar(
     itemCount: Int,
@@ -98,21 +63,89 @@ internal fun LocketXGlassTabBar(
     cameraChrome: Boolean = false,
     item: @Composable (index: Int, isSelected: Boolean) -> Unit
 ) {
-    val style = remember(ambientBase, strongAmbientTint, cameraChrome) {
-        ambientNavigationStyle(ambientBase, strongAmbientTint, cameraChrome)
+    val base = ambientBase ?: LocketXBlack
+    val pill = if (cameraChrome) cameraChromeTint(base, lift = 0.20f, alpha = 0.85f)
+        else lerp(base, Color.White, 0.18f).copy(alpha = 0.78f)
+    val select by rememberUpdatedState(onSelected)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var held by remember { mutableStateOf<Float?>(null) }
+    val position = animateFloatAsState(
+        held ?: selectedIndex.toFloat(), tween(if (held == null) 180 else 60),
+        label = "navigation selector"
+    )
+    Box(
+        modifier.height(54.dp).navigationSurface(base, strongAmbientTint, cameraChrome)
+            .selectableGroup()
+            .pointerInput(itemCount, rtl) {
+                // Leave taps (including Home reselect) to selectable. Claim only
+                // horizontal drags before a child can commit its original tab.
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                    val width = size.width.coerceAtLeast(1)
+                    val cell = width.toFloat() / itemCount
+                    fun indexAt(x: Float): Float {
+                        val relative = if (rtl) width - x else x
+                        return (relative / cell - 0.5f).coerceIn(0f, itemCount - 1f)
+                    }
+                    val slop = viewConfiguration.touchSlop
+                    held = indexAt(down.position.x).roundToInt().toFloat()
+                    var dragging = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.singleOrNull() ?: break
+                            if (change.id != down.id || change.isConsumed) break
+                            val point = change.position
+                            val delta = point - down.position
+                            if (point.y < -slop || point.y > size.height + slop) break
+                            if (!dragging && abs(delta.x) > slop && abs(delta.x) > abs(delta.y)) {
+                                dragging = true
+                            }
+                            if (dragging) {
+                                change.consume()
+                                held = indexAt(point.x)
+                            }
+                            if (!change.pressed) {
+                                if (dragging && point.x in 0f..size.width.toFloat() &&
+                                    point.y in 0f..size.height.toFloat()) {
+                                    select(indexAt(point.x).roundToInt())
+                                }
+                                break
+                            }
+                        }
+                    } finally {
+                        held = null
+                    }
+                }
+            }
+    ) {
+        Box(Modifier.fillMaxSize().padding(inset)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(1f / itemCount)
+                .graphicsLayer {
+                    translationX = size.width * position.value * (if (rtl) -1f else 1f)
+                }
+                .background(pill, CircleShape)
+                .border(0.75.dp, Color.White.copy(alpha = if (held != null) 0.24f else 0.11f), CircleShape))
+        }
+        Row(Modifier.fillMaxSize()) {
+            repeat(itemCount) { index ->
+                val selected = index == selectedIndex
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().selectable(
+                        selected = selected,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { select(index) }
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Align content with the inset selector while keeping the edges tappable.
+                    Box(Modifier.offset(x = inset * (1f - (2 * index + 1f) / itemCount))) {
+                        item(index, selected)
+                    }
+                }
+            }
+        }
     }
-    CompositionLocalProvider(LocalHapticFeedback provides SilentHapticFeedback) {
-        com.wexpa.liquidglass.GlassTabBar(
-            itemCount = itemCount,
-            selectedIndex = selectedIndex,
-            onSelected = onSelected,
-            modifier = modifier,
-            style = style,
-            item = item
-        )
-    }
-}
-
-private object SilentHapticFeedback : HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }

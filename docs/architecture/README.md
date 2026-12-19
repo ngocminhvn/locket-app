@@ -11,7 +11,7 @@ constructor injection where a component needs collaborators.
 | --- | --- |
 | `app/` | Application entry points that are not a feature: root navigation (`RootNavigation`), session/account state, the `LocketXViewModel` facade. |
 | `core/` | Shared infrastructure with no feature knowledge: network transport and API groups, Room database, storage/session persistence, models, media encoding, the Rust JNI bridge, common helpers. |
-| `designsystem/` | Theme, shared components, motion, Liquid Glass, ambient palette, icons. No business logic and no network requests. |
+| `designsystem/` | Theme, shared components, motion, local glass surfaces, ambient palette, icons. No business logic and no network requests. |
 | `feature/` | One package per product feature: auth, camera, capture, moment, caption, upload, feed, chat, history, rollcall, streak, friends, profile, settings. |
 | `integration/` | Android-platform integrations: home-screen widget, push notifications, in-app update. |
 
