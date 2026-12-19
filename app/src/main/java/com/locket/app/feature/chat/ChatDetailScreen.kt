@@ -19,13 +19,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -56,14 +53,11 @@ import com.locket.app.designsystem.ambient.chatComposerTintBrush
 import com.locket.app.designsystem.ambient.chatRoutePalette
 import com.locket.app.designsystem.ambient.chatTintChrome
 import com.locket.app.designsystem.ambient.rememberChatAvatarTint
-import com.locket.app.designsystem.components.MediaAsyncImage
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.rememberLiveHeadMotion
 import com.locket.app.designsystem.theme.LocketXChatSent
 import com.locket.app.designsystem.theme.LocketXSheetSurface
 import com.locket.app.designsystem.theme.LocketXTextDim
-import com.locket.app.core.media.PhotoRequestPurpose
-import com.locket.app.core.media.photoRequest
 import com.locket.app.feature.moment.MomentCaption
 import com.locket.app.feature.moment.MomentEmojiSheet
 import androidx.compose.runtime.getValue
@@ -347,31 +341,15 @@ fun ChatDetailScreen(
                                             modifier = Modifier.widthIn(max = momentCardWidth).fillMaxWidth(),
                                             onReactionClick = { openMessageMenu(msg) }
                                         ) {
-                                            BoxWithConstraints(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(1.0f)
-                                                    .onGloballyPositioned { if (msg.text.isBlank()) messageBounds[msg.id] = it.boundsInRoot() }
-                                                    .clip(RoundedCornerShape(38.dp))
-                                                    .background(LocketXSheetSurface)
-                                                    .combinedClickable(
-                                                        onClick = {},
-                                                        onLongClick = { openMessageMenu(msg) }
-                                                    )
+                                            ChatPhotoCard(
+                                                url = msg.thumbnailUrl,
+                                                modifier = Modifier.fillMaxWidth().onGloballyPositioned {
+                                                    if (msg.text.isBlank()) messageBounds[msg.id] = it.boundsInRoot()
+                                                },
+                                                radius = 38.dp,
+                                                background = LocketXSheetSurface,
+                                                onLongClick = { openMessageMenu(msg) }
                                             ) {
-                                                val url = msg.thumbnailUrl
-                                                val imagePx = constraints.maxWidth.takeIf { constraints.hasBoundedWidth }
-                                                    ?: context.resources.displayMetrics.widthPixels
-                                                val request = remember(context, url, imagePx) {
-                                                    photoRequest(context, url, imagePx, PhotoRequestPurpose.Ui).build()
-                                                }
-                                                MediaAsyncImage(
-                                                    model = request,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    contentScale = ContentScale.Crop
-                                                )
-
                                                 val cold = msg.replyMomentUid?.let { cachedAttachments[it] }
                                                 val attachment = remember(attachmentIndex, msg.replyMomentUid, msg.thumbnailUrl, cold) {
                                                     attachmentIndex.resolve(msg.replyMomentUid, msg.thumbnailUrl, cold)
