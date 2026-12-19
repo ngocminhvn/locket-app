@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -145,12 +146,16 @@ internal fun CameraSettingsDialog(onClose: () -> Unit) {
     val stabilizationSupported = if (native) nativeSupport?.stabilization else caps?.stabilization
     val effectiveExtension = if (native && nativeSupport?.extensions?.contains(settings.extension) != true)
         ExtensionMode.NONE else settings.extension
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val maxPanelHeight = if (screenHeight < 480.dp) screenHeight * 0.9f
+        else minOf(600.dp, screenHeight * 0.72f)
     LocketXDialog(
+        panelModifier = Modifier.heightIn(max = maxPanelHeight),
         onDismissRequest = onClose,
         title = { Text("Cài đặt Camera", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 CameraEngineOptions(settings.engine) {
                     save(settings.copy(engine = it))
                 }
@@ -229,7 +234,10 @@ internal fun CameraEngineOptions(
 
 @Composable
 internal fun CameraOption(title: String, subtitle: String?, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = if (subtitle == null) 0.dp else 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, color = if (enabled) Color.White else LocketXTextDim, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (subtitle != null) Text(subtitle, color = LocketXTextDim, fontSize = 12.sp, lineHeight = 16.sp)

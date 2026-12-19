@@ -500,6 +500,7 @@ class LocketXViewModel(
     internal val ownBirthdayLock = Mutex()
     internal var ownBirthdayRetry: Pair<String, Long>? = null
 
+    internal val avatarEditLock = Mutex()
     internal var ownAvatarJob: Job? = null
     internal var ownAvatarJobSource: Pair<AvatarProfiles.Account, String>? = null
 

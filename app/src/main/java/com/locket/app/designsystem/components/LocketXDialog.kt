@@ -2,6 +2,7 @@ package com.locket.app.designsystem.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -41,6 +43,36 @@ private val Muted = Color(0xFFB8B9BF)
 internal val LocalInLocketXDialog = staticCompositionLocalOf { false }
 
 @Composable
+private fun DialogFrame(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        val dismiss by rememberUpdatedState(onDismissRequest)
+        Box(Modifier.fillMaxSize()) {
+            // The window fills the screen. Only taps behind the Surface should dismiss it.
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                detectTapGestures { dismiss() }
+            })
+
+            // Keep the panel centered even if system bar insets arrive after the first frame.
+            val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            val padding = bars.asPaddingValues()
+            val clearance = maxOf(padding.calculateTopPadding(), padding.calculateBottomPadding())
+            val vertical = PaddingValues(vertical = clearance)
+            Box(
+                modifier = Modifier.fillMaxSize()
+                    .windowInsetsPadding(bars.only(WindowInsetsSides.Horizontal))
+                    .padding(vertical)
+                    .consumeWindowInsets(vertical)
+                    .imePadding(),
+                contentAlignment = Alignment.Center
+            ) { content() }
+        }
+    }
+}
+
+@Composable
 internal fun LocketXDialog(
     onDismissRequest: () -> Unit,
     title: @Composable () -> Unit,
@@ -49,12 +81,13 @@ internal fun LocketXDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     extraButton: (@Composable () -> Unit)? = null,
     showClose: Boolean = false,
-    stackActions: Boolean = false
+    stackActions: Boolean = false,
+    panelModifier: Modifier = Modifier
 ) {
-    Dialog(onDismissRequest = onDismissRequest, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    DialogFrame(onDismissRequest) {
         val entry = rememberLocketXPopupEntrance()
         Surface(
-            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(0.88f).graphicsLayer {
+            modifier = panelModifier.widthIn(max = 460.dp).fillMaxWidth(0.88f).graphicsLayer {
                 alpha = entry.value
                 scaleX = 0.95f + 0.05f * entry.value
                 scaleY = scaleX

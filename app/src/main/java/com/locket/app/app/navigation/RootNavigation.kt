@@ -841,7 +841,7 @@ LocketXTheme {
                             LocketXTopBar(
                                 title = if (!feedChrome) "${friends.size} Bạn bè"
                                     else if (selectedFriend?.uid == profile.uid) "Bạn"
-                                    else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
+                                    else selectedFriend?.displayName?.trim()?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                                 showDropdownArrow = feedChrome,
                                 showLeadingAction = true,
                                 onLeadingBack = if (homeGridShown) { {

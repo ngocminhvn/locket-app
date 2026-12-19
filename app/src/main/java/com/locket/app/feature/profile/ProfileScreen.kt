@@ -65,7 +65,8 @@ import com.locket.app.app.LocketXViewModel
 import com.locket.app.app.session.logout
 import com.locket.app.core.network.changeProfileInfo
 import com.locket.app.core.network.fetchBlockedUsers
-import com.locket.app.core.network.uploadProfilePicture
+import com.locket.app.designsystem.components.DialogAction
+import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.AvatarAsyncImage
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.theme.LocketXAvatarBg
@@ -97,12 +98,13 @@ fun ProfileScreen(
     var showAppInfo by remember { mutableStateOf(false) }
     var showBlockedUsers by remember { mutableStateOf(false) }
     var showEditNameDialog by remember { mutableStateOf(false) }
-    var isUploadingAvatar by remember { mutableStateOf(false) }
     var showChangePassword by remember { mutableStateOf(false) }
     var joinedLabel by remember { mutableStateOf<String?>(null) }
     var appearanceSheet by remember { mutableStateOf<String?>(null) }
 
     val user by viewModel.currentUser.collectAsStateWithLifecycle()
+    var editingAvatar by remember(user.uid) { mutableStateOf(false) }
+    var confirmRemoval by remember(user.uid, user.profilePictureUrl) { mutableStateOf(false) }
     var showAvatarSources by remember(user.uid) { mutableStateOf(false) }
     var pendingOwner by rememberSaveable { mutableStateOf<String?>(null) }
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -110,11 +112,11 @@ fun ProfileScreen(
     fun acceptAvatar(uri: Uri?, capture: File? = null) {
         val owner = pendingOwner
         pendingOwner = null
-        if (uri == null || isUploadingAvatar || owner.isNullOrBlank() || viewModel.currentUser.value.uid != owner) {
+        if (uri == null || editingAvatar || owner.isNullOrBlank() || viewModel.currentUser.value.uid != owner) {
             capture?.delete()
             return
         }
-        isUploadingAvatar = true
+        editingAvatar = true
         scope.launch {
             val bytes = withContext(Dispatchers.IO) {
                 try {
@@ -140,22 +142,22 @@ fun ProfileScreen(
                 }
             }
             if (viewModel.currentUser.value.uid != owner) {
-                isUploadingAvatar = false
+                editingAvatar = false
                 return@launch
             }
             if (bytes == null) {
-                isUploadingAvatar = false
+                editingAvatar = false
                 com.locket.app.designsystem.components.reportFailure("Không đọc được ảnh đã chọn")
                 return@launch
             }
             viewModel.updateProfilePicture(
                 imageBytes = bytes,
                 onSuccess = {
-                    isUploadingAvatar = false
+                    editingAvatar = false
                     Toast.makeText(context, "Đã đổi ảnh đại diện", Toast.LENGTH_SHORT).show()
                 },
                 onError = { err ->
-                    isUploadingAvatar = false
+                    editingAvatar = false
                     com.locket.app.designsystem.components.reportFailure("Lỗi: $err")
                 }
             )
@@ -229,7 +231,7 @@ fun ProfileScreen(
                     Box(
                         modifier = Modifier.fillMaxSize().clip(CircleShape)
                             .combinedClickable(
-                                enabled = !isUploadingAvatar,
+                                enabled = !editingAvatar,
                                 onClick = {},
                                 onLongClickLabel = "Đổi ảnh đại diện",
                                 onLongClick = { showAvatarSources = true }
@@ -265,11 +267,7 @@ fun ProfileScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = when {
-                    isUploadingAvatar -> "Đang tải ảnh lên..."
-                    joinedLabel != null -> "Tham gia từ $joinedLabel"
-                    else -> ""
-                },
+                text = joinedLabel?.let { "Tham gia từ $it" }.orEmpty(),
                 color = LocketXYellow,
                 style = profileTextStyle(14.sp, 18.sp, FontWeight.SemiBold)
             )
@@ -459,6 +457,7 @@ fun ProfileScreen(
         if (showAvatarSources) {
             AvatarSourceSheet(
                 dismiss = { showAvatarSources = false },
+                remove = if (user.profilePictureUrl.isBlank()) null else ({ confirmRemoval = true }),
                 gallery = {
                     pendingOwner = user.uid
                     try {
@@ -475,6 +474,26 @@ fun ProfileScreen(
                     } else {
                         cameraPermission.launch(Manifest.permission.CAMERA)
                     }
+                }
+            )
+        }
+
+        if (confirmRemoval) {
+            val owner = user.uid
+            val photo = user.profilePictureUrl
+            LocketXDialog(
+                onDismissRequest = { confirmRemoval = false },
+                title = { Text("Xóa ảnh hồ sơ?") },
+                dismissButton = { DialogAction(secondary = true, onClick = { confirmRemoval = false }) { Text("Hủy") } },
+                confirmButton = {
+                    DialogAction(destructive = true, enabled = !editingAvatar, onClick = {
+                        confirmRemoval = false
+                        editingAvatar = true
+                        viewModel.removeOwnPhoto(owner, photo) { error ->
+                            editingAvatar = false
+                            if (error != null) reportFailure(error)
+                        }
+                    }) { Text("Xóa") }
                 }
             )
         }
@@ -518,7 +537,9 @@ private fun formatJoinedLabel(joinedAtMs: Long?): String? = joinedAtMs?.let { ms
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AvatarSourceSheet(dismiss: () -> Unit, gallery: () -> Unit, camera: () -> Unit) {
+private fun AvatarSourceSheet(
+    dismiss: () -> Unit, gallery: () -> Unit, camera: () -> Unit, remove: (() -> Unit)?
+) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val close = rememberLocketXSheetExit(state)
     val base = LocalAvatarFallbackBackground.current
@@ -531,7 +552,6 @@ private fun AvatarSourceSheet(dismiss: () -> Unit, gallery: () -> Unit, camera: 
         containerColor = ambientOverlayColor(base, LocketXSheetBg, 0.05f)
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
-            HorizontalDivider(color = divider)
             AvatarSourceRow("Chọn từ thư viện") {
                 close {
                     dismiss()
@@ -542,6 +562,14 @@ private fun AvatarSourceSheet(dismiss: () -> Unit, gallery: () -> Unit, camera: 
                 close {
                     dismiss()
                     camera()
+                }
+            }
+            if (remove != null) {
+                AvatarSourceRow("Xóa ảnh hồ sơ", Color(0xFFFF534A)) {
+                    close {
+                        dismiss()
+                        remove()
+                    }
                 }
             }
             HorizontalDivider(color = divider)

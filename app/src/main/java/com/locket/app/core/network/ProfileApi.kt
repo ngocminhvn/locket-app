@@ -3,6 +3,8 @@ package com.locket.app.core.network
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -410,16 +412,86 @@ internal suspend fun LocketXApiClient.changeProfileInfo(firstName: String, lastN
  * Doi anh dai dien (buoc 2): changeProfileInfo {profile_picture_url} —
  * callsite goc ~1336449, sau khi upload xong lay downloadURL.
  */
-internal suspend fun LocketXApiClient.changeProfilePictureUrl(pictureUrl: String): Result<Boolean> = withContext(Dispatchers.IO) {
+internal fun profilePicturePayload(pictureUrl: String?): JsonObject {
+    val data = JsonObject().apply {
+        if (pictureUrl == null) add("profile_picture_url", JsonNull.INSTANCE)
+        else addProperty("profile_picture_url", pictureUrl)
+    }
+    return JsonObject().apply { add("data", data) }
+}
+
+internal suspend fun LocketXApiClient.changeProfilePictureUrl(
+    owner: String, pictureUrl: String?
+): Result<Boolean> = withContext(Dispatchers.IO) {
     try {
-        val payload = JsonObject().apply {
-            add("data", JsonObject().apply {
-                addProperty("profile_picture_url", pictureUrl)
-            })
-        }
-        val resp = callEndpoint("changeProfileInfo", payload)
+        val payload = profilePicturePayload(pictureUrl)
+        val resp = callEndpoint("changeProfileInfo", payload, expectedOwner = owner)
         if (callableSuccess(resp)) Result.success(true)
         else Result.failure(Exception(callableError(resp, "Lỗi đổi ảnh đại diện")))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+// Never send a DELETE to a profile-supplied URL. Rebuild it from an exact object allowlist.
+internal fun ownedAvatarObject(owner: String, url: String): String? {
+    if (!owner.matches(Regex("[A-Za-z0-9_-]+"))) return null
+    val bucket = LocketXApiClient.STORAGE_BUCKET
+    val base = "https://firebasestorage.googleapis.com/v0/b/$bucket/o/"
+    val source = url.substringBefore('?')
+    for (ext in listOf("jpg", "jpeg", "webp")) {
+        val path = "users/$owner/public/profile_pic.$ext"
+        val target = base + path.replace("/", "%2F")
+        if (source.replace("%2f", "%2F") == target || source == base + path ||
+            source == "gs://$bucket/$path") return target
+    }
+    return null
+}
+
+private suspend fun LocketXApiClient.readOwnPhoto(owner: String): String? {
+    val token = getToken()
+    check(getUid() == owner && !token.isNullOrBlank()) { "Phiên đăng nhập đã thay đổi" }
+    val request = Request.Builder().url("${LocketXApiClient.FIRESTORE_BASE_URL}/users/$owner")
+        .header("Authorization", "Bearer $token").build()
+    return awaitHttp(request, client) { response ->
+        check(response.isSuccessful) { "Không đọc được hồ sơ" }
+        val doc = gson.fromJson(response.body?.string(), JsonObject::class.java)
+        val field = asObj(asObj(doc, "fields"), "profile_picture_url")
+            ?: error("Thiếu dữ liệu ảnh hồ sơ")
+        // Missing fields, empty strings and malformed values are not proof of deletion.
+        if (field.size() == 1 && field.has("nullValue") && field["nullValue"].isJsonNull) null
+        else field["stringValue"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.takeIf { it.isNotBlank() } ?: error("Dữ liệu ảnh hồ sơ không hợp lệ")
+    }
+}
+
+// A successful result means the profile was cleared. The Boolean reports Storage cleanup.
+internal suspend fun LocketXApiClient.removeProfilePicture(
+    owner: String, expectedUrl: String
+): Result<Boolean> = withContext(Dispatchers.IO) {
+    try {
+        check(owner.isNotBlank() && getUid() == owner && ensureFreshToken()) { "Chưa đăng nhập" }
+        val old = readOwnPhoto(owner)
+        if (old == null) return@withContext Result.success(true)
+        check(old == expectedUrl) { "Ảnh đã thay đổi. Hãy mở lại hồ sơ." }
+        changeProfilePictureUrl(owner, null).getOrThrow()
+        check(readOwnPhoto(owner) == null) { "Ảnh hồ sơ chưa được xóa" }
+        val target = ownedAvatarObject(owner, old) ?: return@withContext Result.success(false)
+        val token = getToken()
+        check(getUid() == owner && !token.isNullOrBlank()) { "Phiên đăng nhập đã thay đổi" }
+        ensureActive()
+        val request = Request.Builder().url(target).header("Authorization", "Bearer $token")
+            .delete().build()
+        val cleaned = try {
+            awaitHttp(request, nonReplayClient) { it.isSuccessful || it.code == 404 }
+        } catch (e: java.io.IOException) {
+            false
+        }
+        Result.success(cleaned)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.failure(e)
     }

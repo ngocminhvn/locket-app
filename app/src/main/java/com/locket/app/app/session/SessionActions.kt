@@ -39,7 +39,7 @@ import com.locket.app.feature.feed.restoreDeletedMomentIds
 import com.locket.app.feature.feed.startFeedListener
 import com.locket.app.feature.friends.refreshFriendsNow
 import com.locket.app.feature.friends.startSocialListeners
-import com.locket.app.feature.profile.mergeProfileBirthday
+import com.locket.app.feature.profile.mergeFetchedProfile
 import com.locket.app.feature.profile.refreshOwnAvatar
 import com.locket.app.feature.streak.refreshDisplayStreak
 import com.locket.app.integration.push.ActivePushChat
@@ -177,10 +177,10 @@ internal fun LocketXViewModel.syncAllData() {
                     }
                 }
                 launch {
-                    val birthdayAtStart = _currentUser.value.birthdayMdd
+                    val before = _currentUser.value
                     apiClient.fetchUserProfile(account).onSuccess { user ->
                         if (activeAccount(account)) {
-                            val merged = mergeProfileBirthday(user, birthdayAtStart)
+                            val merged = mergeFetchedProfile(user, before)
                             _currentUser.value = merged
                             sessionManager.currentUser = merged
                             refreshOwnAvatar(merged)

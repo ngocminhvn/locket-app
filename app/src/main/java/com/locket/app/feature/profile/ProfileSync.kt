@@ -21,6 +21,7 @@ import com.locket.app.core.network.fetchOwnBirthday
 import com.locket.app.core.network.fetchSharedBirthdays
 import com.locket.app.core.network.fetchUserProfile
 import com.locket.app.core.network.requestEditedPhoneCode
+import com.locket.app.core.network.removeProfilePicture
 import com.locket.app.core.network.uploadProfilePicture
 import com.locket.app.core.network.verifyEditedPhone
 import com.locket.app.integration.widget.LocketXWidgetUpdater
@@ -60,9 +61,15 @@ internal fun LocketXViewModel.publishBirthday(owner: String, mdd: Int) {
 
 // Do not let a profile response missing this optional field, or one started
 // before an edit, erase a birthday already confirmed by the server.
-internal fun LocketXViewModel.mergeProfileBirthday(user: User, birthdayAtStart: Int?): User {
-    val current = _currentUser.value.takeIf { it.uid == user.uid }?.birthdayMdd
-    return user.copy(birthdayMdd = if (current != birthdayAtStart) current else user.birthdayMdd ?: current)
+internal fun LocketXViewModel.mergeFetchedProfile(user: User, before: User): User {
+    val current = _currentUser.value.takeIf { it.uid == user.uid } ?: return user
+    // A refresh started before an edit must not restore the old avatar or birthday.
+    return user.copy(
+        birthdayMdd = if (current.birthdayMdd != before.birthdayMdd) current.birthdayMdd
+            else user.birthdayMdd ?: current.birthdayMdd,
+        profilePictureUrl = if (current.profilePictureUrl != before.profilePictureUrl)
+            current.profilePictureUrl else user.profilePictureUrl
+    )
 }
 
 internal suspend fun LocketXViewModel.readGeneralAccount(): Result<AccountDetails> {
@@ -205,10 +212,10 @@ internal fun LocketXViewModel.refreshProfileInternal(onDone: () -> Unit, forceAv
             onDone()
             return@launch
         }
-        val birthdayAtStart = _currentUser.value.birthdayMdd
+        val before = _currentUser.value
         apiClient.fetchUserProfile(uid).onSuccess { user ->
             if (activeAccount(uid)) {
-                val merged = mergeProfileBirthday(user, birthdayAtStart)
+                val merged = mergeFetchedProfile(user, before)
                 _currentUser.value = merged
                 sessionManager.currentUser = merged
                 refreshOwnAvatar(merged, forceAvatar)
@@ -242,15 +249,40 @@ internal fun LocketXViewModel.updateProfilePicture(
     onSuccess: () -> Unit = {},
     onError: (String) -> Unit = {}
 ) {
+    val owner = _currentUser.value.uid
     scope.launch {
-        val up = apiClient.uploadProfilePicture(imageBytes)
-        if (!up.success || up.downloadUrl.isNullOrBlank()) {
-            onError(up.errorMessage ?: "Lỗi tải ảnh lên")
-            return@launch
+        avatarEditLock.withLock {
+            if (!activeAccount(owner)) return@launch
+            val up = apiClient.uploadProfilePicture(imageBytes)
+            if (!activeAccount(owner)) return@launch
+            if (!up.success || up.downloadUrl.isNullOrBlank()) {
+                onError(up.errorMessage ?: "Lỗi tải ảnh lên")
+                return@launch
+            }
+            val res = apiClient.changeProfilePictureUrl(owner, up.downloadUrl)
+            if (!activeAccount(owner)) return@launch
+            if (res.isSuccess) refreshProfileInternal(onSuccess, forceAvatar = true)
+            else onError(res.exceptionOrNull()?.message ?: "Lỗi đổi ảnh đại diện")
         }
-        val res = apiClient.changeProfilePictureUrl(up.downloadUrl)
-        if (res.isSuccess) refreshProfileInternal(onSuccess, forceAvatar = true)
-        else onError(res.exceptionOrNull()?.message ?: "Lỗi đổi ảnh đại diện")
+    }
+}
+
+internal fun LocketXViewModel.removeOwnPhoto(owner: String, url: String, done: (String?) -> Unit) {
+    scope.launch {
+        avatarEditLock.withLock {
+            if (!activeAccount(owner)) return@launch
+            val result = apiClient.removeProfilePicture(owner, url)
+            if (!activeAccount(owner) || _currentUser.value.uid != owner) return@launch
+            val cleaned = result.getOrElse {
+                done("Không thể xác nhận đã xóa ảnh hồ sơ. Hãy tải lại hồ sơ.")
+                return@launch
+            }
+            val updated = _currentUser.value.copy(profilePictureUrl = "")
+            sessionManager.currentUser = updated
+            _currentUser.value = updated
+            refreshOwnAvatar(updated, force = true)
+            done(if (cleaned) null else "Đã gỡ ảnh khỏi hồ sơ nhưng chưa xóa được tệp cũ.")
+        }
     }
 }
 

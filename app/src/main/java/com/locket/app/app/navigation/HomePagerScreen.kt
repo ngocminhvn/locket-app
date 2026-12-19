@@ -556,7 +556,7 @@ internal fun HomePagerScreen(
             LocketXTopBar(
                 title = if (cameraChrome) "${friends.size} Bạn bè"
                     else if (selectedFriend?.uid == currentUser.uid) "Bạn"
-                    else selectedFriend?.displayName?.trim()?.substringAfterLast(' ')?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
+                    else selectedFriend?.displayName?.trim()?.ifBlank { "Tất cả bạn bè" } ?: "Tất cả bạn bè",
                 showDropdownArrow = !cameraChrome,
                 showLeadingAction = true,
                 avatarUrl = currentUser.profilePictureUrl,

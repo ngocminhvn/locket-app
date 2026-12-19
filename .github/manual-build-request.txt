@@ -1,2 +1,2 @@
-Build Dev: ring empty avatars except in header
-Base: 68a984967cf9ba1949e2b403a86a68007c54737a
+Build Dev: profile photo controls, dialog and sheet motion, camera settings and friend headers
+Base: e192559938a2e84427596f32daae8b846b2880ff

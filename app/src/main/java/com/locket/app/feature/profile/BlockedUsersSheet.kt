@@ -4,15 +4,15 @@ import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
 import android.widget.Toast
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextOverflow
+import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,62 +25,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.core.model.BlockedUser
-import com.locket.app.core.network.fetchBlockedUsers
 import com.locket.app.designsystem.components.AvatarAsyncImage
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.theme.LocketXAvatarBg
-import com.locket.app.designsystem.theme.LocketXRed
 import com.locket.app.designsystem.theme.LocketXSheetBg
 import com.locket.app.designsystem.theme.LocketXTextDim
 import com.locket.app.feature.friends.unblockUser
 
-/**
- * Danh sach that cac tai khoan bi chan (bottom sheet, cung kieu overlay
- * nhu QrShareBottomSheet: nen mo full man hinh + khung duoi bo tron 32dp,
- * nen 0xFF141416).
- * Nguon that: viewModel.blockedUsers — REST Firestore
- * users/{uid}/blocked_users (xem ApiClient.fetchBlockedUsers). Khong co ai
- * thi hien dong "Không có tài khoản bị chặn" dua tren du lieu that, khong
- * phai Toast gia. Moi hang co nut "Bỏ chặn" goi unblockUser that.
- */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BlockedUsersBottomSheet(
     viewModel: LocketXViewModel,
-    blockedUsers: List<com.locket.app.core.model.BlockedUser>,
+    blockedUsers: List<BlockedUser>,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var unblockingUid by remember { mutableStateOf<String?>(null) }
-    var confirmUnblock by remember { mutableStateOf<com.locket.app.core.model.BlockedUser?>(null) }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xCC000000))
-            .clickable(onClick = onDismiss),
-        contentAlignment = Alignment.BottomCenter
+    var confirmUnblock by remember { mutableStateOf<BlockedUser?>(null) }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    LocketXVerticalModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = LocketXSheetBg,
+        shape = RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.7f)
-                .clickable(enabled = false) {}
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .background(LocketXSheetBg)
-                .padding(24.dp),
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = minOf(200.dp, screenHeight * 0.32f), max = screenHeight * 0.56f)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = Modifier
-                    .size(width = 40.dp, height = 4.dp)
-                    .background(Color(0xFF48484A), RoundedCornerShape(2.dp))
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
             Text(
                 text = "Tài khoản bị chặn",
                 color = Color.White,
-                fontSize = 20.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -94,7 +73,7 @@ internal fun BlockedUsersBottomSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(blockedUsers, key = { it.uid }) { blocked ->
@@ -106,7 +85,7 @@ internal fun BlockedUsersBottomSheet(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(54.dp)
                                     .clip(CircleShape)
                                     .background(LocketXAvatarBg),
                                 contentAlignment = Alignment.Center
@@ -114,32 +93,37 @@ internal fun BlockedUsersBottomSheet(
                                 AvatarAsyncImage(blocked.avatarUrl, null, Modifier.fillMaxSize(), name = blocked.displayName.ifBlank { blocked.username }, uid = blocked.uid)
                             }
 
-                            Spacer(modifier = Modifier.width(12.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
 
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = blocked.displayName.ifBlank { blocked.username.ifBlank { blocked.uid } },
                                     color = Color.White,
                                     fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 if (blocked.username.isNotBlank()) {
                                     Text(
                                         text = "@${blocked.username}",
                                         color = LocketXTextDim,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         fontSize = 14.sp
                                     )
                                 }
                             }
 
-                            TextButton(
+                            Button(
                                 onClick = { if (unblockingUid == null) confirmUnblock = blocked },
-                                enabled = unblockingUid == null
-                            ) {
-                                Text(
-                                    if (unblockingUid == blocked.uid) "Đang bỏ chặn..." else "Bỏ chặn",
-                                    color = LocketXRed, fontWeight = FontWeight.Bold
+                                enabled = unblockingUid == null,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White.copy(alpha = 0.10f),
+                                    contentColor = Color.White.copy(alpha = 0.82f)
                                 )
+                            ) {
+                                Text("Bỏ chặn", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -168,7 +152,7 @@ internal fun BlockedUsersBottomSheet(
                                 confirmUnblock = null
                             },
                             onError = { err ->
-                                com.locket.app.designsystem.components.reportFailure("Lỗi: $err")
+                                reportFailure("Lỗi: $err")
                                 unblockingUid = null
                             }
                         )
