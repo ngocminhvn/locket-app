@@ -87,7 +87,6 @@ fun ChatDetailScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     var showQuickEmojis by remember { mutableStateOf(false) }
-    var sending by remember(friend.uid) { mutableStateOf(false) }
     var reactingTo by remember(friend.uid) { mutableStateOf<ChatMessage?>(null) }
     var menuAnchor by remember(friend.uid) { mutableStateOf<Rect?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -118,7 +117,11 @@ fun ChatDetailScreen(
     var inputMessage by remember(myUid, friend.uid) {
         mutableStateOf(draftSession.readAux(myUid, draftKey).orEmpty())
     }
+    var sending by remember(myUid, friend.uid) { mutableStateOf(false) }
+    var pendingText by remember(myUid, friend.uid) { mutableStateOf(false) }
     fun updateDraft(value: String) {
+        if (value == inputMessage) return
+        pendingText = false
         inputMessage = value
         draftSession.writeAux(myUid, draftKey, value.takeIf { it.isNotEmpty() })
     }
@@ -215,16 +218,25 @@ fun ChatDetailScreen(
     fun sendText(text: String, clearInput: Boolean = false) {
         if (text.isBlank() || sending) return
         sending = true
-        if (clearInput && inputMessage == text) updateDraft("")
+        // The outbox owns the submitted draft. Keep it visible until acknowledgement
+        // without persisting it again when the conversation is reopened.
+        pendingText = clearInput && inputMessage == text
+        if (pendingText) draftSession.writeAux(myUid, draftKey, null)
         viewModel.sendChatMessage(friend.uid, text,
             onSuccess = {
+                if (pendingText) inputMessage = ""
+                pendingText = false
                 sending = false
             },
             onError = { err ->
+                val loggedIn = viewModel.sessionManager.isLoggedIn
+                if (pendingText) {
+                    if (loggedIn) inputMessage = ""
+                    else draftSession.writeAux(myUid, draftKey, text)
+                }
+                pendingText = false
                 sending = false
-                // The failed outbox row owns its text; do not duplicate it in the composer.
-                if (!viewModel.sessionManager.isLoggedIn) {
-                    if (clearInput && inputMessage.isBlank()) updateDraft(text)
+                if (!loggedIn) {
                     com.locket.app.designsystem.components.reportFailure("Không gửi được: $err")
                 }
             })
@@ -459,7 +471,8 @@ fun ChatDetailScreen(
                         keyboardController?.hide()
                         showQuickEmojis = true
                     },
-                    sending = sending,
+                    sending = pendingText,
+                    actionsBlocked = sending,
                     background = composerBrush,
                     chrome = bottomChrome,
                     compactStyle = true,

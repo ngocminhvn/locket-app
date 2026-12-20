@@ -303,7 +303,7 @@ internal fun GroupsBrowseDialog(
         }
     }
 
-    fun send(value: String) {
+    fun send(value: String, fromComposer: Boolean = false) {
         val content = value.trim()
         if (content.isBlank() || busy) return
         if (screen == "draft") {
@@ -325,11 +325,11 @@ internal fun GroupsBrowseDialog(
         } else {
             val active = id ?: return
             busy = true
-            sendingMessage = true
+            sendingMessage = fromComposer
             scope.launch {
                 try {
                     viewModel.sendGroupText(owner, active, content).onSuccess {
-                        if (id == active && message.trim() == content) message = ""
+                        if (sendingMessage && id == active && message == value) message = ""
                     }.onFailure {
                         if (it is LocketXViewModel.GroupSendRecovery) sendRecovery = it
                         else groupFailure(it.message)
@@ -828,8 +828,11 @@ internal fun GroupsBrowseDialog(
 
                     ChatComposer(
                         value = message,
-                        onValueChange = { message = it },
-                        onSendText = { send(it) },
+                        onValueChange = {
+                            if (it != message && screen != "draft") sendingMessage = false
+                            message = it
+                        },
+                        onSendText = { send(it, fromComposer = true) },
                         onQuickEmoji = { send(it) },
                         onMoreEmojis = {
                             focusManager.clearFocus()
