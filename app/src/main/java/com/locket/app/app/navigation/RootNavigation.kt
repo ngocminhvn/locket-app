@@ -7,10 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.scaleIn
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,7 +17,6 @@ import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -473,21 +470,17 @@ LocketXTheme {
         surfaceTransition.AnimatedContent(
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
-                val duration = LocketXMicroMotion.ROUTE_VERTICAL_MS
-                // The profile avatar sits at the trailing corner of the header.
-                val avatar = TransformOrigin(0.90f, 0.09f)
-                when {
-                    targetState == "profile" ->
-                        ((scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.88f,
-                            transformOrigin = avatar) + fadeIn(tween(duration * 2 / 3))) togetherWith
-                            fadeOut(tween(1, delayMillis = duration))).apply { targetContentZIndex = 1f }
-                    initialState == "profile" ->
-                        (EnterTransition.None togetherWith
-                            (scaleOut(tween(duration, easing = FastOutSlowInEasing), targetScale = 0.88f,
-                                transformOrigin = avatar) + fadeOut(tween(duration)))).apply {
-                            targetContentZIndex = -1f
-                        }
-                    else -> locketXHorizontalRoute(targetState in listOf("friends", "login"))
+                if (targetState == "profile" || initialState == "profile") {
+                    // Move both opaque pages together, including while seeking predictive Back.
+                    val direction = if (targetState == "profile") 1 else -1
+                    val duration = LocketXMicroMotion.ROUTE_HORIZONTAL_MS
+                    slideInHorizontally(tween(duration, easing = LocketXChatRouteEasing)) {
+                        direction * it
+                    } togetherWith slideOutHorizontally(tween(duration, easing = LocketXChatRouteEasing)) {
+                        -direction * it
+                    }
+                } else {
+                    locketXHorizontalRoute(targetState in listOf("friends", "login"))
                 }
             }
         ) { surfaceRoute ->

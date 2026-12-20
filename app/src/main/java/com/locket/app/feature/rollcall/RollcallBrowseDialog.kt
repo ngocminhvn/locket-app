@@ -1,5 +1,6 @@
 package com.locket.app.feature.rollcall
 
+import com.locket.app.feature.chat.ChatSendGlyph
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
@@ -38,7 +39,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1353,17 +1353,11 @@ internal fun RollcallCommentsSheet(
                 IconButton(onClick = { sendComment() },
                     enabled = input.isNotBlank() && !sending,
                     modifier = Modifier.size(44.dp)) {
-                    if (sending) {
-                        CircularProgressIndicator(Modifier.size(20.dp), color = LocketXYellow,
-                            strokeWidth = 2.dp)
-                    } else {
-                        Box(Modifier.size(32.dp).clip(CircleShape).background(
-                            LocketXYellow
-                        ), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.ArrowUpward, "Gửi bình luận",
-                                tint = Color.Black,
-                                modifier = Modifier.size(20.dp))
-                        }
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(LocketXYellow),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ChatSendGlyph(sending, Color.Black, Modifier.size(20.dp), label = "Gửi bình luận")
                     }
                 }
             }

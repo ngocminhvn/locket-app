@@ -475,8 +475,7 @@ fun ChatDetailScreen(
                     actionsBlocked = sending,
                     background = composerBrush,
                     chrome = bottomChrome,
-                    compactStyle = true,
-                    quickEmojis = listOf("💛", "🫶", "😍")
+                    compactStyle = true
                 )
 
             val incomingTarget = reactingTo

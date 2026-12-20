@@ -1,7 +1,6 @@
 package com.locket.app.feature.chat
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -56,14 +55,19 @@ import com.locket.app.designsystem.theme.locketXTextStyle
 
 /** Keep the same measured bounds and crossfade only the glyph during a send. */
 @Composable
-internal fun ChatSendGlyph(sending: Boolean, tint: Color, modifier: Modifier = Modifier) {
+internal fun ChatSendGlyph(
+    sending: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    label: String = "Gửi"
+) {
     Crossfade(targetState = sending, modifier = modifier, animationSpec = tween(120),
         label = "chat send feedback") { pending ->
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (pending) CircularProgressIndicator(
                 modifier = Modifier.fillMaxSize().padding(2.dp),
                 color = tint, strokeWidth = 2.dp, trackColor = Color.Transparent
-            ) else Icon(Icons.Default.ArrowUpward, "Gửi", tint = tint, modifier = Modifier.fillMaxSize())
+            ) else Icon(Icons.Default.ArrowUpward, label, tint = tint, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -134,7 +138,7 @@ internal fun ChatComposer(
     chrome: Brush = SolidColor(Color.Transparent),
     modifier: Modifier = Modifier,
     compactStyle: Boolean = false,
-    quickEmojis: List<String> = if (compactStyle) listOf("💛", "😍", "🔥") else listOf("🔥", "💛", "😍"),
+    quickEmojis: List<String> = if (compactStyle) listOf("💛", "🫶", "😍") else listOf("🔥", "💛", "😍"),
     actionsBlocked: Boolean = sending
 ) {
     val shape = RoundedCornerShape(34.dp)
@@ -191,16 +195,14 @@ private fun ChatComposerActions(
     val emojiSlot = if (compactStyle) 36.dp else 34.dp
     // A cleared draft must not replace the send button before server acknowledgement.
     val showSend = hasText || sending
-    val width = animateDpAsState(
-        if (showSend) 36.dp else if (showQuickEmojis) emojiSlot * 4 else 0.dp,
-        tween(150), label = "composer actions width"
-    )
+    val restingWidth = if (showQuickEmojis) emojiSlot * 4 else 0.dp
     val sendAlpha = animateFloatAsState(if (showSend) 1f else 0f, tween(150), label = "send alpha")
     val sendVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value > 0f } }
     val emojisVisible by remember(sendAlpha) { derivedStateOf { sendAlpha.value < 1f } }
     Box(
         Modifier.layout { measurable, constraints ->
-            val actionWidth = width.value.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+            val width = restingWidth + (36.dp - restingWidth) * sendAlpha.value
+            val actionWidth = width.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
             val actions = measurable.measure(constraints.copy(minWidth = actionWidth, maxWidth = actionWidth))
             layout(actions.width, actions.height) { actions.placeRelative(0, 0) }
         }.clipToBounds(),
