@@ -207,7 +207,9 @@ private fun ChatComposerActions(
         contentAlignment = Alignment.CenterEnd
     ) {
         if (showQuickEmojis && (!showSend || emojisVisible)) {
-            Row(Modifier.wrapContentWidth(Alignment.End, unbounded = true)
+            // Follow the moving start edge as the action area shrinks or expands.
+            // Keep the send button anchored at the end throughout the transition.
+            Row(Modifier.wrapContentWidth(Alignment.Start, unbounded = true)
                 .width(emojiSlot * 4).graphicsLayer { alpha = 1f - sendAlpha.value }) {
                 for (emoji in quickEmojis.take(3)) {
                     Box(Modifier.size(emojiSlot).clip(CircleShape)
