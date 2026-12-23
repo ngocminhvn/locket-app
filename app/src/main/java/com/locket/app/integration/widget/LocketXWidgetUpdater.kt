@@ -17,7 +17,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import com.locket.app.MainActivity
 import com.locket.app.app.LocketXApplication
 import com.locket.app.core.storage.SessionManager
 import com.locket.app.core.media.AvatarImages
@@ -44,6 +43,14 @@ object LocketXWidgetUpdater {
     internal const val EXTRA_WIDGET_ID = "locket_widget_id"
     internal const val EXTRA_WIDGET_MOMENT = "locket_widget_moment_id"
     internal const val EXTRA_WIDGET_OWNER = "locket_widget_owner"
+    private const val ENTRY = "com.locket.app.InternalEntry"
+    private const val ACTION_OPEN = "com.locket.app.action.OPEN_WIDGET"
+
+    internal fun isWidgetTap(context: Context, intent: Intent): Boolean =
+        intent.component == ComponentName(context, ENTRY) &&
+            intent.action == ACTION_OPEN &&
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+
     private val gson = com.google.gson.Gson()
 
     // Read only locally persisted widget data, not a caller-supplied Moment.
@@ -397,8 +404,8 @@ object LocketXWidgetUpdater {
             }
             val newCount = if (named == null || !eligibleSelection) 0
                 else badges.counts.value.takeIf { it.owner == owner }?.forFriend(selection)?.coerceAtMost(100) ?: 0
-            // v14: invalidate cached artwork containing the previous avatar fallback palette.
-            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v14-widget-storage", selection, moment?.id,
+            // Rebind existing launcher widgets to InternalEntry even when artwork is unchanged.
+            fun signatureFor(moment: Moment?, count: Int) = gson.toJson(listOf("v15-widget-entry", selection, moment?.id,
                 moment?.thumbnailUrl, moment?.userName, moment?.caption, moment?.overlaysJson,
                 avatarSource.url, ownFile?.name, side, count,
                 com.locket.app.feature.settings.AppearancePrefs.frame(context),
@@ -556,9 +563,8 @@ object LocketXWidgetUpdater {
             views.setViewVisibility(R.id.widget_new_count, View.GONE)
         }
 
-        // Bam widget -> mo app dung man Home
-        val intent = Intent(context, MainActivity::class.java).apply {
-            putExtra("open_home", true)
+        val intent = Intent(ACTION_OPEN).apply {
+            component = ComponentName(context, ENTRY)
             putExtra(EXTRA_WIDGET_ID, widgetId)
             putExtra(EXTRA_WIDGET_MOMENT, latest?.id)
             putExtra(EXTRA_WIDGET_OWNER, owner)
@@ -566,7 +572,7 @@ object LocketXWidgetUpdater {
             // a new RemoteViews cannot mutate the tap target of the old image.
             data = android.net.Uri.Builder().scheme("locket-widget").authority("open")
                 .appendPath(widgetId.toString()).appendPath(owner).appendPath(latest?.id.orEmpty()).build()
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context, widgetId, intent,

@@ -346,13 +346,10 @@ internal suspend fun LocketXViewModel.refreshFeedNow(account: String, force: Boo
  * is needed on the normal path. Deleted/hidden rows remain excluded.
  */
 internal suspend fun LocketXViewModel.prepareWidgetOpen(owner: String, targetId: String?, snapshot: Moment?): String? {
+    if (targetId.isNullOrBlank()) return null
     cacheReady.await()
     cacheClearJob?.join()
     if (!activeAccount(owner)) return null
-    if (targetId.isNullOrBlank()) {
-        refreshFeedNow(owner, force = true)
-        return _moments.value.firstOrNull()?.id
-    }
     if (targetId in deletedMomentIds) return null
     if (_moments.value.none { it.id == targetId }) {
         val candidate = snapshot?.takeIf { it.id == targetId && it.userUid !in hiddenFriendUids }

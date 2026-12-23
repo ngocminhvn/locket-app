@@ -132,7 +132,6 @@ internal fun RootNavigation(
     onAddAccountConsumed: () -> Unit,
     onRequestInitialPermissions: () -> Unit,
     onPrewarmCamera: () -> Unit,
-    onEnqueueWidgetOpen: (android.content.Intent) -> Unit,
     onChangeAccount: (LocketXViewModel, String?) -> Unit,
     chatNotificationRequest: kotlinx.coroutines.flow.MutableStateFlow<Int>,
     cameraShortcutRequest: kotlinx.coroutines.flow.MutableStateFlow<Int>,
@@ -167,9 +166,7 @@ LocketXTheme {
     val isLoggedIn by viewModel.isLoggedInFlow.collectAsState()
     com.locket.app.integration.update.LocketXUpdateHost(loggedIn = isLoggedIn) {
     val uploadFailures by viewModel.momentUploadFailures.collectAsStateWithLifecycle()
-    // Widget mo app dung man Home: intent extra "open_home" (LocketXWidgetUpdater).
-    val openHome = intentProvider().getBooleanExtra("open_home", false)
-    var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intentProvider().getBooleanExtra("open_chat", false)) "chat" else if (openHome) "feed" else "camera") else "welcome") }
+    var currentScreen by remember { mutableStateOf(if (isLoggedIn) (if (intentProvider().getBooleanExtra("open_chat", false)) "chat" else "camera") else "welcome") }
     var showFriendsScreen by remember { mutableStateOf(false) }
     var showProfileScreen by remember { mutableStateOf(false) }
     var showAccountPicker by remember { mutableStateOf(false) }
@@ -355,7 +352,10 @@ LocketXTheme {
     val widgetRequest by widgetHomeRequest.collectAsState()
     LaunchedEffect(widgetRequest, isLoggedIn) {
         val request = widgetRequest ?: return@LaunchedEffect
-        if (!isLoggedIn) { widgetHomeRequest.value = null; return@LaunchedEffect }
+        if (!isLoggedIn || sessionManager.currentUser.uid != request.owner) {
+            widgetHomeRequest.compareAndSet(request, null)
+            return@LaunchedEffect
+        }
         showProfileScreen = false
         showFriendsScreen = false
         activeChatFriend = null
@@ -375,15 +375,20 @@ LocketXTheme {
                 viewModel.filteredMoments.first { rows -> rows.any { it.id == target } }
             }
         }
+        if (!widgetHomeRequest.compareAndSet(request, null) ||
+            sessionManager.currentUser.uid != request.owner) return@LaunchedEffect
         selectedGridIndex = viewModel.filteredMoments.value.indexOfFirst { it.id == target }.coerceAtLeast(0)
         lastViewedMomentId = target
         widgetTargetId = target
-        currentScreen = "feed"
+        currentScreen = if (request.momentId == null) "camera" else "feed"
         widgetHomeGeneration++
-        widgetHomeRequest.value = null
         if (request.momentId != null && target == null) {
             com.locket.app.designsystem.components.reportFailure("Ảnh trên widget không còn khả dụng hoặc chưa tải được.",
-                "Không mở được ảnh từ widget", onRetry = { onEnqueueWidgetOpen(intentProvider()) })
+                "Không mở được ảnh từ widget", onRetry = {
+                    if (sessionManager.currentUser.uid == request.owner) {
+                        widgetHomeRequest.compareAndSet(null, request)
+                    }
+                })
         }
     }
 

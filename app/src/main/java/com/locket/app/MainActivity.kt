@@ -70,14 +70,18 @@ class MainActivity : ComponentActivity() {
     private var widgetGeneration = 0
 
     private fun enqueueWidgetOpen(intent: android.content.Intent) {
+        if (!LocketXWidgetUpdater.isWidgetTap(this, intent)) return
         val session = (application as LocketXApplication).sessionManager
         val owner = session.currentUser.uid
-        val requestedOwner = intent.getStringExtra(com.locket.app.integration.widget.LocketXWidgetUpdater.EXTRA_WIDGET_OWNER)
-        val target = intent.getStringExtra(com.locket.app.integration.widget.LocketXWidgetUpdater.EXTRA_WIDGET_MOMENT)
-            ?.takeIf { requestedOwner == owner && owner.isNotBlank() }
-        val widgetId = intent.getIntExtra(com.locket.app.integration.widget.LocketXWidgetUpdater.EXTRA_WIDGET_ID,
+        if (owner.isBlank() || intent.getStringExtra(LocketXWidgetUpdater.EXTRA_WIDGET_OWNER) != owner) return
+        val widgetId = intent.getIntExtra(LocketXWidgetUpdater.EXTRA_WIDGET_ID,
             android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID)
-        val snapshot = com.locket.app.integration.widget.LocketXWidgetUpdater.displayedMoment(applicationContext, owner, widgetId, target)
+        if (widgetId == android.appwidget.AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val target = intent.getStringExtra(LocketXWidgetUpdater.EXTRA_WIDGET_MOMENT)
+        // Coalesce only taps still being resolved. A later tap on the same image is valid.
+        val pending = widgetHomeRequest.value
+        if (pending != null && pending.owner == owner && pending.momentId == target) return
+        val snapshot = LocketXWidgetUpdater.displayedMoment(applicationContext, owner, widgetId, target)
         widgetHomeRequest.value = WidgetOpenRequest(++widgetGeneration, owner, target, snapshot)
     }
     private val pushRoute = kotlinx.coroutines.flow.MutableStateFlow<com.locket.app.integration.push.PushRoute?>(null)
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity() {
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
         else if (intent.getBooleanExtra("open_chat", false)) chatNotificationRequest.value++
-        else if (intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+        else enqueueWidgetOpen(intent)
     }
 
     private fun requestInitialPermissions() {
@@ -223,7 +227,7 @@ class MainActivity : ComponentActivity() {
                 readSharedInvite(intent)
                 if (!handleShortcut(intent)) {
                     pushRoute.value = notificationRoute(intent)
-                    if (pushRoute.value == null && intent.getBooleanExtra("open_home", false)) enqueueWidgetOpen(intent)
+                    if (pushRoute.value == null) enqueueWidgetOpen(intent)
                 }
             }
             sessionStartupReady = true
@@ -378,7 +382,6 @@ class MainActivity : ComponentActivity() {
                 onAddAccountConsumed = { addAccountOnStart = false },
                 onRequestInitialPermissions = { requestInitialPermissions() },
                 onPrewarmCamera = { prewarmCameraProvider() },
-                onEnqueueWidgetOpen = { enqueueWidgetOpen(it) },
                 onChangeAccount = { model, uid -> changeAccount(model, uid) },
                 chatNotificationRequest = chatNotificationRequest,
                 cameraShortcutRequest = cameraShortcutRequest,
