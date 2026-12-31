@@ -271,6 +271,12 @@ class LocketXViewModel(
     internal val momentReactionSnapshots = _momentReactionSnapshots.asStateFlow()
     internal val _momentViewers = MutableStateFlow<Map<String, List<Friend>>>(emptyMap())
     val momentViewers = _momentViewers.asStateFlow()
+    // Ho so da resolve cho nguoi tha bieu cam nhung khong con la ban be
+    // (khong nam trong _friends, co the cung khong nam trong viewers):
+    // uid -> ten/avatar that tu cache/fetchUsers/fetchUserV2/doc.
+    internal val _activityProfiles = MutableStateFlow<Map<String, Friend>>(emptyMap())
+    val activityProfiles = _activityProfiles.asStateFlow()
+    internal val activityProfileAttempts = mutableSetOf<String>()
     internal val _momentViewErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val momentViewErrors = _momentViewErrors.asStateFlow()
     internal val _momentViewsLoading = MutableStateFlow<Set<String>>(emptySet())

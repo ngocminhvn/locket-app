@@ -361,6 +361,8 @@ internal fun LocketXViewModel.finishLogout() {
     _momentViewCounts.value = emptyMap()
     _momentReactionSnapshots.value = emptyMap()
     _momentViewers.value = emptyMap()
+    _activityProfiles.value = emptyMap()
+    activityProfileAttempts.clear()
     _momentViewErrors.value = emptyMap()
     _momentViewsLoading.value = emptySet()
     lastConversationSync = 0L

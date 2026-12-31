@@ -12,12 +12,14 @@ import com.locket.app.app.LocketXApplication
 import com.locket.app.app.LocketXViewModel
 import com.locket.app.app.session.activeAccount
 import com.locket.app.feature.moment.MomentVideoCache
+import com.locket.app.core.model.Friend
 import com.locket.app.core.model.Moment
 import com.locket.app.core.network.MomentReaction
 import com.locket.app.core.network.fetchHistoryEntry
 import com.locket.app.core.network.fetchHistoryPage
 import com.locket.app.core.network.fetchUserProfile
 import com.locket.app.core.network.getMomentViews
+import com.locket.app.core.network.resolveUserNames
 import com.locket.app.core.network.markMomentAsViewed
 import com.locket.app.core.network.markReactionAsViewed
 import com.locket.app.designsystem.components.reportFailure
@@ -87,8 +89,74 @@ internal fun LocketXViewModel.markMomentViewed(momentUid: String) {
 }
 
 internal fun LocketXViewModel.cacheMomentReactions(owner: String, generation: Long, moment: Moment, items: List<MomentReaction>) {
-    if (activeAccount(owner) && generation == sessionManager.avatarGeneration && moment.userUid == owner && !moment.isLocal)
+    if (activeAccount(owner) && generation == sessionManager.avatarGeneration && moment.userUid == owner && !moment.isLocal) {
         _momentReactionSnapshots.update { boundedActivity(it, moment.id, items) }
+        resolveActivityProfiles(owner, generation, items.map { it.uid }, retry = false)
+    }
+}
+
+/**
+ * Nguoi tha bieu cam khong con ket ban thi khong nam trong _friends, va
+ * neu cung khong nam trong danh sach viewers thi truoc day sheet Hoat
+ * dong chi con UID tho + avatar "?". Resolve ten/avatar that cho cac
+ * uid do: cache ho so cu (ke ca het han) -> fetchUsers -> doc
+ * users/{uid} (resolveUserNames), roi fetchUserV2 tung nguoi khi mo
+ * sheet (retry) cho uid van chua ra. Khong bia ten: resolve khong duoc
+ * thi giu nguyen fallback UID.
+ */
+internal fun LocketXViewModel.resolveActivityProfiles(
+    owner: String, generation: Long, uids: List<String>, retry: Boolean
+) {
+    if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) return
+    val known = _friends.value.filter { it.displayName.isNotBlank() || it.username.isNotBlank() }
+        .mapTo(mutableSetOf()) { it.uid }
+    val unknown = uids.filter { it.isNotBlank() && it != owner && it !in known &&
+        it !in _activityProfiles.value &&
+        (retry || activityProfileAttempts.add("$owner:$it")) }.distinct()
+    if (unknown.isEmpty()) return
+    if (activityProfileAttempts.size > 512) activityProfileAttempts.clear()
+    scope.launch {
+        val resolved = try {
+            apiClient.resolveUserNames(unknown)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        val profiles = resolved.mapNotNull { (uid, pair) ->
+            val name = pair.first.trim()
+            if (uid !in unknown || name.isBlank() || name == uid) null
+            else Friend(uid = uid, username = "", displayName = name, avatarUrl = pair.second)
+        }
+        if (profiles.isNotEmpty() && activeAccount(owner) &&
+            generation == sessionManager.avatarGeneration) {
+            _activityProfiles.update { old ->
+                LinkedHashMap(old).apply {
+                    profiles.forEach { remove(it.uid); put(it.uid, it) }
+                    while (size > 256) remove(keys.first())
+                }
+            }
+        }
+        if (!retry) return@launch
+        // Mo sheet la hanh dong chu dong cua user: thu them fetchUserV2
+        // (duong viewers dang dung) cho uid van chua resolve duoc.
+        val remaining = unknown.filter { it !in _activityProfiles.value }.take(20)
+        for (uid in remaining) {
+            if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
+            val profile = apiClient.fetchUserProfile(uid).getOrNull() ?: continue
+            val name = profile.displayName.trim().ifBlank { profile.username.trim() }
+            if (name.isBlank() || name == uid) continue
+            if (!activeAccount(owner) || generation != sessionManager.avatarGeneration) break
+            _activityProfiles.update { old ->
+                LinkedHashMap(old).apply {
+                    remove(uid)
+                    put(uid, Friend(uid = uid, username = profile.username,
+                        displayName = name, avatarUrl = profile.profilePictureUrl))
+                    while (size > 256) remove(keys.first())
+                }
+            }
+        }
+    }
 }
 
 internal fun LocketXViewModel.setShowViewCount(show: Boolean) {
@@ -98,6 +166,10 @@ internal fun LocketXViewModel.setShowViewCount(show: Boolean) {
 
 internal fun LocketXViewModel.refreshMomentViews(moment: Moment) {
     val owner = sessionManager.currentUser.uid
+    if (activeAccount(owner)) {
+        resolveActivityProfiles(owner, sessionManager.avatarGeneration,
+            _momentReactionSnapshots.value[moment.id].orEmpty().map { it.uid }, retry = true)
+    }
     scope.launch {
         if (activeAccount(owner)) loadMomentViews(moment)
     }

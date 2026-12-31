@@ -324,6 +324,7 @@ internal fun OwnMomentActivityBar(
     }
     val unseen = reactions.orEmpty().any { !it.viewed && viewModel.reactionVersion(moment.id, it) !in seenKeys }
     val friends by viewModel.friends.collectAsStateWithLifecycle()
+    val activityProfiles by viewModel.activityProfiles.collectAsStateWithLifecycle()
     val poll = remember(moment.id, moment.overlaysJson) { com.locket.app.core.model.CaptionOverlays.pollOptions(moment) }
     val pollVotes = remember(reactions, poll) {
         if (poll == null) emptyMap() else reactions.orEmpty().filter {
@@ -333,11 +334,8 @@ internal fun OwnMomentActivityBar(
     val reactionsByPerson = remember(reactions, poll) {
         reactions.orEmpty().filterNot { poll != null && it.emoji in listOf(poll.first, poll.second) }.groupBy { it.uid }
     }
-    val people = remember(reactions, viewers, friends) {
-        val known = (friends + viewers.orEmpty()).associateBy { it.uid }
-        (reactions.orEmpty().map { it.uid } + viewers.orEmpty().map { it.uid }).distinct().map { uid ->
-            known[uid] ?: Friend(uid = uid, username = "", displayName = "")
-        }
+    val people = remember(reactions, viewers, friends, activityProfiles) {
+        activityPeople(reactions.orEmpty().map { it.uid }, viewers.orEmpty(), friends, activityProfiles)
     }
     val emojis = reactionsByPerson.values.flatten().sortedByDescending { it.createdAt }.map { it.emoji }.distinct().take(if (pollVotes.isEmpty()) 3 else 2)
     val knownEmpty = reactionCurrent && reactions?.isEmpty() == true && viewers?.isEmpty() == true &&
@@ -434,6 +432,32 @@ internal fun OwnMomentActivityBar(
             }
         }
     }
+}
+
+/**
+ * Danh sach nguoi trong sheet Hoat dong: nguoi tha bieu cam truoc, roi
+ * viewers. Ten/avatar lay tu ban be hien tai, viewers, roi ho so da
+ * resolve rieng (nguoi khong con ket ban) — ban ghi trang ten khong
+ * duoc de len ban ghi co ten that. Chi khi khong nguon nao co ten moi
+ * fallback UID tho.
+ */
+internal fun activityPeople(
+    reactionUids: List<String>,
+    viewers: List<Friend>,
+    friends: List<Friend>,
+    resolvedProfiles: Map<String, Friend>
+): List<Friend> {
+    val known = mutableMapOf<String, Friend>()
+    for (person in resolvedProfiles.values + viewers + friends) {
+        if (person.uid.isBlank()) continue
+        val current = known[person.uid]
+        val personNamed = person.displayName.isNotBlank() || person.username.isNotBlank()
+        val currentNamed = current != null &&
+            (current.displayName.isNotBlank() || current.username.isNotBlank())
+        if (current == null || personNamed || !currentNamed) known[person.uid] = person
+    }
+    return (reactionUids + viewers.map { it.uid }).filter { it.isNotBlank() }.distinct()
+        .map { uid -> known[uid] ?: Friend(uid = uid, username = "", displayName = "") }
 }
 
 @Composable
