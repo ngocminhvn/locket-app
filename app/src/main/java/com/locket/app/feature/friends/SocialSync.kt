@@ -338,9 +338,14 @@ internal suspend fun LocketXViewModel.observeOutgoingFriendRequests(account: Str
     }
 }
 
-internal suspend fun LocketXViewModel.cancelOutgoingFriendRequest(account: String, uid: String): Boolean {
-    if (!activeAccount(account) || _outgoingRequests.value.account != account ||
-        _outgoingRequests.value.stale || _outgoingRequests.value.requests.none { it.uid == uid }) return false
+internal suspend fun LocketXViewModel.cancelOutgoingFriendRequest(
+    account: String, uid: String, verifyRemote: Boolean = false
+): Boolean {
+    if (!activeAccount(account)) return false
+    if (verifyRemote) {
+        if (uid !in apiClient.fetchOutgoingFriendRequestIds(account) || !activeAccount(account)) return false
+    } else if (_outgoingRequests.value.account != account || _outgoingRequests.value.stale ||
+        _outgoingRequests.value.requests.none { it.uid == uid }) return false
     val result = apiClient.cancelOutgoingFriendRequest(account, uid)
     if (!activeAccount(account)) return false
     // If the callable acknowledgement is ambiguous, verify the authoritative
@@ -372,7 +377,7 @@ internal suspend fun LocketXViewModel.cancelOutgoingFriendRequest(account: Strin
 
 internal suspend fun LocketXViewModel.sendTrackedFriendRequest(uid: String): Result<Boolean> {
     val account = sessionManager.currentUser.uid
-    val result = apiClient.sendFriendRequest(uid)
+    val result = apiClient.sendFriendRequest(uid, account)
     if (result.getOrNull() == true && activeAccount(account)) {
         com.locket.app.integration.push.FriendRequestPushJob.rememberOutgoing(LocketXApplication.instance, account, listOf(uid))
     }

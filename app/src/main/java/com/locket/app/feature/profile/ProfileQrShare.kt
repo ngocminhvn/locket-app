@@ -133,6 +133,7 @@ internal fun QrShareBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var scanning by remember(user.uid) { mutableStateOf(false) }
     val density = LocalDensity.current.density
     val sizePx = remember(density) { (320f * density).roundToInt().coerceIn(256, 2048) }
     val inviteLink by viewModel.inviteLink.collectAsStateWithLifecycle()
@@ -234,6 +235,15 @@ internal fun QrShareBottomSheet(
         scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 42.dp, topEnd = 42.dp)
     ) {
+        if (scanning) {
+            com.locket.app.feature.friends.InviteScanner(onBack = { scanning = false }) { link ->
+                if (viewModel.sessionManager.currentUser.uid == user.uid) {
+                    com.locket.app.feature.friends.InviteStore.receive(context, link, user.uid, "qrCodeScan")
+                    onDismiss()
+                }
+            }
+            return@LocketXVerticalModalBottomSheet
+        }
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(top = 22.dp, bottom = 20.dp),
@@ -309,13 +319,16 @@ internal fun QrShareBottomSheet(
                 "Chia sẻ hồ sơ của bạn!", color = Color.White,
                 fontSize = 20.sp, fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(24.dp))
+            Text("Để mở link bằng LocketX, bật “Mở liên kết được hỗ trợ” trong cài đặt ứng dụng.",
+                color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
 
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                ShareActionItem("Quét QR", Icons.Default.CameraAlt) { scanning = true }
                 ShareActionItem("Lưu QR", Icons.Default.Download) {
                     val bitmap = assets?.share ?: return@ShareActionItem
                     if (isSavingQr) return@ShareActionItem

@@ -158,6 +158,15 @@ fun FriendsScreen(
         sendError = null
         isSearching = false
         if (query.isBlank() || currentUser.uid.isBlank()) return@LaunchedEffect
+        val invite = com.locket.app.core.network.InviteLink.fromShare(query)
+        if (invite != null) {
+            kotlinx.coroutines.delay(350)
+            if (searchQuery.trim() == query && currentUser.uid == viewModel.sessionManager.currentUser.uid) {
+                InviteStore.receive(context, invite, currentUser.uid, "paste")
+                searchQuery = ""
+            }
+            return@LaunchedEffect
+        }
         if (com.locket.app.core.network.PublicLocketXInvite.parse(query) == null) {
             return@LaunchedEffect
         }

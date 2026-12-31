@@ -243,6 +243,7 @@ LocketXTheme {
         }
     }
 
+    com.locket.app.feature.friends.InviteHost(viewModel, if (isLoggedIn) gridOwner.uid else "")
     val inviteToOpen by sharedInvite.collectAsState()
     LaunchedEffect(inviteToOpen, isLoggedIn) {
         if (inviteToOpen != null && isLoggedIn) {

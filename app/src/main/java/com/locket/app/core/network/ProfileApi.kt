@@ -674,8 +674,8 @@ internal suspend fun LocketXApiClient.searchUserByUsername(username: String): Re
         val owner = getUid()?.takeIf { it.isNotBlank() } ?: error("Chưa đăng nhập")
         val target = PublicLocketXInvite.parse(username)
             ?: error("Nhập username đầy đủ hoặc link Locket hợp lệ")
-        val token = target.inviteToken ?: run {
-            val url = PublicLocketXInvite.profileUrl(checkNotNull(target.username))
+        val token = run {
+            val url = PublicLocketXInvite.profileUrl(target.username)
             val request = Request.Builder().url(url).get().build()
             val html = awaitHttp(request, publicInviteClient) { response ->
                 if (response.code == 404) return@awaitHttp null
@@ -690,11 +690,10 @@ internal suspend fun LocketXApiClient.searchUserByUsername(username: String): Re
             PublicLocketXInvite.extractToken(html)
         }
         check(getUid() == owner && ensureFreshToken() && getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
-        val profile = fetchUserProfile(PublicLocketXInvite.uid(token)).getOrThrow()
+        val profile = fetchInviter(token, owner).user
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         check(getUid() == owner) { "Phiên đăng nhập đã thay đổi" }
-        check(profile.username.isNotBlank() && (target.username == null ||
-            profile.username.equals(target.username, ignoreCase = true))) {
+        check(profile.username.equals(target.username, ignoreCase = true)) {
             "Hồ sơ không khớp username đã nhập"
         }
         Result.success(profile)

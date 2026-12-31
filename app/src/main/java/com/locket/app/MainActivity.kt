@@ -31,6 +31,8 @@ import com.locket.app.app.session.setForeground
 import com.locket.app.app.session.stopForAccountChange
 import com.locket.app.core.network.LocketXApiClient
 import com.locket.app.core.network.PublicLocketXInvite
+import com.locket.app.core.network.InviteLink
+import com.locket.app.feature.friends.InviteStore
 import com.locket.app.core.network.ensureFreshToken
 import com.locket.app.core.network.recoverMissingIdToken
 import com.locket.app.feature.camera.CameraScreen
@@ -88,10 +90,22 @@ class MainActivity : ComponentActivity() {
     private val sharedInvite = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     private fun readSharedInvite(intent: android.content.Intent) {
-        if (intent.action != android.content.Intent.ACTION_SEND || intent.type != "text/plain") return
-        val text = intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.trim()?.take(2048) ?: return
-        if (com.locket.app.core.network.PublicLocketXInvite.parse(text) != null &&
-            (text.contains("locket.cam/") || text.contains("locket.camera/"))) sharedInvite.value = text
+        val view = intent.action == android.content.Intent.ACTION_VIEW
+        val text = when {
+            view -> intent.dataString
+            intent.action == android.content.Intent.ACTION_SEND && intent.type == "text/plain" ->
+                intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()?.trim()
+            else -> null
+        } ?: return
+        if (text.length > 4096) return
+        val link = if (view) InviteLink.parse(text) else InviteLink.fromShare(text)
+        if (link != null) {
+            val session = (application as LocketXApplication).sessionManager
+            val owner = session.currentUser.uid.takeIf { !sessionStartupReady || session.isLoggedIn }.orEmpty()
+            InviteStore.receive(this, link, owner, if (view) "view" else "share")
+        } else if (!view && text.contains("locket.cam/") && PublicLocketXInvite.parse(text) != null) {
+            sharedInvite.value = text
+        }
     }
 
     private fun notificationRoute(intent: android.content.Intent) =
@@ -116,11 +130,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readSharedInvite(intent)
         if (!sessionStartupReady) {
             deferredStartupIntent = true
             return
         }
-        readSharedInvite(intent)
         if (handleShortcut(intent)) return
         val route = notificationRoute(intent)
         if (route != null) pushRoute.value = route
@@ -189,6 +203,8 @@ class MainActivity : ComponentActivity() {
         )
         initialPermissionsReady = getSharedPreferences("startup_permissions", MODE_PRIVATE).getBoolean("requested", false)
         val sessionManager = (application as LocketXApplication).sessionManager
+        InviteStore.restore(this, sessionManager.currentUser.uid)
+        if (savedInstanceState == null) readSharedInvite(intent)
         val apiClient = LocketXApiClient(
             getToken = { sessionManager.idToken },
             getUid = { sessionManager.currentUser.uid },
@@ -224,7 +240,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
             if (savedInstanceState == null || deferredStartupIntent) {
-                readSharedInvite(intent)
                 if (!handleShortcut(intent)) {
                     pushRoute.value = notificationRoute(intent)
                     if (pushRoute.value == null) enqueueWidgetOpen(intent)

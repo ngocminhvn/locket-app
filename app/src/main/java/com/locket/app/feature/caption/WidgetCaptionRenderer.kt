@@ -23,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 21
+    const val RENDER_VERSION = 22
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -83,9 +83,11 @@ internal object WidgetCaptionRenderer {
         val limit = (maxWidth / captionScale).coerceAtLeast(12f)
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
         val glyphSize = paint.textSize * (if (clock != null || type == "music") 21f else 22f) / 17f
+        // StaticLayout takes integer widths. Reserve whole units so subtracting the icon
+        // cannot turn a measured width of 35 into 34.999996 and truncate the label.
         val iconSpace = when {
             limit < 44f || review -> 0f
-            clock != null || glyph != null || weather != null || captionIcon != null -> glyphSize + 4f
+            clock != null || glyph != null || weather != null || captionIcon != null -> kotlin.math.ceil(glyphSize + 4f)
             else -> 0f
         }
         val padding = if (newerStyle) 7f else 8f

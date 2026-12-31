@@ -250,7 +250,7 @@ internal suspend fun LocketXApiClient.resolveUserNames(
 internal suspend fun LocketXApiClient.refreshFriendAvatars(uids: List<String>, force: Boolean = false): Map<String, Pair<String, String>> =
     resolveUserNames(uids, needsUsername = false, refreshAvatars = true, forceAvatars = force)
 
-internal suspend fun LocketXApiClient.sendFriendRequest(targetUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
+internal suspend fun LocketXApiClient.sendFriendRequest(targetUid: String, owner: String): Result<Boolean> = withContext(Dispatchers.IO) {
     try {
         // Original useSendFriendRequest: with an App Check token it calls the
         // V1 callable; without one it requests a `send_friend_request`
@@ -262,7 +262,7 @@ internal suspend fun LocketXApiClient.sendFriendRequest(targetUid: String): Resu
             addProperty("user_uid", targetUid)
             recaptchaToken?.let { addProperty("recaptcha_token", it) }
         }
-        val resp = callEndpoint(endpoint, JsonObject().apply { add("data", data) })
+        val resp = callEndpoint(endpoint, JsonObject().apply { add("data", data) }, expectedOwner = owner)
         if (callableSuccess(resp)) {
             Result.success(true)
         } else {
@@ -457,9 +457,8 @@ internal suspend fun LocketXApiClient.getFriendSuggestions(dismissedUserIds: Lis
  * (spec JSON: verified static, request_fields [user_uid]; callsite goc
  * ~1587081 va ~1612173, sau do goc logAcceptedFriendRequest).
  */
-internal suspend fun LocketXApiClient.acceptFriendRequest(userUid: String): Result<Boolean> = withContext(Dispatchers.IO) {
+internal suspend fun LocketXApiClient.acceptFriendRequest(userUid: String, owner: String? = getUid()): Result<Boolean> = withContext(Dispatchers.IO) {
     try {
-        val owner = getUid()
         check(!owner.isNullOrBlank() && userUid.isNotBlank()) { "Phiên đăng nhập hoặc UID không hợp lệ" }
         check(ensureFreshToken() && getUid() == owner) { "Chưa đăng nhập hoặc phiên đã thay đổi" }
         val payload = JsonObject().apply {
