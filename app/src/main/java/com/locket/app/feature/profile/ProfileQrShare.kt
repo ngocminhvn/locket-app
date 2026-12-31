@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Link
@@ -129,11 +130,12 @@ internal class ProfileQrAssets(
 internal fun QrShareBottomSheet(
     user: com.locket.app.core.model.User,
     viewModel: LocketXViewModel,
+    openScanner: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var scanning by remember(user.uid) { mutableStateOf(false) }
+    var scanning by remember(user.uid) { mutableStateOf(openScanner) }
     val density = LocalDensity.current.density
     val sizePx = remember(density) { (320f * density).roundToInt().coerceIn(256, 2048) }
     val inviteLink by viewModel.inviteLink.collectAsStateWithLifecycle()
@@ -148,8 +150,9 @@ internal fun QrShareBottomSheet(
     fun loadLink() = viewModel.loadInviteLink { err ->
         reportFailure("Lỗi tạo link mời: $err")
     }
-    LaunchedEffect(Unit) { loadLink() }
-    LaunchedEffect(inviteLink, user.profilePictureUrl, sizePx) {
+    LaunchedEffect(scanning) { if (!scanning && inviteLink.isNullOrBlank()) loadLink() }
+    LaunchedEffect(scanning, inviteLink, user.profilePictureUrl, sizePx) {
+        if (scanning || assets != null) return@LaunchedEffect
         val link = inviteLink?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         rendering = true
         try {
@@ -319,16 +322,14 @@ internal fun QrShareBottomSheet(
                 "Chia sẻ hồ sơ của bạn!", color = Color.White,
                 fontSize = 20.sp, fontWeight = FontWeight.Bold
             )
-            Text("Để mở link bằng LocketX, bật “Mở liên kết được hỗ trợ” trong cài đặt ứng dụng.",
-                color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+            Spacer(Modifier.height(20.dp))
 
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShareActionItem("Quét QR", Icons.Default.CameraAlt) { scanning = true }
+                ShareActionItem("Quét QR", Icons.Default.QrCodeScanner) { scanning = true }
                 ShareActionItem("Lưu QR", Icons.Default.Download) {
                     val bitmap = assets?.share ?: return@ShareActionItem
                     if (isSavingQr) return@ShareActionItem
