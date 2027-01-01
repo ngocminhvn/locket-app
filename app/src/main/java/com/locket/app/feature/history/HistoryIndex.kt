@@ -13,18 +13,14 @@ internal class HistoryIndex(private val index: MomentIndex, private val owner: S
         if (day in 1..YearMonth.of(year, month).lengthOfMonth()) index.onDay(owner, LocalDate.of(year, month, day)) else null
 }
 
-internal fun historyPhotos(history: List<Moment>, selected: Moment): List<Moment> {
+internal fun historyPhotos(history: List<Moment>): List<Moment> {
     val seen = HashSet<String>()
-    val photos = ArrayList<Moment>(history.size + 1)
+    val photos = ArrayList<Moment>(history.size)
     var sorted = true
     for (photo in history) {
         if (!seen.add(photo.id)) continue
         if (photos.lastOrNull()?.let { it.timestampSeconds < photo.timestampSeconds } == true) sorted = false
         photos.add(photo)
-    }
-    if (seen.add(selected.id)) {
-        if (photos.lastOrNull()?.let { it.timestampSeconds < selected.timestampSeconds } == true) sorted = false
-        photos.add(selected)
     }
     if (!sorted) photos.sortByDescending { it.timestampSeconds }
     return photos

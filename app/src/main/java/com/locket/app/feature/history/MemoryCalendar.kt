@@ -81,7 +81,8 @@ import com.locket.app.designsystem.components.MediaAsyncImage
 import com.locket.app.designsystem.motion.LocketXAnimatedScreenDialog
 import com.locket.app.designsystem.motion.LocketXMicroMotion
 import com.locket.app.designsystem.theme.LocketXSheetBg
-import com.locket.app.designsystem.theme.LocketXYellow
+import com.locket.app.feature.moment.MomentDeletion
+import com.locket.app.feature.moment.deleteMoment
 import com.locket.app.designsystem.theme.ambientOverlayColor
 import com.locket.app.designsystem.theme.compactLabelSize
 import com.locket.app.feature.feed.momentPrefetchWindow
@@ -157,14 +158,17 @@ internal fun MonthCardDynamic(
             .clip(RoundedCornerShape(24.dp)).background(cardColor)
     ) {
         Row(Modifier.fillMaxWidth().background(headerColor).heightIn(min = 52.dp)
-            .padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(monthData.monthTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
             if (onRewindPlay != null) {
-                FilledIconButton(onClick = onRewindPlay, enabled = rewindEnabled,
-                    modifier = Modifier.size(36.dp), shape = CircleShape,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = LocketXYellow, contentColor = Color.Black)) {
-                    Icon(Icons.Default.PlayArrow, "Phát Rewind ${monthData.monthTitle}", modifier = Modifier.size(22.dp))
+                IconButton(onClick = onRewindPlay, enabled = rewindEnabled, modifier = Modifier.size(48.dp)) {
+                    Box(Modifier.size(32.dp).background(Color.White.copy(alpha = 0.13f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.PlayArrow, "Phát Rewind ${monthData.monthTitle}",
+                            tint = Color.White.copy(alpha = if (rewindEnabled) 1f else 0.38f),
+                            modifier = Modifier.size(21.dp))
+                    }
                 }
             }
         }
@@ -613,18 +617,35 @@ fun MemoryDetailDialog(
     viewModel: LocketXViewModel,
     moment: Moment,
     onDismiss: () -> Unit,
-    onReact: (String) -> Unit,
-    historyMoments: List<Moment> = emptyList(),
+    historyMoments: List<Moment>,
     hasMore: Boolean = false,
     loadingOlder: Boolean = false,
     historyError: String? = null,
     onLoadOlder: () -> Unit = {},
-    onDelete: ((Moment, Boolean, () -> Unit) -> Unit)? = null,
     sourceBounds: Rect? = null
 ) {
-    val photos = remember(moment, historyMoments) { historyPhotos(historyMoments, moment) }
+    val deletion = remember(moment.id) { MomentDeletion() }
+    val livePhotos = remember(historyMoments) { historyPhotos(historyMoments) }
+    val photos = deletion.pages(livePhotos)
+    if (photos.isEmpty()) {
+        if (!hasMore && !loadingOlder) {
+            LaunchedEffect(Unit) { onDismiss() }
+        } else {
+            LocketXAnimatedScreenDialog(onDismiss = onDismiss, vertical = false) { _, _ ->
+                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                    if (historyError != null) {
+                        TextButton(onClick = onLoadOlder) { Text("Thử tải ảnh cũ", color = Color.White) }
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            }
+        }
+        return
+    }
     val initialPage = remember(photos, moment.id) { photos.indexOfFirst { it.id == moment.id }.coerceAtLeast(0) }
     val pager = rememberPagerState(initialPage = initialPage) { photos.size }
+    deletion.FollowDeletion(pager, livePhotos, offset = 0)
     val scope = rememberCoroutineScope()
     val active = photos[pager.settledPage.coerceIn(0, photos.lastIndex)]
     val showViewCount by viewModel.showViewCount.collectAsStateWithLifecycle()
@@ -719,7 +740,7 @@ fun MemoryDetailDialog(
                         Text("${date.get(Calendar.DAY_OF_MONTH)} tháng ${date.get(Calendar.MONTH) + 1}",
                             color = Color.White.copy(alpha = 0.90f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
-                    IconButton(onClick = { share = true }, enabled = !moving && !zoomActive, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
+                    IconButton(onClick = { share = true }, enabled = !deletion.busy && !moving && !zoomActive, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
                         Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(26.dp))
                     }
                 }
@@ -759,7 +780,7 @@ fun MemoryDetailDialog(
                         pageSpacing = 16.dp,
                         beyondViewportPageCount = 1,
                         key = { photos[it].id },
-                        userScrollEnabled = motionSettled && !zoomActive && !share && !delete && !thumbDragging) { page ->
+                        userScrollEnabled = !deletion.busy && motionSettled && !zoomActive && !share && !delete && !thumbDragging) { page ->
                         val photo = photos[page]
                         val selected = page == pager.settledPage
                         val canZoomPhoto = selected && mediaActive && photo.videoUrl.isNullOrBlank()
@@ -830,7 +851,7 @@ fun MemoryDetailDialog(
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
-                        enabled = photos.size > 1 && !zoomActive && !share && !delete,
+                        enabled = !deletion.busy && photos.size > 1 && !zoomActive && !share && !delete,
                         onDragStarted = {
                             pager.stopScroll()
                             thumbDragging = true
@@ -865,7 +886,7 @@ fun MemoryDetailDialog(
                                 contentAlignment = Alignment.Center) {
                                 MediaAsyncImage(remember(photo.thumbnailUrl, thumbnailPx) { photoRequest(imageContext, photo.thumbnailUrl, thumbnailPx, PhotoRequestPurpose.Ui).build() }, "Ảnh kỷ niệm",
                                     Modifier.size(thumbSize).clip(RoundedCornerShape(if (distance < 0.5f) 12.dp else 9.dp))
-                                        .clickable(enabled = !zoomActive && !share && !delete) {
+                                        .clickable(enabled = !deletion.busy && !zoomActive && !share && !delete) {
                                             photoZoom.reset()
                                             scope.launch { pager.animateScrollToPage(index) }
                                         }, contentScale = ContentScale.Crop)
@@ -881,16 +902,26 @@ fun MemoryDetailDialog(
         if (share) {
             MomentActionsSheet(active, own = true, onDismiss = { share = false },
                 onAction = { action -> share = false; if (action == "delete") delete = true },
-                shareOnly = onDelete == null, compact = true)
+                shareOnly = false, compact = true)
         }
-        if (delete && onDelete != null) {
+        if (delete) {
             DeleteMomentDialog(
                 title = if (active.videoUrl.isNullOrBlank()) "Xóa ảnh?" else "Xóa video?",
                 busy = deleting,
                 onDismiss = { delete = false }
             ) { globally ->
                 deleting = true
-                onDelete(active, globally) { deleting = false; delete = false }
+                deletion.begin(photos)
+                viewModel.deleteMoment(active, globally, onSuccess = {
+                    deleting = false
+                    delete = false
+                    deletion.success(active.id)
+                }, onError = { error ->
+                    deletion.clear()
+                    deleting = false
+                    delete = false
+                    com.locket.app.designsystem.components.reportFailure(error)
+                })
             }
         }
     }

@@ -47,9 +47,11 @@ import com.locket.app.feature.friends.blockFriend
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeMomentScreen(
+internal fun HomeMomentScreen(
     viewModel: LocketXViewModel,
     currentMoment: Moment?,
+    deletion: MomentDeletion,
+    pages: List<Moment>,
     onNavigate: (String) -> Unit,
     onOpenFriends: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -197,12 +199,15 @@ fun HomeMomentScreen(
             var deleting by remember(moment.id) { mutableStateOf(false) }
             DeleteMomentDialog("Xóa khoảnh khắc?", deleting, onDismiss = { menuAction = null }) { globally ->
                 deleting = true
+                deletion.begin(pages)
                 viewModel.deleteMoment(moment, globally,
                     onSuccess = {
+                        deletion.success(moment.id)
                         deleting = false
                         menuAction = null
                     },
                     onError = { err ->
+                        deletion.clear()
                         deleting = false
                         com.locket.app.designsystem.components.reportFailure("Lỗi: $err")
                     })

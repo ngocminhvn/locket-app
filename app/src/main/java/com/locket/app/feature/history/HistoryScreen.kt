@@ -58,8 +58,6 @@ import com.locket.app.feature.streak.observeOwnStreak
 import com.locket.app.feature.upload.UploadPreviewStatus
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import com.locket.app.feature.moment.deleteMoment
-import com.locket.app.feature.moment.reactToMoment
 
 @Composable
 fun HistoryScreen(
@@ -358,23 +356,11 @@ fun HistoryScreen(
                 moment = moment,
                 sourceBounds = viewingOrigin,
                 onDismiss = { viewingMoment = null; viewingOrigin = null },
-                onReact = { emoji ->
-                    viewModel.reactToMoment(moment.id, moment.userUid, emoji)
-                },
                 historyMoments = moments,
                 hasMore = historyHasMore,
                 loadingOlder = historyLoading,
                 historyError = historyError,
-                onLoadOlder = { viewModel.loadOwnHistory() },
-                onDelete = { target, globally, done ->
-                    viewModel.deleteMoment(target, globally, onSuccess = {
-                        done()
-                        viewingMoment = null
-                    }, onError = { error ->
-                        done()
-                        com.locket.app.designsystem.components.reportFailure(error)
-                    })
-                }
+                onLoadOlder = { viewModel.loadOwnHistory() }
             )
         }
     }

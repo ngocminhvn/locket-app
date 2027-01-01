@@ -61,6 +61,7 @@ import com.locket.app.feature.feed.prefetchMomentWindow
 import com.locket.app.feature.feed.refreshFeed
 import com.locket.app.feature.moment.FeedFriendPopup
 import com.locket.app.feature.moment.HomeMomentScreen
+import com.locket.app.feature.moment.MomentDeletion
 import com.locket.app.feature.moment.MomentReactionBar
 import com.locket.app.feature.moment.OwnMomentActivityBar
 import com.locket.app.feature.moment.PhotoZoomHost
@@ -144,7 +145,9 @@ internal fun HomePagerScreen(
     fun loadFilteredHistory() {
         if (ownSelected) viewModel.loadOwnHistory() else viewModel.loadOlderMoments()
     }
-    val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
+    val liveMoments by viewModel.filteredMoments.collectAsStateWithLifecycle()
+    val deletion = remember(currentUser.uid, selectedFriend?.uid) { MomentDeletion() }
+    val moments = deletion.pages(liveMoments)
     // Keep an honest empty-feed page while the real cache/network is loading.
     val initialIndex = initialMomentId?.let { id -> moments.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: initialMomentIndex
     val initialPage = if (startOnCamera) 0 else initialIndex.coerceIn(0, (moments.size - 1).coerceAtLeast(0)) + 1
@@ -157,6 +160,7 @@ internal fun HomePagerScreen(
         initialPageOffsetFraction = initialOffset,
         pageCount = { 1 + moments.size + if (hasMore || moments.isEmpty()) 1 else 0 }
     )
+    deletion.FollowDeletion(pagerState, liveMoments, offset = 1)
     DisposableEffect(pagerState, bookmark) {
         onDispose {
             val page = pagerState.currentPage
@@ -400,7 +404,7 @@ internal fun HomePagerScreen(
         // The placeholder belongs to its current position, not the moving end.
         // When a page arrives, its key disappears and the pager keeps the index.
         key = { page -> if (page == 0) "camera" else moments.getOrNull(page - 1)?.id ?: "loading-tail-$page" },
-        userScrollEnabled = !zoomLocked && !showFriendFilter && (pagerState.settledPage != 0 || cameraSwipeEnabled),
+        userScrollEnabled = !deletion.busy && !zoomLocked && !showFriendFilter && (pagerState.settledPage != 0 || cameraSwipeEnabled),
         modifier = Modifier.fillMaxSize().pointerInput(Unit) {
             // Native upward swipe reveals the next page. Also accept pulling
             // downward at the camera's top boundary, as requested, without
@@ -487,6 +491,8 @@ internal fun HomePagerScreen(
             HomeMomentScreen(
                 viewModel = viewModel,
                 currentMoment = pageMoment,
+                deletion = deletion,
+                pages = moments,
                 onNavigate = { destination ->
                     if (destination == "camera") {
                         scope.launch { pagerState.animateLocketXPage(0) }

@@ -347,7 +347,10 @@ internal fun LocketXViewModel.deleteMoment(
         onError("Chỉ được xóa ảnh của chính bạn")
         return
     }
-    if (!deletingMomentIds.add(moment.id)) return
+    if (!deletingMomentIds.add(moment.id)) {
+        onError("Khoảnh khắc này đang được xóa")
+        return
+    }
     scope.launch {
         try {
             val res = apiClient.deleteMoment(moment.userUid, moment.id, deleteGlobally)
