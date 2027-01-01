@@ -25,9 +25,9 @@ class LocketXWidgetProvider : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        // Resize must re-apply the square layout sizing; a minimal partial
-        // update intentionally carries no layout actions.
-        LocketXWidgetUpdater.updateAll(context, forceRender = true)
+        // The launcher can switch between supplied sizes without another fetch.
+        // Recompose only if the host actually changed the size set.
+        LocketXWidgetUpdater.updateAll(context)
         WidgetRefreshJob.schedule(context)
     }
 

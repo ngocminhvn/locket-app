@@ -4,12 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.locket.app.R
 
-/** Edge-to-edge gradient ring. The host's existing rounded outline clips the outside,
+/** Edge-to-edge gradient ring. The outer path clips its own corners,
  * and the inner cutout uses the same radius minus the border thickness.
  * Shared with the appearance preview; no second, inset outline over the photo.
  */
 internal object WidgetFrameRenderer {
-    const val RENDER_VERSION = 4
+    const val RENDER_VERSION = 5
     const val ADAPTIVE = 21
     const val CUSTOM = 24
     val names = listOf("Không có", "Hồng", "Cam", "Vàng", "Xanh lá", "Xanh ngọc",
@@ -113,7 +113,7 @@ internal object WidgetFrameRenderer {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         fun ring(inset: Float) = android.graphics.Path().apply {
             fillType = android.graphics.Path.FillType.EVEN_ODD
-            addRect(0f, 0f, side, side, android.graphics.Path.Direction.CW)
+            addRoundRect(0f, 0f, side, side, radius, radius, android.graphics.Path.Direction.CW)
             val innerRadius = (radius - inset).coerceAtLeast(0f)
             addRoundRect(inset, inset, side - inset, side - inset,
                 innerRadius, innerRadius, android.graphics.Path.Direction.CW)
@@ -142,7 +142,11 @@ internal object WidgetFrameRenderer {
                     canvas.drawPath(path, paint)
                 }
                 19 -> {
-                    paint.color = opaque(0xFFF5CE)
+                    paint.shader = android.graphics.RadialGradient(cx, cy, d * 1.9f,
+                        0xECFFE6FC.toInt(), 0x00DD8CFF, android.graphics.Shader.TileMode.CLAMP)
+                    canvas.drawCircle(cx, cy, d * 1.9f, paint)
+                    paint.shader = null
+                    paint.color = opaque(0xFFF6FF)
                     path.moveTo(cx, cy-d)
                     path.quadTo(cx+.2f*d, cy-.2f*d, cx+d, cy)
                     path.quadTo(cx+.2f*d, cy+.2f*d, cx, cy+d)
@@ -177,7 +181,15 @@ internal object WidgetFrameRenderer {
                     canvas.drawRoundRect(at-s, side*.969f, at+s, side*.987f, s*.25f, s*.25f, paint)
                 }
             }
-            18, 19, 20 -> {
+            19 -> {
+                mark(.14f, .09f, 19, .038f)
+                mark(.36f, .035f, 19, .021f)
+                mark(.69f, .09f, 19, .046f)
+                mark(.88f, .055f, 19, .023f)
+                mark(.95f, .31f, 19, .031f)
+                mark(.045f, .39f, 19, .028f)
+            }
+            18, 20 -> {
                 mark(.12f,.12f,frame,.046f); mark(.88f,.12f,frame,.046f)
                 if (frame != 18) { mark(.045f,.43f,frame,.027f); mark(.955f,.43f,frame,.027f) }
                 if (frame == 20) mark(.50f,.035f,frame,.031f)

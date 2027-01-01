@@ -23,18 +23,16 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 23
+    const val RENDER_VERSION = 24
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
-        photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
-        bottom: Float = 0f, avatarSize: Float = 0f,
         captionIcon: Bitmap? = null, captionBackground: Bitmap? = null
     ): Bitmap? {
         val data = moment.overlay
         val type = data?.kind.orEmpty()
         val colors = data?.colors.orEmpty()
         if (type == "color_palette" && colors.isNotEmpty()) {
-            val scale = context.resources.displayMetrics.density * CaptionVisualScale * (if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
+            val scale = context.resources.displayMetrics.density * widgetScale
             val swatches = colors.take(5)
             val width = minOf(maxWidth * context.resources.displayMetrics.density, (14f + swatches.size * 17f) * scale).toInt().coerceAtLeast(1)
             val height = (32f * scale).toInt().coerceAtLeast(1)
@@ -68,41 +66,44 @@ internal object WidgetCaptionRenderer {
             data?.iconKind == "emoji" -> symbol
             else -> ""
         }
-        val label = if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null || weather != null || glyph != null) clockLabel.ifBlank { CaptionOverlays.label(moment) } else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        // The accessibility label includes both answers. They get their own visual slot.
+        val options = if (type == "poll") CaptionOverlays.pollOptions(moment) else null
+        val question = data?.text.orEmpty().trim().replace('\n', ' ')
+        val badge = options?.takeIf { question.isNotEmpty() }
+        val label = if (badge != null) question else if (type == "poll") CaptionOverlays.label(moment) else if (review) comment.takeIf { it.isNotBlank() }?.let { "“$it”" }.orEmpty() else if (clock != null || weather != null || glyph != null) clockLabel.ifBlank { CaptionOverlays.label(moment) } else listOf(prefix, data?.text.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         val newerStyle = type == "music" || type == "poll" || type == "color_palette"
-        val baseScale = CaptionVisualScale * (if (!newerStyle) widgetScale * 0.89f
-            else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = if (newerStyle) 13f else 14f
-            typeface = FontStylePrefs.widgetTypeface(context, bold = true)
+            textSize = 13f
+            typeface = FontStylePrefs.widgetTypeface(context, bold = type == "poll" || type == "streak")
             this.color = data?.foreground ?: if (newerStyle) 0xE6FFFFFF.toInt() else 0xFFFFFFFF.toInt()
         }
-        val available = maxWidth / baseScale
+        val available = maxWidth / widgetScale
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
         val glyphSize = paint.textSize * (if (clock != null || type == "music") 21f else 22f) / 17f
         // StaticLayout takes integer widths. Reserve whole units so subtracting the icon
         // cannot turn a measured width of 35 into 34.999996 and truncate the label.
         val iconSpace = when {
             available < 44f || review -> 0f
-            clock != null || glyph != null || weather != null || captionIcon != null -> kotlin.math.ceil(glyphSize + 4f)
+            clock != null || glyph != null || weather != null || captionIcon != null || (data?.iconKind == "image" && symbol.isNotBlank()) -> kotlin.math.ceil(glyphSize + 4f)
             else -> 0f
         }
-        val padding = 6f
+        val padding = 7f
         val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 2 * padding + iconSpace
-        // Scale the whole pill together, preserving the icon and explicit line breaks.
-        val preferredWidth = if (review) maxOf(100f, desiredWidth) else desiredWidth
-        val minFit = if ('\n' in label) 1f else 0.8f
-        val width = minOf(preferredWidth, available / minFit).coerceAtLeast(12f)
-        val fit = (available / width).coerceIn(minFit, 1f)
-        val scale = context.resources.displayMetrics.density * baseScale * fit
+        val preferredWidth = when {
+            review -> maxOf(100f, desiredWidth)
+            badge != null -> maxOf(48f, desiredWidth)
+            else -> desiredWidth
+        }
+        val width = minOf(preferredWidth, available).coerceAtLeast(12f)
+        val scale = context.resources.displayMetrics.density * widgetScale
         val horizontalPadding = minOf(padding, (width - 1f) / 2f)
         val drawnIconSpace = if (width >= 44f) iconSpace else 0f
         val textWidth = (width - 2 * horizontalPadding - drawnIconSpace).toInt().coerceAtLeast(1)
         val wraps = label.contains('\n') || Layout.getDesiredWidth(label, paint) > textWidth
         val textLayout = if (label.isNotBlank()) StaticLayout.Builder.obtain(label, 0, label.length, paint, textWidth)
-            .setAlignment(if (wraps) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_CENTER)
+            .setAlignment(if (review) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
             // Compact baseline spacing for long plain captions; retain the existing review layout.
             .setLineSpacing(if (wraps && !review) -2f else 0f, 1f)
@@ -114,15 +115,16 @@ internal object WidgetCaptionRenderer {
         val height = when {
             review && comment.isNotBlank() -> maxOf(42f, 26f + textHeight + 6f)
             review -> 30f
-            multiline -> maxOf(30f, textHeight + 14f)
-            else -> if (newerStyle) maxOf(32f, textHeight + 14f) else maxOf(30f, textHeight + 16f)
+            else -> maxOf(32f, textHeight + 14f)
         }
-        val cornerRadius = if (newerStyle) minOf(17f, height / 2f)
-            else if (multiline) minOf(18f, height / 2f) else height / 2f
-        val bitmap = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val cornerRadius = minOf(17f, height / 2f)
+        val headroom = if (badge != null) 18f else 0f
+        val bitmap = Bitmap.createBitmap(kotlin.math.ceil(width * scale).toInt().coerceAtLeast(1),
+            kotlin.math.ceil((height + headroom) * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.density = context.resources.displayMetrics.densityDpi
         val canvas = Canvas(bitmap)
         canvas.scale(scale, scale)
+        canvas.translate(0f, headroom)
         // Draw only the translucent pill; never resample/blur the photo under it.
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
@@ -241,7 +243,29 @@ internal object WidgetCaptionRenderer {
             textLayout.draw(canvas)
             canvas.restoreToCount(save)
         }
+        if (badge != null) {
+            drawPollBadge(canvas, width, badge, colors.firstOrNull() ?: 0xFF685AF7.toInt())
+        }
         return bitmap
     }
 
+    private fun drawPollBadge(canvas: Canvas, width: Float, answers: Pair<String, String>, tint: Int) {
+        val save = canvas.save()
+        // The rotated 42 x 20 badge overlaps the pill by 5 units, clear of the text.
+        canvas.translate(width - 23f, -5f)
+        canvas.rotate(6f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tint }
+        canvas.drawRoundRect(-21f, -10f, 21f, 10f, 10f, 10f, paint)
+        paint.color = android.graphics.Color.WHITE
+        paint.textAlign = Paint.Align.CENTER
+        fun answer(value: String, x: Float) {
+            paint.textSize = 13f
+            val measured = paint.measureText(value)
+            if (measured > 17f) paint.textSize *= 17f / measured
+            canvas.drawText(value, x, -(paint.ascent() + paint.descent()) / 2f, paint)
+        }
+        answer(answers.first, -9.5f)
+        answer(answers.second, 9.5f)
+        canvas.restoreToCount(save)
+    }
 }

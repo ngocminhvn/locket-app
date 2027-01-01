@@ -1,77 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
-
-    <FrameLayout
-        android:id="@+id/widget_content"
+    <ImageView
+        android:id="@+id/widget_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_gravity="center"
-        android:background="@drawable/widget_background"
-        android:clipToOutline="true">
-
-        <ImageView
-            android:id="@+id/widget_image"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerCrop" />
-
-        <ImageView
-            android:id="@+id/widget_footer"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|start"
-            android:adjustViewBounds="true"
-            android:scaleType="fitCenter"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/widget_empty"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:text="Chưa có khoảnh khắc nào"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:visibility="gone" />
-
-        <ImageView
-            android:id="@+id/widget_custom_frame"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitXY"
-            android:visibility="gone"
-            android:importantForAccessibility="no" />
-        <ImageView
-            android:id="@+id/widget_new_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|end"
-            android:adjustViewBounds="true"
-            android:scaleType="fitCenter"
-            android:visibility="gone" />
-        <ImageView
-            android:id="@+id/widget_refresh"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="top|start"
-            android:layout_margin="4dp"
-            android:padding="9dp"
-            android:src="@drawable/widget_refresh_icon"
-            android:contentDescription="Làm mới widget"
-            android:visibility="gone" />
-        <ProgressBar
-            android:id="@+id/widget_refresh_loading"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:layout_gravity="top|start"
-            android:layout_margin="4dp"
-            android:padding="9dp"
-            android:indeterminateOnly="true"
-            android:indeterminateDrawable="@drawable/widget_refresh_spinner"
-            android:contentDescription="Đang làm mới widget"
-            android:visibility="gone" />
-    </FrameLayout>
+        android:scaleType="fitCenter" />
 </FrameLayout>
