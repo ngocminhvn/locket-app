@@ -1,4 +1,9 @@
 package com.locket.app.app.navigation
+import com.locket.app.designsystem.components.showNotice
+import com.locket.app.designsystem.components.setOfflineIndicator
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.lifecycle.repeatOnLifecycle
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
@@ -193,6 +198,33 @@ LocketXTheme {
     }
     // Keep saved tab state scoped to the active account.
     val gridOwner by viewModel.currentUser.collectAsStateWithLifecycle()
+    if (isLoggedIn && gridOwner.uid.isNotBlank()) {
+        val owner = gridOwner.uid
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(viewModel, owner, lifecycle) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                var showedOffline = false
+                try {
+                    viewModel.networkStatus.online.filterNotNull().collectLatest { online ->
+                        if (!online) {
+                            kotlinx.coroutines.delay(1500)
+                            showedOffline = true
+                            setOfflineIndicator(true)
+                        } else if (showedOffline) {
+                            showedOffline = false
+                            setOfflineIndicator(false)
+                            if (viewModel.currentUser.value.uid == owner && viewModel.isLoggedIn) {
+                                showNotice("Đã kết nối lại")
+                                if (!viewModel.feedLoading.value) viewModel.refreshFeed()
+                            }
+                        }
+                    }
+                } finally {
+                    setOfflineIndicator(false)
+                }
+            }
+        }
+    }
     // Grid is a retained Home surface, not a fourth horizontal tab.
     var retainedHomeGrid by remember(isLoggedIn, gridOwner.uid) { mutableStateOf(false) }
     SideEffect {

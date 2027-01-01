@@ -65,6 +65,7 @@ class LocketXViewModel(
     internal val cache: LocketXCache
 ) : ViewModel() {
 
+    internal val networkStatus = com.locket.app.app.session.NetworkStatusMonitor(viewModelScope)
     internal val _currentUser = MutableStateFlow<User>(sessionManager.currentUser)
     val currentUser: StateFlow<User> = _currentUser.asStateFlow()
 

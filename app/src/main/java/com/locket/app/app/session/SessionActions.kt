@@ -90,16 +90,11 @@ internal fun LocketXViewModel.setForeground(active: Boolean) {
     }
 }
 
-internal fun LocketXViewModel.hasRealtimeNetwork(): Boolean {
-    val manager = LocketXApplication.instance.getSystemService(android.net.ConnectivityManager::class.java)
-        ?: return true
-    return manager.activeNetwork != null
-}
+internal fun LocketXViewModel.hasRealtimeNetwork(): Boolean =
+    networkStatus.online.value ?: networkStatus.connected()
 
-// Only run while the foreground listener coroutine is alive. No radio
-// requests, alarms or wake locks are needed while waiting for connectivity.
 internal suspend fun LocketXViewModel.awaitRealtimeNetwork() {
-    while (!hasRealtimeNetwork()) kotlinx.coroutines.delay(2_000L)
+    networkStatus.online.first { it == true }
 }
 
 internal fun LocketXViewModel.startChatListener(convId: String) {
