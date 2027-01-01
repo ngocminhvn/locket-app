@@ -1,2 +1,2 @@
-Build Dev: route widget taps through InternalEntry to the displayed moment or camera
-Base: b95421cbe9f828073107e4ae70b9f05ca99302fa
+Build Dev: preserve widget caption gradients and fit labels beside the avatar
+Base: ea6b2fda002b6eed77c5cd26e997eba75c398dff

@@ -23,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 22
+    const val RENDER_VERSION = 23
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         photo: Bitmap? = null, photoSide: Float = 0f, left: Float = 0f,
@@ -72,31 +72,31 @@ internal object WidgetCaptionRenderer {
             .ifBlank { CaptionOverlays.label(moment) }
         if (!review && label.isBlank()) return null
         val newerStyle = type == "music" || type == "poll" || type == "color_palette"
-        val captionScale = if (!newerStyle) widgetScale * 0.89f
-            else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f)
-        val scale = context.resources.displayMetrics.density * captionScale * CaptionVisualScale
+        val baseScale = CaptionVisualScale * (if (!newerStyle) widgetScale * 0.89f
+            else if (photoSide > 0f) (photoSide / 188f).coerceIn(0.7f, 1f) else widgetScale.coerceIn(0.7f, 1f))
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = if (newerStyle) 13f else 14f
             typeface = FontStylePrefs.widgetTypeface(context, bold = true)
             this.color = data?.foreground ?: if (newerStyle) 0xE6FFFFFF.toInt() else 0xFFFFFFFF.toInt()
         }
-        val limit = (maxWidth / captionScale).coerceAtLeast(12f)
+        val available = maxWidth / baseScale
         // Wrap at word boundaries, keeping short captions compact. Preserve explicit line breaks.
         val glyphSize = paint.textSize * (if (clock != null || type == "music") 21f else 22f) / 17f
         // StaticLayout takes integer widths. Reserve whole units so subtracting the icon
         // cannot turn a measured width of 35 into 34.999996 and truncate the label.
         val iconSpace = when {
-            limit < 44f || review -> 0f
+            available < 44f || review -> 0f
             clock != null || glyph != null || weather != null || captionIcon != null -> kotlin.math.ceil(glyphSize + 4f)
             else -> 0f
         }
-        val padding = if (newerStyle) 7f else 8f
+        val padding = 6f
         val desiredWidth = kotlin.math.ceil(Layout.getDesiredWidth(label, paint)).coerceAtLeast(1f) + 2 * padding + iconSpace
-        // The reference uses a compact, left-aligned multiline card, roughly 60% of the photo.
-        val multilineCandidate = !review && (label.contains('\n') || desiredWidth > limit)
-        val widthLimit = if (multilineCandidate && photoSide > 0f)
-            minOf(limit, (photoSide * .60f / captionScale).coerceAtLeast(12f)) else limit
-        val width = (if (review) maxOf(100f, desiredWidth) else desiredWidth).coerceIn(12f, widthLimit)
+        // Scale the whole pill together, preserving the icon and explicit line breaks.
+        val preferredWidth = if (review) maxOf(100f, desiredWidth) else desiredWidth
+        val minFit = if ('\n' in label) 1f else 0.8f
+        val width = minOf(preferredWidth, available / minFit).coerceAtLeast(12f)
+        val fit = (available / width).coerceIn(minFit, 1f)
+        val scale = context.resources.displayMetrics.density * baseScale * fit
         val horizontalPadding = minOf(padding, (width - 1f) / 2f)
         val drawnIconSpace = if (width >= 44f) iconSpace else 0f
         val textWidth = (width - 2 * horizontalPadding - drawnIconSpace).toInt().coerceAtLeast(1)
@@ -133,6 +133,8 @@ internal object WidgetCaptionRenderer {
                 else -> if (newerStyle) 0x66333333.toInt() else 0x40000000.toInt()
             }
             if (colors.size >= 2) {
+                // Gradient stops already carry their own alpha.
+                alpha = 255
                 shader = LinearGradient(0f, 0f, 0f, height, colors.toIntArray(), null, Shader.TileMode.CLAMP)
             } else if (colors.isNotEmpty()) color = colors.first()
         }

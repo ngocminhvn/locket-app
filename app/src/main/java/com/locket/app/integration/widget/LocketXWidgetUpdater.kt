@@ -38,6 +38,7 @@ import com.locket.app.feature.settings.AppearancePrefs
  */
 object LocketXWidgetUpdater {
     private const val FOOTER_AVATAR_DP = 30f
+    private const val FOOTER_GAP_DP = 4f
 
     private val renderLock = kotlinx.coroutines.sync.Mutex()
     internal const val EXTRA_WIDGET_ID = "locket_widget_id"
@@ -619,7 +620,7 @@ object LocketXWidgetUpdater {
                 AvatarImages.bucketPx(avatarDp, density), avatarNetwork)
         } else null
         val inset = (if (frame == 0) 7f else 10f) * scale
-        val gapDp = 6f * scale
+        val gapDp = FOOTER_GAP_DP * scale
         val overlay = latest.overlay
         val iconUrl = overlay?.iconData.orEmpty().takeIf { overlay?.iconKind == "image" && it.startsWith("https://") }.orEmpty()
         val backgroundUrl = overlay?.backgroundImage.orEmpty()
@@ -738,7 +739,7 @@ object LocketXWidgetUpdater {
         if (avatar == null && caption == null) return null
         val density = context.resources.displayMetrics.density
         val avatarSize = if (avatar != null) (FOOTER_AVATAR_DP * scale * density).toInt().coerceAtLeast(1) else 0
-        val gap = if (avatar != null && caption != null) (6f * scale * density).toInt() else 0
+        val gap = if (avatar != null && caption != null) (FOOTER_GAP_DP * scale * density).toInt() else 0
         val width = avatarSize + gap + (caption?.width ?: 0)
         val height = maxOf(avatarSize, caption?.height ?: 0)
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
