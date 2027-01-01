@@ -210,24 +210,24 @@ internal suspend fun LocketXViewModel.prefetchVisibleAvatars(friends: List<Frien
     }
 }
 
-/** Keep every friend avatar resident; the whole set is only a few MB. */
-internal fun LocketXViewModel.prefetchAllFriendAvatars(friends: List<Friend>) {
-    if (friends.isEmpty()) return
-    scope.launch {
+/** Warm only active senders and recent peers. Visible rows have their own requests. */
+internal fun LocketXViewModel.prefetchRecentAvatars(friends: List<Friend>) {
+    if (!foreground || friends.isEmpty()) return
+    recentAvatarJob?.cancel()
+    recentAvatarJob = scope.launch {
         withForegroundPrefetch {
+            kotlinx.coroutines.delay(450)
             val app = LocketXApplication.instance
-            val profiles = app.avatarProfiles
-            val account = profiles.account() ?: return@withForegroundPrefetch
+            val account = app.avatarProfiles.account() ?: return@withForegroundPrefetch
             val sizePx = AvatarImages.bucketPx(64f, app.resources.displayMetrics.density)
-            val queue = friends.filter { it.uid != account.uid }.distinctBy { it.uid }.iterator()
-            kotlinx.coroutines.coroutineScope {
-                repeat(6) {
-                    launch {
-                        while (foreground && profiles.isActive(account) && queue.hasNext()) {
-                            preloadAvatar(account, queue.next(), sizePx)
-                        }
-                    }
-                }
+            val ids = (_moments.value.take(4).map { it.userUid } +
+                _conversations.value.take(4).map { it.friend.uid }).distinct().take(6)
+            // Sequential background requests leave permits free for visible rows.
+            for (id in ids) {
+                if (!foreground || !app.avatarProfiles.isActive(account)) break
+                if (id == account.uid) continue
+                val friend = friends.firstOrNull { it.uid == id } ?: continue
+                preloadAvatar(account, friend, sizePx)
             }
         }
     }

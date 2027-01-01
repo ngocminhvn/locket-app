@@ -146,7 +146,7 @@ class LocketXApplication : Application(), SingletonImageLoader.Factory {
 
     /**
      * Coil dung chung 1 ImageLoader cho ca app (ke ca widget) voi disk
-     * cache ro rang 250 MB. Header behavior follows Coil 3 defaults;
+     * cache theo dung lượng trống, tối đa 250 MiB. Header behavior follows Coil 3 defaults;
      * cache-control and token rotation have not been measured on device.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
@@ -172,7 +172,7 @@ class LocketXApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("coil3").toOkioPath()) // Coil 3 cache format; do not reuse the Coil 2 directory.
-                    .maxSizeBytes(250L * 1024 * 1024)
+                    .maxSizeBytes(com.locket.app.core.media.mediaBudget(cacheDir.usableSpace).imageBytes)
                     .build()
             }
             .build()

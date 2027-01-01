@@ -1,4 +1,6 @@
 package com.locket.app.feature.feed
+import com.locket.app.designsystem.components.mediaDescription
+import com.locket.app.designsystem.components.gridColumns
 
 import com.locket.app.designsystem.components.LocketXEmptyState
 import androidx.compose.material.icons.Icons
@@ -64,6 +66,24 @@ fun HomeGridScreen(
     onMomentClick: (Int, String) -> Unit,
     gridState: LazyGridState = rememberLazyGridState()
 ) {
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val gridWidth = minOf(maxWidth, 840.dp)
+        val columns = gridColumns(gridWidth.value)
+        val cellPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+            ((gridWidth - 4.dp * columns) / columns).roundToPx().coerceAtLeast(1)
+        }
+        GridContent(viewModel, onMomentClick, gridState, columns, cellPx)
+    }
+}
+
+@Composable
+private fun GridContent(
+    viewModel: LocketXViewModel,
+    onMomentClick: (Int, String) -> Unit,
+    gridState: LazyGridState,
+    columns: Int,
+    cellPx: Int
+) {
     val moments by viewModel.filteredMoments.collectAsStateWithLifecycle()
     val transition = LocalMomentGridTransition.current
     val flight = transition?.flight
@@ -87,7 +107,6 @@ fun HomeGridScreen(
     // have rows after the shared feed is exhausted (and vice versa).
     val friendHasMore = selectedFriend?.let { it.uid !in friendHistoryExhausted } ?: false
     val canLoadMore = if (selectedFriend == null) historyHasMore else friendHasMore
-    val cellPx = ((androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.widthPixels - 12 * androidx.compose.ui.platform.LocalDensity.current.density) / 3).toInt().coerceAtLeast(1)
     val mediaActive = com.locket.app.designsystem.components.LocalTabMediaActive.current && transition?.expanding != true
     LaunchedEffect(gridState, moments, cellPx, mediaActive) {
         if (!mediaActive) return@LaunchedEffect
@@ -112,12 +131,12 @@ fun HomeGridScreen(
     // Tai them lich su khi cuon gan het luoi (con ~9 anh = 3 hang cuoi).
     // Chi goi khi chua het, khong dang tai, khong loi; ViewModel tu chan
     // goi trung (loadOlderMoments return ngay khi dang tai).
-    val nearEnd by remember(moments.size, selectedFriend?.uid, friendHasMore) {
+    val nearEnd by remember(moments.size, selectedFriend?.uid, friendHasMore, columns) {
         derivedStateOf {
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             // An empty filtered grid must still load: requiring a first item
             // left friends with nothing cached on a permanently blank grid.
-            (moments.isNotEmpty() && lastVisible >= (moments.size - 9).coerceAtLeast(0)) ||
+            (moments.isNotEmpty() && lastVisible >= (moments.size - 3 * columns).coerceAtLeast(0)) ||
                 (moments.isEmpty() && friendHasMore)
         }
     }
@@ -139,7 +158,7 @@ fun HomeGridScreen(
     ) {
         // Match Memories and Conversations: content scrolls behind the stationary header.
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(columns),
             state = gridState,
             contentPadding = PaddingValues(
                 start = 2.dp, end = 2.dp,
@@ -148,9 +167,9 @@ fun HomeGridScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).fillMaxSize()
         ) {
-            if (shimmer != null) items(9, key = { "placeholder-$it" }) {
+            if (shimmer != null) items(columns * 3, key = { "placeholder-$it" }) {
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).skeleton(shimmer))
             }
             itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
@@ -168,7 +187,7 @@ fun HomeGridScreen(
                 ) {
                     MediaAsyncImage(
                         model = imageRequest,
-                        contentDescription = moment.caption,
+                        contentDescription = remember(moment) { moment.mediaDescription() },
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                         onSuccess = { transition?.painter(MomentSurface.Grid, moment.id, it.painter) }
@@ -180,7 +199,7 @@ fun HomeGridScreen(
             if (!historyLoading && historyError != null) {
                 // 'item' khong co trong foundation 1.7 (BOM 2024.09.02) nen
                 // dung items(count = 1) thay the.
-                items(1, key = { "history-loading-footer" }, span = { GridItemSpan(3) }) {
+                items(1, key = { "history-loading-footer" }, span = { GridItemSpan(columns) }) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

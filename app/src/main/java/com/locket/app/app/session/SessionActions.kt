@@ -32,7 +32,7 @@ import com.locket.app.feature.chat.sendDirectReadReceipt
 import com.locket.app.feature.feed.cancelPrefetch
 import com.locket.app.feature.feed.loadOlderMoments
 import com.locket.app.feature.feed.loadOwnHistory
-import com.locket.app.feature.feed.prefetchAllFriendAvatars
+import com.locket.app.feature.feed.prefetchRecentAvatars
 import com.locket.app.feature.feed.refreshFeedNow
 import com.locket.app.feature.feed.replaceMomentSnapshot
 import com.locket.app.feature.feed.restoreDeletedMomentIds
@@ -66,7 +66,7 @@ internal fun LocketXViewModel.setForeground(active: Boolean) {
     if (foreground == active) return
     foreground = active
     if (active) {
-        prefetchAllFriendAvatars(_friends.value)
+        prefetchRecentAvatars(_friends.value)
         startFeedListener()
         startSocialListeners()
         if (_isLoggedIn.value) {

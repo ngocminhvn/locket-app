@@ -1,4 +1,5 @@
 package com.locket.app.designsystem.components
+import com.locket.app.designsystem.theme.LocalReducedMotion
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.layout.*
@@ -43,6 +44,7 @@ internal fun rememberShimmer(active: Boolean): State<Float>? {
     if (!active || !LocalTabMediaActive.current) return null
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     if (!delayedLoading(lifecycle.isAtLeast(Lifecycle.State.RESUMED))) return null
+    if (LocalReducedMotion.current) return remember { mutableStateOf(-1f) }
     return rememberInfiniteTransition(label = "loading").animateFloat(
         initialValue = -0.6f, targetValue = 1.6f,
         animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "highlight")
@@ -53,6 +55,10 @@ private val highlight = listOf(Color.White.copy(alpha = .065f), Color.White.copy
 
 internal fun Modifier.skeleton(phase: State<Float>?) = drawBehind {
     if (phase == null) return@drawBehind
+    if (phase.value < -0.9f) {
+        drawRect(highlight.first())
+        return@drawBehind
+    }
     val x = size.width * phase.value
     drawRect(Brush.linearGradient(highlight, Offset(x - size.width * .6f, 0f),
         Offset(x + size.width * .6f, size.height)))

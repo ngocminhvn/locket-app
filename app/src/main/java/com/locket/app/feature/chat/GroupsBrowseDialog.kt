@@ -685,7 +685,7 @@ internal fun GroupsBrowseDialog(
                                 if (showTimestamp) {
                                     Text(
                                         text = formatChatTimestamp(msgMs, timeFirst = true),
-                                        color = Color.White.copy(alpha = 0.40f),
+                                        color = Color.White.copy(alpha = 0.65f),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
@@ -697,7 +697,7 @@ internal fun GroupsBrowseDialog(
                                 if (system) {
                                     Text(
                                         text = text(m),
-                                        color = Color.White.copy(alpha = 0.40f),
+                                        color = Color.White.copy(alpha = 0.65f),
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,

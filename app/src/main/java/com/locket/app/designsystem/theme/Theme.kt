@@ -90,8 +90,23 @@ fun LocketXTheme(content: @Composable () -> Unit) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
+    var reduced by remember { mutableStateOf(!android.animation.ValueAnimator.areAnimatorsEnabled()) }
+    DisposableEffect(context) {
+        val resolver = context.contentResolver
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = android.provider.Settings.Global.getFloat(resolver,
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            }
+        }
+        val registered = runCatching {
+            resolver.registerContentObserver(android.provider.Settings.Global.getUriFor(
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+        }.isSuccess
+        onDispose { if (registered) resolver.unregisterContentObserver(observer) }
+    }
     val typography = remember(fontStyle) { locketXTypography(fontFamilyFor(fontStyle)) }
-    CompositionLocalProvider(LocalOverscrollFactory provides null, LocalLocketXFontStyle provides fontStyle) {
+    CompositionLocalProvider(LocalReducedMotion provides reduced, LocalOverscrollFactory provides null, LocalLocketXFontStyle provides fontStyle) {
         MaterialExpressiveTheme(
             colorScheme = DarkColorScheme,
             typography = typography,
@@ -100,3 +115,5 @@ fun LocketXTheme(content: @Composable () -> Unit) {
         )
     }
 }
+
+internal val LocalReducedMotion = androidx.compose.runtime.staticCompositionLocalOf { false }

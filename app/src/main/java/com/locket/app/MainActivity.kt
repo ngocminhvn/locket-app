@@ -227,6 +227,10 @@ class MainActivity : ComponentActivity() {
             replaceTokens = sessionManager::replaceTokens
         )
         installUi(sessionManager)
+        // Provider initialization does not bind a camera or read session tokens.
+        if (sessionManager.currentUser.uid.isNotBlank()) {
+            lifecycleScope.launch(Dispatchers.IO) { prewarmCameraProvider() }
+        }
         // A normal launcher start proves at least one alias is enabled. Only
         // check on a fresh Activity opened through another entry (widget/push/share).
         if (savedInstanceState == null && (intent.action != android.content.Intent.ACTION_MAIN ||
@@ -261,7 +265,6 @@ class MainActivity : ComponentActivity() {
             sessionStartupReady = true
             if (unreadable) android.widget.Toast.makeText(this@MainActivity,
                 "Không đọc được phiên đăng nhập. Vui lòng đăng nhập lại.", android.widget.Toast.LENGTH_LONG).show()
-            if (sessionManager.isLoggedIn) prewarmCameraProvider()
             initializeUi(sessionManager, apiClient)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) onSessionStarted()
         }

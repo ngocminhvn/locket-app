@@ -41,7 +41,7 @@ import com.locket.app.feature.chat.refreshConversations
 import com.locket.app.feature.chat.startGroupListener
 import com.locket.app.feature.feed.knownMomentNames
 import com.locket.app.feature.feed.persistMoments
-import com.locket.app.feature.feed.prefetchAllFriendAvatars
+import com.locket.app.feature.feed.prefetchRecentAvatars
 import com.locket.app.feature.feed.removeMomentsFromCache
 import com.locket.app.integration.push.FriendRequestPushJob
 import com.locket.app.integration.widget.LocketXWidgetUpdater
@@ -82,7 +82,7 @@ internal suspend fun LocketXViewModel.publishFriends(account: String, records: L
         }
     }
     if (avatarChanged && activeAccount(account)) LocketXWidgetUpdater.updateAll(app, avatarNetwork = foreground)
-    if (activeAccount(account)) prefetchAllFriendAvatars(friends)
+    if (friends != previous && activeAccount(account)) prefetchRecentAvatars(friends)
 }
 
 internal suspend fun LocketXViewModel.refreshFriendsNow(account: String, refreshAvatars: Boolean = false) = friendsSyncLock.withLock {

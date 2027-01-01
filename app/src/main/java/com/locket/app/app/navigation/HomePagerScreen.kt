@@ -1,4 +1,5 @@
 package com.locket.app.app.navigation
+import com.locket.app.feature.feed.prefetchVisibleAvatars
 
 
 import androidx.activity.compose.BackHandler
@@ -348,7 +349,23 @@ internal fun HomePagerScreen(
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestMoments by rememberUpdatedState(moments)
-    val photoWidth = context.resources.displayMetrics.widthPixels
+    val photoWidth = com.locket.app.designsystem.components.mediaDecodeWidth()
+    // Follow the settled page only, avoiding a new request on every drag frame.
+    val avatarPx = com.locket.app.core.media.AvatarImages.bucketPx(64f, density.density)
+    LaunchedEffect(tabActive, tabVisible, lifecycle, pagerState, avatarPx) {
+        if (!tabActive || !tabVisible) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow {
+                val start = (pagerState.settledPage - 1).coerceAtLeast(0)
+                val rows = latestMoments
+                listOfNotNull(rows.getOrNull(start), rows.getOrNull(start + 1), rows.getOrNull(start - 1))
+                    .distinctBy { it.userUid }.map { Friend(uid = it.userUid, username = "", displayName = it.userName, avatarUrl = it.userAvatarUrl) }
+            }.collectLatest { near ->
+                kotlinx.coroutines.delay(120)
+                viewModel.prefetchVisibleAvatars(near, avatarPx)
+            }
+        }
+    }
     LaunchedEffect(tabActive, tabVisible, lifecycle, pagerState, photoWidth) {
         if (!tabActive || !tabVisible) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

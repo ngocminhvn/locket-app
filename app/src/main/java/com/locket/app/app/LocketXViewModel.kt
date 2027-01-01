@@ -40,7 +40,7 @@ import com.locket.app.feature.chat.groupUnreadIds
 import com.locket.app.feature.feed.MomentIndex
 import com.locket.app.feature.feed.MomentReadFence
 import com.locket.app.feature.feed.mergeMoments
-import com.locket.app.feature.feed.prefetchAllFriendAvatars
+import com.locket.app.feature.feed.prefetchRecentAvatars
 import com.locket.app.feature.feed.publishHistoryAvailability
 import com.locket.app.feature.feed.refreshFeed
 import com.locket.app.feature.feed.replaceMomentSnapshot
@@ -298,7 +298,13 @@ class LocketXViewModel(
 
     internal val foregroundPrefetchJobs = mutableSetOf<Job>()
     internal val prefetchSlots = kotlinx.coroutines.sync.Semaphore(3)
-    internal val avatarPrefetchSlots = kotlinx.coroutines.sync.Semaphore(6)
+    internal val avatarPrefetchSlots by lazy {
+        val manager = com.locket.app.app.LocketXApplication.instance
+            .getSystemService(android.app.ActivityManager::class.java)
+        kotlinx.coroutines.sync.Semaphore(com.locket.app.core.media.avatarConcurrency(
+            manager?.isLowRamDevice ?: true, manager?.memoryClass ?: 0))
+    }
+    internal var recentAvatarJob: Job? = null
     internal val prefetchInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     internal val _selectedFriend = MutableStateFlow<Friend?>(null)
@@ -575,7 +581,7 @@ class LocketXViewModel(
                         }
                     }
                     if (!activeAccount(startupAccount)) return@launch
-                    prefetchAllFriendAvatars(_friends.value)
+                    prefetchRecentAvatars(_friends.value)
                     apiClient.seedUserNames(_friends.value)
                     val cachedOwners = withContext(Dispatchers.Default) {
                         _moments.value.distinctBy { it.userUid }.map { Friend(it.userUid, "", it.userName, it.userAvatarUrl) }

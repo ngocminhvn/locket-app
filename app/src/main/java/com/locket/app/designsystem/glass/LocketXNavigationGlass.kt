@@ -1,4 +1,6 @@
 package com.locket.app.designsystem.glass
+import androidx.compose.ui.draw.drawBehind
+import com.locket.app.designsystem.theme.LocalReducedMotion
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,15 +44,18 @@ internal fun Modifier.navigationSurface(
     base: Color?,
     strongAmbientTint: Boolean,
     cameraChrome: Boolean = false,
-    tabBar: Boolean = false
+    tabBar: Boolean = false,
+    liveBase: (() -> Color)? = null
 ): Modifier {
-    val color = base ?: LocketXBlack
-    val tint = when {
-        strongAmbientTint -> momentChromeTint(color, LocketXBlack, alpha = 0.80f, lift = 0.055f)
-        cameraChrome -> cameraChromeTint(color, lift = 0.12f, alpha = 0.80f)
-        else -> ambientOverlayColor(color, LocketXBlack, lift = 0.055f).copy(alpha = 0.84f)
+    val surface = clip(CircleShape).drawBehind {
+        val color = liveBase?.invoke() ?: base ?: LocketXBlack
+        val tint = when {
+            strongAmbientTint -> momentChromeTint(color, LocketXBlack, alpha = 0.80f, lift = 0.055f)
+            cameraChrome -> cameraChromeTint(color, lift = 0.12f, alpha = 0.80f)
+            else -> ambientOverlayColor(color, LocketXBlack, lift = 0.055f).copy(alpha = 0.84f)
+        }
+        drawRect(tint)
     }
-    val surface = clip(CircleShape).background(tint)
     if (strongAmbientTint) return surface
     if (tabBar) return surface.border(0.8.dp, headerChromeRim, CircleShape)
     return surface.border(0.75.dp, androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -67,11 +72,11 @@ internal fun LocketXGlassTabBar(
     ambientBase: Color? = null,
     strongAmbientTint: Boolean = false,
     cameraChrome: Boolean = false,
+    liveBase: (() -> Color)? = null,
     item: @Composable (index: Int, selection: Float) -> Unit
 ) {
     val base = ambientBase ?: LocketXBlack
-    val pill = if (cameraChrome) cameraChromeTint(base, lift = 0.20f, alpha = 0.85f)
-        else lerp(base, Color.White, 0.18f).copy(alpha = 0.78f)
+    val reduced = LocalReducedMotion.current
     val select by rememberUpdatedState(onSelected)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val committed by rememberUpdatedState(selectedIndex)
@@ -80,12 +85,17 @@ internal fun LocketXGlassTabBar(
     var release by remember { mutableIntStateOf(0) }
     var velocity by remember { mutableFloatStateOf(0f) }
     val touching = pressed >= 0
-    val lift = animateFloatAsState(if (touching) 1.04f else 1f, tween(75), label = "tab lift")
+    val lift = animateFloatAsState(if (touching && !reduced) 1.04f else 1f, tween(75), label = "tab lift")
 
     // Follow the finger directly. A new touch cancels any running settle.
-    LaunchedEffect(selectedIndex, touching, release) {
+    LaunchedEffect(selectedIndex, touching, release, reduced) {
         if (touching) return@LaunchedEffect
         val target = selectedIndex.toFloat()
+        if (reduced) {
+            position = target
+            velocity = 0f
+            return@LaunchedEffect
+        }
         var launch = velocity.takeIf { it * (target - position) > 0f } ?: 0f
         velocity = 0f
         // Short free flight at medium inertia, then settle onto the chosen tab.
@@ -113,7 +123,7 @@ internal fun LocketXGlassTabBar(
         }
     }
     Box(
-        modifier.height(54.dp).navigationSurface(base, strongAmbientTint, cameraChrome, tabBar = true)
+        modifier.height(54.dp).navigationSurface(base, strongAmbientTint, cameraChrome, tabBar = true, liveBase = liveBase)
             .selectableGroup()
             .pointerInput(itemCount, rtl) {
                 val last = itemCount - 1
@@ -189,12 +199,16 @@ internal fun LocketXGlassTabBar(
                     scaleX = lift.value
                     scaleY = lift.value
                 }
-                .background(pill, CircleShape))
+                .clip(CircleShape).drawBehind {
+                    val live = liveBase?.invoke() ?: base
+                    drawRect(if (cameraChrome) cameraChromeTint(live, lift = 0.20f, alpha = 0.85f)
+                        else lerp(live, Color.White, 0.18f).copy(alpha = 0.78f))
+                })
         }
         Row(Modifier.fillMaxSize()) {
             repeat(itemCount) { index ->
                 val selected = index == selectedIndex
-                val iconScale = animateFloatAsState(if (pressed == index) 0.91f else 1f,
+                val iconScale = animateFloatAsState(if (pressed == index && !reduced) 0.91f else 1f,
                     tween(65), label = "nav press")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().selectable(

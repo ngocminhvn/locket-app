@@ -1,2 +1,2 @@
-Build Dev: Preview selected widget from local media using the shared renderer
-Base: c8ba1bdf76aa52ec066b7a5d682e1ede69690382
+Build Dev: Adapt media layouts, motion, startup and cache budgets to the device
+Base: dc08356aee4a28e416b9201650e9cce2c02c61bd

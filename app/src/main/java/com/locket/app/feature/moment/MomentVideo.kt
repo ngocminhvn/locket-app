@@ -1,4 +1,5 @@
 package com.locket.app.feature.moment
+import com.locket.app.core.media.mediaBudget
 
 import android.content.Context
 import android.view.TextureView
@@ -51,7 +52,6 @@ import kotlin.coroutines.resume
 /** Shared, bounded progressive video cache. Prefetch writes the same cache as playback. */
 @OptIn(UnstableApi::class)
 internal object MomentVideoCache {
-    private const val MAX_BYTES = 128L * 1024 * 1024
     private const val PREFETCH_BYTES = 4L * 1024 * 1024
     private val worker = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private var cache: SimpleCache? = null
@@ -59,7 +59,7 @@ internal object MomentVideoCache {
     @Synchronized
     fun factory(context: Context): CacheDataSource.Factory {
         val app = context.applicationContext
-        val shared = cache ?: SimpleCache(File(app.cacheDir, "moment_video"), LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+        val shared = cache ?: SimpleCache(File(app.cacheDir, "moment_video"), LeastRecentlyUsedCacheEvictor(mediaBudget(app.cacheDir.usableSpace).videoBytes),
             StandaloneDatabaseProvider(app)).also { cache = it }
         return CacheDataSource.Factory().setCache(shared)
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(app))

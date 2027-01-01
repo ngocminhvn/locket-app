@@ -90,19 +90,23 @@ fun FeedBottomBar(
     sideActionsEnabled: Boolean = true,
     ambientBase: Color? = null,
     sideActionsFollowingPager: Boolean = false,
-    strongAmbientTint: Boolean = false
+    strongAmbientTint: Boolean = false,
+    liveBase: (() -> Color)? = null
 ) {
     val chatActionVisible = showNewChatAction && !showSideActions
-    val inactive = Color.White.copy(alpha = 0.52f)
+    val inactive = Color.White.copy(alpha = 0.62f)
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 330
+    val sideWidth = if (narrow) 52.dp else 70.dp
     Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.widthIn(max = 600.dp).fillMaxWidth().navigationBarsPadding()
+            .padding(horizontal = if (narrow) 4.dp else 12.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (narrow) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(sideWidth).height(70.dp), contentAlignment = Alignment.Center) {
             BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
                 IconButton(onClick = onGridClick, enabled = sideActionsEnabled && showSideActions,
-                    modifier = Modifier.fillMaxSize().navigationSurface(ambientBase, strongAmbientTint)) {
+                    modifier = Modifier.fillMaxSize().navigationSurface(ambientBase, strongAmbientTint, liveBase = liveBase)) {
                     Icon(Icons.Outlined.GridView, "Lưới", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
             }
@@ -122,6 +126,7 @@ fun FeedBottomBar(
             onSelected = selectTab,
             modifier = Modifier.weight(1f),
             ambientBase = ambientBase,
+            liveBase = liveBase,
             strongAmbientTint = strongAmbientTint,
             cameraChrome = currentScreen == "camera" && !strongAmbientTint
         ) { index, selection ->
@@ -157,10 +162,10 @@ fun FeedBottomBar(
                 }
             }
         }
-        Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(sideWidth).height(70.dp), contentAlignment = Alignment.Center) {
             BottomSideAction(showSideActions, sideActionsFollowingPager, sideTransitionProgress) {
                 IconButton(onClick = onShareClick, enabled = sideActionsEnabled && showSideActions,
-                    modifier = Modifier.fillMaxSize().navigationSurface(ambientBase, strongAmbientTint)) {
+                    modifier = Modifier.fillMaxSize().navigationSurface(ambientBase, strongAmbientTint, liveBase = liveBase)) {
                     Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White, modifier = Modifier.size(25.dp))
                 }
             }

@@ -1,4 +1,6 @@
 package com.locket.app.app.navigation
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import com.locket.app.designsystem.components.showNotice
 import com.locket.app.designsystem.components.setOfflineIndicator
 import kotlinx.coroutines.flow.collectLatest
@@ -126,6 +128,25 @@ internal data class WidgetOpenRequest(val generation: Int, val owner: String,
     val momentId: String?, val snapshot: com.locket.app.core.model.Moment?)
 
 @Composable
+private fun StartupBrand(context: android.content.Context) {
+    val logo by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, context) {
+        value = withContext(Dispatchers.Default) {
+            context.getDrawable(com.locket.app.R.mipmap.ic_launcher)?.toBitmap(192, 192)?.asImageBitmap()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(LocketXBlack), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(88.dp)) {
+                logo?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize()) }
+            }
+            Text("LocketX", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 12.dp))
+            Text("by ngocminhvn", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
 internal fun RootNavigation(
     viewModel: LocketXViewModel?,
     sessionManager: com.locket.app.core.storage.SessionManager,
@@ -145,17 +166,9 @@ internal fun RootNavigation(
     sharedInvite: kotlinx.coroutines.flow.MutableStateFlow<String?>
 ) {
 LocketXTheme {
-        if (viewModel == null) {
-        Box(Modifier.fillMaxSize().background(LocketXBlack), contentAlignment = Alignment.Center) {
-            androidx.compose.material3.CircularProgressIndicator()
-        }
-        return@LocketXTheme
-    }
-    if (!initialPermissionsReady) {
-        LaunchedEffect(Unit) { onRequestInitialPermissions() }
-        Box(Modifier.fillMaxSize().background(LocketXBlack), contentAlignment = Alignment.Center) {
-            Text("LocketX", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        }
+    if (viewModel == null || !initialPermissionsReady) {
+        if (viewModel != null) LaunchedEffect(Unit) { onRequestInitialPermissions() }
+        StartupBrand(context.applicationContext)
         return@LocketXTheme
     }
     if (accountChanging) {
@@ -933,7 +946,7 @@ LocketXTheme {
                                 while (true) awaitPointerEvent().changes.forEach { it.consume() }
                             }
                         } else Modifier
-                    )) {
+                    ), contentAlignment = Alignment.Center) {
                         FeedBottomBar(
                             onGridClick = { if (!homeFilterOpen && !pager.isScrollInProgress) openPhotoGrid() },
                             onHistoryClick = {
@@ -970,7 +983,7 @@ LocketXTheme {
                             onShareClick = { if (!homeFilterOpen && homeSettled && !pager.isScrollInProgress) homeShareRequest++ },
                             currentScreen = tabRoutes.getOrElse(mainTab) { tabRoutes[headerPage] },
                             // Follow the same live Moment palette as the background, including during a swipe.
-                            ambientBase = chatRouteColors.palette(homeChromeMotion.palette?.invoke() ?: mainAmbient).bottom,
+                            liveBase = { chatRouteColors.palette(homeChromeMotion.palette?.invoke() ?: mainAmbient).bottom },
                             strongAmbientTint = headerPage == 1 && feedChrome,
                             showSideActions = !homeGridShown && headerPage == 1 && feedChrome && !emptyFriend,
                             unreadConversations = unreadConversations,

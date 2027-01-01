@@ -1,4 +1,5 @@
 package com.locket.app.designsystem.ambient
+import com.locket.app.designsystem.theme.LocalReducedMotion
 
 import android.graphics.Bitmap
 import android.util.LruCache
@@ -248,6 +249,7 @@ internal fun rememberAmbientPaletteTarget(url: String?, mode: AmbientMode): Ambi
 
 @Composable
 internal fun rememberAnimatedAmbientPalette(target: AmbientPalette, mode: AmbientMode): State<AmbientPalette> {
+    if (LocalReducedMotion.current) return androidx.compose.runtime.rememberUpdatedState(target)
     val spec = remember(mode) { tween<Color>(mode.durationMs, easing = mode.easing) }
     val top = animateColorAsState(target.top, spec, label = "ambient-top")
     val middle = animateColorAsState(target.middle, spec, label = "ambient-middle")
@@ -311,6 +313,7 @@ internal fun rememberChatAvatarTint(uid: String?, avatarUrl: String?): Color {
             tint = next
         }
     }
+    if (LocalReducedMotion.current) return tint
     val animated by animateColorAsState(tint, tween(300, easing = ambientQuadOut), label = "chat-avatar-tint")
     return animated
 }

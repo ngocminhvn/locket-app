@@ -1,4 +1,9 @@
 package com.locket.app.feature.moment
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import com.locket.app.designsystem.components.mediaDecodeWidth
+import com.locket.app.designsystem.components.mediaDescription
+import com.locket.app.designsystem.components.mediaSquare
 
 import com.locket.app.designsystem.components.showNotice
 
@@ -109,27 +114,31 @@ internal fun HomeMomentScreen(
             // Main Moment Squircle Card
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.0f)
+                    .mediaSquare(footerHeight + 78.dp)
                     .then(momentTransitionModifier(MomentSurface.Feed, currentMoment?.id, measure = isActive))
                     // Không clip thẻ: zoom tràn ra ngoài như gốc, bo góc nằm
                     // trên chính ảnh/video kể cả khi đang cuộn.
                     .background(Color(0xFF1E1E1E), momentShape)
                     .then(if (currentMoment?.videoUrl.isNullOrBlank()) Modifier.combinedClickable(
+                        onLongClickLabel = "Mở tuỳ chọn khoảnh khắc",
                         onLongClick = { if (currentMoment != null && !pinching) menuAction = "menu" },
                         // A single photo tap must not navigate away from the Moment.
                         onClick = { if (pinching) photoZoom.release() }
-                    ) else Modifier)
+                    ) else Modifier.semantics {
+                        onLongClick(label = "Mở tuỳ chọn video") {
+                            if (isActive && !pinching) { menuAction = "menu"; true } else false
+                        }
+                    })
             ) {
                 if (currentMoment != null) {
                     val videoUrl = currentMoment.videoUrl
                     var imageLoading by remember(currentMoment.thumbnailUrl) { mutableStateOf(true) }
-                    val imagePx = context.resources.displayMetrics.widthPixels.coerceAtLeast(1)
+                    val imagePx = mediaDecodeWidth()
                     MediaAsyncImage(
                         model = remember(currentMoment.thumbnailUrl, imagePx) {
                             photoRequest(context, currentMoment.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build()
                         },
-                        contentDescription = "Moment",
+                        contentDescription = remember(currentMoment) { currentMoment.mediaDescription() },
                         modifier = Modifier.fillMaxSize()
                             .then(photoZoom.gestureModifier(isActive && videoUrl.isNullOrBlank()))
                             .then(

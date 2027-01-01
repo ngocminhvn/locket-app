@@ -1,4 +1,5 @@
 package com.locket.app.feature.history
+import com.locket.app.designsystem.components.mediaDescription
 
 import com.locket.app.designsystem.components.skeleton
 
@@ -713,8 +714,8 @@ fun MemoryDetailDialog(
                 val viewportHeight = maxHeight
                 // Reserve space for the activity chip above the filmstrip on compact displays.
                 val activityLimit = if (reserveActivitySlot) (maxHeight - 320.dp).coerceAtLeast(1.dp) else maxHeight
-                val photoSize = minOf(viewportWidth - 48.dp, maxHeight * 0.48f, activityLimit).coerceAtLeast(1.dp)
-                val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { viewportWidth.roundToPx().coerceAtLeast(1) }
+                val photoSize = minOf(minOf(viewportWidth - 48.dp, 600.dp), maxHeight * 0.48f, activityLimit).coerceAtLeast(1.dp)
+                val imagePx = with(androidx.compose.ui.platform.LocalDensity.current) { minOf(viewportWidth, 600.dp).roundToPx().coerceAtLeast(1) }
                 val thumbnailPx = with(androidx.compose.ui.platform.LocalDensity.current) { 60.dp.roundToPx() }
                 val imageContext = androidx.compose.ui.platform.LocalContext.current
                 var previousPage by remember(pager) { mutableIntStateOf(pager.currentPage) }
@@ -732,7 +733,7 @@ fun MemoryDetailDialog(
                 }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 20.dp, vertical = 22.dp).height(58.dp)
                     .graphicsLayer { alpha = controlsAlpha }) {
-                    IconButton(onClick = close, enabled = !zoomActive, modifier = Modifier.align(Alignment.CenterStart).size(44.dp)) {
+                    IconButton(onClick = close, enabled = !zoomActive, modifier = Modifier.align(Alignment.CenterStart).size(48.dp)) {
                         Icon(Icons.Default.Close, "Đóng", tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally,
@@ -743,7 +744,7 @@ fun MemoryDetailDialog(
                         Text("${date.get(Calendar.DAY_OF_MONTH)} tháng ${date.get(Calendar.MONTH) + 1}",
                             color = Color.White.copy(alpha = 0.90f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
-                    IconButton(onClick = { share = true }, enabled = !deletion.busy && !moving && !zoomActive, modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)) {
+                    IconButton(onClick = { share = true }, enabled = !deletion.busy && !moving && !zoomActive, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)) {
                         Icon(Icons.Default.Share, "Chia sẻ", tint = Color.White.copy(alpha = 0.90f), modifier = Modifier.size(26.dp))
                     }
                 }
@@ -795,7 +796,7 @@ fun MemoryDetailDialog(
                                 if (zoomActive && !selected) alpha = 0f
                             }.background(Color(0xFF1E1E20), cardShape)) {
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
-                                MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, photo.caption,
+                                MediaAsyncImage(remember(photo.thumbnailUrl, imagePx) { photoRequest(imageContext, photo.thumbnailUrl, imagePx, PhotoRequestPurpose.Ui).build() }, remember(photo) { photo.mediaDescription() },
                                     Modifier.fillMaxSize()
                                         .then(
                                             if (canZoomPhoto) photoZoom.gestureModifier(true).then(photoZoom.imageModifier())
@@ -823,7 +824,7 @@ fun MemoryDetailDialog(
                     Spacer(Modifier.height(16.dp))
                     // History uses the same capture-time row for every Moment audience.
                     // Group identity and music attribution belong to Feed, not this viewer.
-                    Text(time, modifier = Modifier.graphicsLayer { alpha = controlsAlpha }, color = Color.White.copy(alpha = 0.38f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(time, modifier = Modifier.graphicsLayer { alpha = controlsAlpha }, color = Color.White.copy(alpha = 0.62f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     if (reserveActivitySlot) {
                         // Do not remove the bar or change its height during a swipe.
                         // Keep the old chip visible until settledPage changes, then

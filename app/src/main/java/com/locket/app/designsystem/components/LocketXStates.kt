@@ -72,7 +72,7 @@ internal fun LocketXEmptyState(
             Spacer(Modifier.height(LocketXSpacing.sm))
             Text(
                 text = subtitle,
-                color = Color.White.copy(alpha = 0.5f),
+                color = Color.White.copy(alpha = 0.65f),
                 style = locketXTextStyle(19.sp, 23.94.sp, FontWeight.Medium),
                 textAlign = TextAlign.Center
             )

@@ -1,4 +1,5 @@
 package com.locket.app.feature.camera
+import com.locket.app.designsystem.components.mediaSquare
 
 import com.locket.app.designsystem.components.showNotice
 
@@ -2050,13 +2051,12 @@ fun CameraScreen(
             // Main Squircle Camera Viewfinder (Matches 02-camera.jpg)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1.0f)
+                    .mediaSquare(reviewFooterHeight + 202.dp)
                     .then(if (review != null) Modifier.graphicsLayer {
                         // Reserve the normal review geometry even while typing. Only
                         // scale the photo by the amount actually covered by the IME.
                         // Camera and review share one geometry: weights
-                        // .55 / 1.25 / 1.05 / .3 and a 40 dp history slot, so
+                        // .55 / 1.25 / 1.05 / .3 and a 48 dp history slot, so
                         // the frame never shifts when review opens.
                         val imeBottom = captionIme.getBottom(density)
                         val root = cameraLayoutSize
@@ -2068,7 +2068,7 @@ fun CameraScreen(
                         } else {
                             val header = reviewHeaderHeight.roundToPx()
                             val footer = reviewFooterHeight.roundToPx()
-                            val controls = 98.dp.roundToPx() + 40.dp.roundToPx()
+                            val controls = 98.dp.roundToPx() + 48.dp.roundToPx()
                             val frameHeight = size.height
                             val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0f)
                             val frameTop = header + free * (0.55f / 3.15f)
@@ -2293,8 +2293,8 @@ fun CameraScreen(
                 // Flash Icon Toggle in Top-Left of Viewfinder
                 Box(
                     modifier = Modifier
-                        .padding(start = 14.dp, top = 14.dp)
-                        .size(42.dp)
+                        .padding(start = 11.dp, top = 11.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(enabled = (hasFlash || (frontCamera && cameraPreferences.selfieFlash && !extensionActive && activity != null)) &&
                             !creativeBusy && !holdingShutter && !isRecording && !capturingPhoto) {
@@ -2388,8 +2388,8 @@ fun CameraScreen(
                         IconButton(
                             onClick = { creativeJob?.cancel() },
                             modifier = Modifier.align(Alignment.BottomEnd)
-                                .padding(end = 20.dp, bottom = 20.dp)
-                                .size(44.dp)
+                                .padding(end = 18.dp, bottom = 18.dp)
+                                .size(48.dp)
                                 .background(Color.Black.copy(alpha = .45f), CircleShape)
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Hủy", tint = LocketXYellow,
@@ -2425,7 +2425,7 @@ fun CameraScreen(
             // Shutter and review controls occupy the same 98 dp row and
             // crossfade in place: the camera row stays composed under the
             // review controls while it fades out, inert once review opens.
-            Box(Modifier.fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.widthIn(max = 600.dp).fillMaxWidth().height(98.dp), contentAlignment = Alignment.Center) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2434,7 +2434,7 @@ fun CameraScreen(
                         translationY = chromeOffsetPx() + 2.dp.toPx()
                     }
                     .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
-                    .padding(horizontal = 40.dp),
+                    .padding(horizontal = if (with(density) { cameraLayoutSize.width.toDp() } < 310.dp) 12.dp else 40.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2595,7 +2595,7 @@ fun CameraScreen(
             }
 
             Spacer(modifier = Modifier.weight(1.05f))
-            Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                 val historyPress = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier.graphicsLayer {
@@ -2604,7 +2604,7 @@ fun CameraScreen(
                         }
                         .locketXHeaderTransition(chromeProgress)
                         .then(if (review != null) Modifier.clearAndSetSemantics {} else Modifier)
-                        .clickable(interactionSource = historyPress, indication = null, enabled = review == null && chromeReady) { openLatest() }.locketXPressScale(historyPress).padding(horizontal = 14.dp),
+                        .clickable(interactionSource = historyPress, indication = null, enabled = review == null && chromeReady) { openLatest() }.heightIn(min = 48.dp).locketXPressScale(historyPress).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {

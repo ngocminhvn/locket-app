@@ -765,7 +765,7 @@ internal fun rememberMomentReviewSlots(
                 Text("Chú thích", Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp, bottom = 12.dp),
                     color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    Text("General", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("General", color = Color.White.copy(alpha = 0.65f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
@@ -789,7 +789,7 @@ internal fun rememberMomentReviewSlots(
                         CaptionChip("Tùy chỉnh") { close { sheet = false; customOpen = true } }
                     }
                     Spacer(Modifier.height(14.dp))
-                    Text("Decorative", color = Color.White.copy(alpha = 0.45f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text("Decorative", color = Color.White.copy(alpha = 0.65f), fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
