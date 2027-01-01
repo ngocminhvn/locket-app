@@ -103,7 +103,7 @@ internal fun StreakRecoverySetting(viewModel: LocketXViewModel) {
         trailing = {
             if (loading || busy) {
                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(18.dp), color = LocketXTextDim, strokeWidth = 2.dp)
+                    com.locket.app.designsystem.components.DelayedProgress(Modifier.size(18.dp), color = LocketXTextDim, strokeWidth = 2.dp)
                 }
             } else Icon(Icons.Default.ChevronRight, null, tint = LocketXTextDim)
         },

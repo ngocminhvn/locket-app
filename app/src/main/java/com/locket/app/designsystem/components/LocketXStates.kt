@@ -42,7 +42,8 @@ import com.locket.app.designsystem.theme.locketXTextStyle
 internal fun LocketXEmptyState(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String = "",
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
@@ -50,7 +51,7 @@ internal fun LocketXEmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = LocketXSpacing.xxxl, vertical = LocketXSpacing.xxl),
+            .padding(horizontal = LocketXSpacing.xxxl, vertical = if (compact) 14.dp else LocketXSpacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -58,22 +59,24 @@ internal fun LocketXEmptyState(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White.copy(alpha = 0.8f),
-            modifier = Modifier.size(100.dp)
+            modifier = Modifier.size(if (compact) 56.dp else 100.dp)
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
         Text(
             text = title,
             color = Color.White,
-            style = locketXTextStyle(22.sp, 27.72.sp, FontWeight.Bold),
+            style = if (compact) locketXTextStyle(16.sp, 21.sp, FontWeight.SemiBold) else locketXTextStyle(22.sp, 27.72.sp, FontWeight.Bold),
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(LocketXSpacing.sm))
-        Text(
-            text = subtitle,
-            color = Color.White.copy(alpha = 0.5f),
-            style = locketXTextStyle(19.sp, 23.94.sp, FontWeight.Medium),
-            textAlign = TextAlign.Center
-        )
+        if (subtitle.isNotBlank()) {
+            Spacer(Modifier.height(LocketXSpacing.sm))
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.5f),
+                style = locketXTextStyle(19.sp, 23.94.sp, FontWeight.Medium),
+                textAlign = TextAlign.Center
+            )
+        }
         if (!actionLabel.isNullOrBlank() && onAction != null) {
             Spacer(Modifier.height(LocketXSpacing.xl))
             Button(

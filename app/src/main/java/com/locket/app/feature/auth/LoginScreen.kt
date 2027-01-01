@@ -407,7 +407,7 @@ fun LoginScreen(
                 shape = RoundedCornerShape(29.dp)
             ) {
                 if (isLoading) {
-                    CircularProgressIndicator(
+                    com.locket.app.designsystem.components.DelayedProgress(
                         modifier = Modifier.size(24.dp),
                         color = if (isValid) Color.Black else Color.White,
                         strokeWidth = 2.5.dp

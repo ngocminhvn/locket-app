@@ -231,6 +231,7 @@ fun HistoryScreen(
     // original: the calendar extends as older months arrive instead of
     // stopping at the default 15-month window.
     val needsMore = tabActive && lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && viewModel.isLoggedIn && historyHasMore && historyError == null
+    val shimmer = com.locket.app.designsystem.components.rememberShimmer(needsMore && canLoad && !historyLoadTimedOut)
     LaunchedEffect(needsMore, historyLoading, historyError) {
         if (needsMore && !historyLoading) viewModel.loadOwnHistory()
     }
@@ -281,7 +282,7 @@ fun HistoryScreen(
                     birthdays = birthdays[monthData.month].orEmpty().groupBy { it.date.dayOfMonth },
                     today = today,
                     streak = calendarStreak,
-                    isLoading = monthLoading,
+                    isLoading = monthLoading, shimmer = shimmer,
                     onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,

@@ -1,5 +1,7 @@
 package com.locket.app.feature.history
 
+import com.locket.app.designsystem.components.skeleton
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithCache
@@ -118,6 +120,7 @@ internal fun MonthCardDynamic(
     today: java.time.LocalDate,
     streak: LocketXViewModel.OwnStreakDisplay?,
     isLoading: Boolean = false,
+    shimmer: androidx.compose.runtime.State<Float>? = null,
     onMomentClick: (Moment, Rect?) -> Unit,
     onTodayAddClick: () -> Unit,
     onRewindPlay: (() -> Unit)? = null,
@@ -259,7 +262,7 @@ internal fun MonthCardDynamic(
                                     CalendarEventEmoji(primaryEmoji, eventDescription, compact = false)
                                 }
                                 future -> Box(Modifier.fillMaxSize().clip(shape).background(dayColor))
-                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).background(Color.White.copy(alpha = 0.08f)))
+                                isLoading -> Box(Modifier.fillMaxSize().clip(shape).skeleton(shimmer))
                                 else -> Box(Modifier.size(12.dp).background(dotColor, CircleShape))
                             }
                             // Decoration only: never intercept the Moment or capture tap.
@@ -636,7 +639,7 @@ fun MemoryDetailDialog(
                     if (historyError != null) {
                         TextButton(onClick = onLoadOlder) { Text("Thử tải ảnh cũ", color = Color.White) }
                     } else {
-                        CircularProgressIndicator(color = Color.White)
+                        com.locket.app.designsystem.components.DelayedProgress(color = Color.White)
                     }
                 }
             }

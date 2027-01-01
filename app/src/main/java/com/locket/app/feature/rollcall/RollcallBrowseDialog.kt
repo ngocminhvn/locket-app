@@ -1,5 +1,9 @@
 package com.locket.app.feature.rollcall
 
+import com.locket.app.designsystem.components.LocketXEmptyState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoCamera
+
 import com.locket.app.feature.chat.ChatSendGlyph
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
@@ -30,7 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -569,18 +572,16 @@ internal fun RollcallBrowseDialog(viewModel: LocketXViewModel, owner: String, fr
                         Box(Modifier.fillMaxWidth().weight(1f),
                             contentAlignment = Alignment.Center) {
                             when {
-                                loading -> CircularProgressIndicator(Modifier.size(28.dp), color = LocketXYellow)
+                                loading -> com.locket.app.designsystem.components.LoadingRows(photo = true)
                                 error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("Try again after a few minutes.",
+                                    Text("Chưa tải được Rollcall.",
                                         color = Color.White.copy(alpha = 0.75f), fontSize = 15.sp,
                                         textAlign = TextAlign.Center)
                                     TextButton(onClick = { refresh++ }) {
                                         Text("Thử lại", color = LocketXYellow)
                                     }
                                 }
-                                else -> Text("Chưa có Rollcall trong tuần này",
-                                    color = Color.White.copy(alpha = 0.62f), fontSize = 15.sp,
-                                    textAlign = TextAlign.Center)
+                                else -> LocketXEmptyState(Icons.Default.PhotoCamera, "Chưa có Rollcall tuần này", compact = true)
                             }
                         }
                     } else {

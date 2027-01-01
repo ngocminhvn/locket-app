@@ -47,6 +47,7 @@ import com.locket.app.integration.widget.WidgetRefreshJob
 
 class MainActivity : ComponentActivity() {
     private var initialPermissionsReady by mutableStateOf(false)
+    private var permissionRequestActive = false
     private var sessionStartupReady = false
     private var startupModel by mutableStateOf<LocketXViewModel?>(null)
     private var accountChanging by mutableStateOf(false)
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private var accountRestartPending = false
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("permissions_active", permissionRequestActive)
         outState.putBoolean("add_account", addAccountOnStart)
         outState.putBoolean("account_restart", accountRestartPending)
         super.onSaveInstanceState(outState)
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private val initialPermissions = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        permissionRequestActive = false
         getSharedPreferences("startup_permissions", MODE_PRIVATE).edit().putBoolean("requested", true).apply()
         initialPermissionsReady = true
     }
@@ -143,6 +146,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestInitialPermissions() {
+        if (permissionRequestActive) return
         val prefs = getSharedPreferences("startup_permissions", MODE_PRIVATE)
         if (prefs.getBoolean("requested", false)) {
             initialPermissionsReady = true
@@ -150,12 +154,20 @@ class MainActivity : ComponentActivity() {
         }
         val permissions = buildList {
             add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.READ_MEDIA_IMAGES)
+            else add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (android.os.Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
             if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (permissions.isEmpty()) {
             prefs.edit().putBoolean("requested", true).apply()
             initialPermissionsReady = true
         } else {
+            getSharedPreferences("recent_photo_stack", MODE_PRIVATE).edit().putBoolean("permission_asked", true).apply()
+            permissionRequestActive = true
             initialPermissions.launch(permissions.toTypedArray())
         }
     }
@@ -192,6 +204,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        permissionRequestActive = savedInstanceState?.getBoolean("permissions_active") == true
         addAccountOnStart = savedInstanceState?.getBoolean("add_account") == true
         if (savedInstanceState?.getBoolean("account_restart") == true) {
             setIntent(android.content.Intent(android.content.Intent.ACTION_MAIN)

@@ -109,7 +109,7 @@ fun FriendsScreen(
                         }
                     }
                 ) {
-                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
+                    if (busy) com.locket.app.designsystem.components.DelayedProgress(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.Black)
                     else Text("Xóa", fontWeight = FontWeight.Bold)
                 }
             },
@@ -247,7 +247,7 @@ fun FriendsScreen(
                     searchQuery = value
                 },
                 leadingIcon = {
-                    if (isSearching) CircularProgressIndicator(Modifier.size(20.dp), color = LocketXYellow, strokeWidth = 2.dp)
+                    if (isSearching) com.locket.app.designsystem.components.DelayedProgress(Modifier.size(20.dp), color = LocketXYellow, strokeWidth = 2.dp)
                     else Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = null,
@@ -692,7 +692,7 @@ fun FriendsScreen(
             if (friends.isEmpty()) item(key = "friends-empty") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 180.dp), contentAlignment = Alignment.Center) {
                     when (friendsLoad) {
-                        LocketXViewModel.SocialLoad.Loading -> CircularProgressIndicator(Modifier.size(28.dp))
+                        LocketXViewModel.SocialLoad.Loading -> com.locket.app.designsystem.components.LoadingRows()
                         LocketXViewModel.SocialLoad.Failed -> TextButton(
                             onClick = { viewModel.refreshFriendsScreen(force = true) }
                         ) { Text("Không tải được bạn bè · Thử lại") }

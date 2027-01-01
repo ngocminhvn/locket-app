@@ -1,5 +1,9 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.components.LocketXEmptyState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
@@ -24,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -290,11 +293,7 @@ fun ChatDetailScreen(
                             .fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Chưa có tin nhắn nào",
-                            color = LocketXTextDim,
-                            fontSize = 15.sp
-                        )
+                        LocketXEmptyState(Icons.Default.ChatBubbleOutline, "Chưa có tin nhắn", compact = true)
                     }
                 }
             } else {

@@ -1,5 +1,10 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.components.LocketXEmptyState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
@@ -16,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
@@ -121,6 +125,7 @@ internal fun GroupsBrowseDialog(
     val groupAvatarRing = avatarAmbient?.let { lerp(it, Color.White, 0.18f) } ?: com.locket.app.designsystem.theme.LocketXSheetSurface
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
 
+    val groupStatus by viewModel.groupsLoad.collectAsStateWithLifecycle()
     val sharedGroups by viewModel.groupRows.collectAsStateWithLifecycle()
     val groupEventVersion by viewModel.groupEventVersion.collectAsStateWithLifecycle()
     var observedGroupVersion by remember(owner) { mutableLongStateOf(groupEventVersion) }
@@ -509,11 +514,11 @@ internal fun GroupsBrowseDialog(
                     ) {
                         if (groups.isEmpty()) {
                             item {
-                                Text(
-                                    text = "Giới thiệu nhóm!\nTạo nhóm cùng những người bạn.",
-                                    color = LocketXTextDim,
-                                    modifier = Modifier.padding(20.dp)
-                                )
+                                when (groupStatus) {
+                                    LocketXViewModel.SocialLoad.Loading -> com.locket.app.designsystem.components.LoadingRows()
+                                    LocketXViewModel.SocialLoad.Failed -> TextButton(onClick = { revision++ }) { Text("Thử lại") }
+                                    LocketXViewModel.SocialLoad.Ready -> LocketXEmptyState(Icons.Default.People, "Chưa có nhóm nào", compact = true)
+                                }
                             }
                         }
                         items(groups, key = { it.string("id").orEmpty() }) { row ->
@@ -776,7 +781,7 @@ internal fun GroupsBrowseDialog(
                                 LocketXViewModel.SocialLoad.Failed -> TextButton(onClick = { revision++ }) {
                                     Text("Không tải được tin nhắn · Thử lại")
                                 }
-                                LocketXViewModel.SocialLoad.Ready -> Text("Chưa có tin nhắn", color = LocketXTextDim)
+                                LocketXViewModel.SocialLoad.Ready -> LocketXEmptyState(Icons.Default.ChatBubbleOutline, "Chưa có tin nhắn", compact = true)
                             }
                         }
                     }

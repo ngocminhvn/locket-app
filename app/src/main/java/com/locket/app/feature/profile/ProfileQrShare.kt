@@ -297,7 +297,7 @@ internal fun QrShareBottomSheet(
                     Box(
                         Modifier.fillMaxWidth().aspectRatio(0.875f),
                         contentAlignment = Alignment.Center
-                    ) { CircularProgressIndicator(color = Color.Black) }
+                    ) { com.locket.app.designsystem.components.DelayedProgress(color = Color.Black) }
                 } else {
                     Column(
                         Modifier.fillMaxWidth().aspectRatio(0.875f).padding(20.dp),

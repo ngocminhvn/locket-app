@@ -88,7 +88,7 @@ internal fun EditNameDialog(
                     )
                 },
             ) {
-                if (isLoading) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.Black)
+                if (isLoading) com.locket.app.designsystem.components.DelayedProgress(modifier = Modifier.size(20.dp), color = Color.Black)
                 else Text("Lưu", fontWeight = FontWeight.Bold)
             }
         },

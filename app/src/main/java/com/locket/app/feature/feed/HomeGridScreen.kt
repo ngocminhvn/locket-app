@@ -1,5 +1,10 @@
 package com.locket.app.feature.feed
 
+import com.locket.app.designsystem.components.LocketXEmptyState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
+import com.locket.app.designsystem.components.skeleton
+
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -122,6 +127,10 @@ fun HomeGridScreen(
         }
     }
 
+    val feedLoading by viewModel.feedLoading.collectAsStateWithLifecycle()
+    val feedError by viewModel.feedError.collectAsStateWithLifecycle()
+    val shimmer = com.locket.app.designsystem.components.rememberShimmer(mediaActive && moments.isEmpty() &&
+        (historyLoading || feedLoading) && historyError == null)
     val sharedAmbient = LocalMainAmbient.current
     Box(
         modifier = Modifier
@@ -141,6 +150,9 @@ fun HomeGridScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            if (shimmer != null) items(9, key = { "placeholder-$it" }) {
+                Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(18.dp)).skeleton(shimmer))
+            }
             itemsIndexed(moments, key = { _, moment -> moment.id }) { index, moment ->
                 val imageContext = androidx.compose.ui.platform.LocalContext.current
                 val imageRequest = remember(imageContext, moment.thumbnailUrl, cellPx) {
@@ -187,11 +199,11 @@ fun HomeGridScreen(
         // Only a confirmed end of the friend's filtered history may claim
         // the grid is empty; while loading or after a failure it stays blank
         // or shows the retry footer above instead.
-        if (moments.isEmpty() && selectedFriend != null && !friendHasMore &&
+        if (moments.isEmpty() && selectedFriend != null && !friendHasMore && !feedLoading &&
             !historyLoading && historyError == null) {
             selectedFriend?.let { friend ->
                 if (friend.uid == viewModel.currentUser.value.uid) {
-                    Text("Chưa có ảnh nào", color = LocketXTextDim, fontSize = 14.sp,
+                    LocketXEmptyState(Icons.Default.PhotoLibrary, "Chưa có ảnh nào",
                         modifier = Modifier.align(Alignment.Center))
                 } else {
                     EmptyFriendPhotos(friend)
@@ -199,6 +211,10 @@ fun HomeGridScreen(
             }
         }
 
+        if (moments.isEmpty() && selectedFriend == null && !canLoadMore && !historyLoading &&
+            !feedLoading && feedError == null && historyError == null) {
+            LocketXEmptyState(Icons.Default.PhotoLibrary, "Chưa có ảnh nào", modifier = Modifier.align(Alignment.Center))
+        }
         ScrollUnderTabHeader(
             title = "",
             topRampColor = sharedAmbient?.top ?: LocketXBlack,

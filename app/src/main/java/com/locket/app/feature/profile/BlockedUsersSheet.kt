@@ -1,5 +1,9 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.LocketXEmptyState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
@@ -66,11 +70,7 @@ internal fun BlockedUsersBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             if (blockedUsers.isEmpty()) {
-                Text(
-                    text = "Không có tài khoản bị chặn",
-                    color = LocketXTextDim,
-                    fontSize = 16.sp
-                )
+                LocketXEmptyState(Icons.Default.Block, "Chưa chặn ai", compact = true)
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
