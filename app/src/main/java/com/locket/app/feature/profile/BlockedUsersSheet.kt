@@ -1,5 +1,7 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXEmptyState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
@@ -7,7 +9,6 @@ import androidx.compose.material.icons.filled.Block
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
-import android.widget.Toast
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
@@ -147,7 +148,7 @@ internal fun BlockedUsersBottomSheet(
                         viewModel.unblockUser(
                             userUid = blocked.uid,
                             onSuccess = {
-                                Toast.makeText(context, "Đã bỏ chặn ${blocked.displayName.ifBlank { blocked.username }}", Toast.LENGTH_SHORT).show()
+                                showNotice("Đã bỏ chặn ${blocked.displayName.ifBlank { blocked.username }}")
                                 unblockingUid = null
                                 confirmUnblock = null
                             },

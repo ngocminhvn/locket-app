@@ -58,7 +58,7 @@ private val pendingFailures = MutableStateFlow<List<UiFailure>>(emptyList())
 // Each modal window needs its own popup anchor. Only the top registered host renders.
 private class FailureHostRegistration(val priority: Int)
 private val failureHosts = mutableStateListOf<FailureHostRegistration>()
-private object FailureTopPosition : PopupPositionProvider {
+internal object FailureTopPosition : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
         popupContentSize: IntSize
@@ -87,7 +87,10 @@ internal fun reportFailure(
     }
 }
 
-internal fun clearReportedFailures() { pendingFailures.value = emptyList() }
+internal fun clearReportedFailures() {
+    pendingFailures.value = emptyList()
+    clearNotices()
+}
 
 private fun copyFailure(context: Context, detail: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -271,6 +274,7 @@ internal fun FailureHost(priority: Int = 0) {
     }
     if (active !== registration) return
     val failures by pendingFailures.collectAsStateWithLifecycle()
+    NoticeHost(blocked = failures.isNotEmpty())
     failures.firstOrNull()?.let { failure ->
         val dismiss: () -> Unit = { pendingFailures.update { rows -> rows.filterNot { it === failure } } }
         Popup(popupPositionProvider = FailureTopPosition, onDismissRequest = dismiss,

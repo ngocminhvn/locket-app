@@ -1,5 +1,7 @@
 package com.locket.app.feature.camera
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXDialog
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,7 +19,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Range
 import android.util.Rational
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
@@ -1399,7 +1400,7 @@ fun CameraScreen(
             resumeZoom = cameraZoomRatio
             boundVideoSession = false
             videoStreamReady = false
-            Toast.makeText(context, "HDR không tương thích, chuyển sang SDR", Toast.LENGTH_SHORT).show()
+            showNotice("HDR không tương thích, chuyển sang SDR", warning = true)
             return true
         }
         try {
@@ -1468,7 +1469,7 @@ fun CameraScreen(
                 hdrFailedLenses = hdrFailedLenses + frontCamera
                 resumeZoom = cameraZoomRatio
                 boundVideoSession = false
-                Toast.makeText(context, "HDR chưa sẵn sàng, chuyển sang SDR", Toast.LENGTH_SHORT).show()
+                showNotice("HDR chưa sẵn sàng, chuyển sang SDR", warning = true)
             } else {
                 holdingShutter = false
                 restorePhotoSession()
@@ -1477,7 +1478,7 @@ fun CameraScreen(
             return@LaunchedEffect
         }
         if (effectiveBackend == CameraBackend.CAMERAX && videoSession && cameraPreferences.videoHdr && !boundVideoHdr) {
-            Toast.makeText(context, "Đang quay SDR do HDR không khả dụng", Toast.LENGTH_SHORT).show()
+            showNotice("Đang quay SDR do HDR không khả dụng", warning = true)
         }
         startVideo()
     }

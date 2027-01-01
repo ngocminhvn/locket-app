@@ -1,9 +1,10 @@
 package com.locket.app.feature.friends
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 import android.content.Intent
-import android.widget.Toast
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -105,7 +106,7 @@ fun FriendsScreen(
                         }) {
                             removing.remove(friend.uid)
                             removeCandidate = null
-                            Toast.makeText(context, "Đã xóa $name", Toast.LENGTH_SHORT).show()
+                            showNotice("Đã xóa $name")
                         }
                     }
                 ) {
@@ -342,7 +343,7 @@ fun FriendsScreen(
                                                     if (viewModel.outgoingRequests.value.requests.any { it.uid == sUser.uid }) {
                                                         locallySent.remove(sUser.uid)
                                                     }
-                                                    Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                                    showNotice("Đã gửi lời mời kết bạn!")
                                                 } else if (searchQuery.trim() == queryAtSend) {
                                                     val reason = res.exceptionOrNull()?.message.orEmpty()
                                                     sendError = if (reason.contains("401") || reason.contains("Unauthenticated", ignoreCase = true))
@@ -380,7 +381,7 @@ fun FriendsScreen(
                                     } catch (_: android.content.ActivityNotFoundException) {
                                         try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                                         catch (_: android.content.ActivityNotFoundException) {
-                                            Toast.makeText(context, "Không có ứng dụng mở link Locket", Toast.LENGTH_SHORT).show()
+                                            showNotice("Không có ứng dụng mở link Locket", warning = true)
                                         }
                                     }
                                 }) { Text("Mở trong Locket gốc") }
@@ -479,7 +480,7 @@ fun FriendsScreen(
                                 viewModel.acceptFriendRequest(request.uid,
                                     onDone = {
                                         responding.remove(request.uid)
-                                        Toast.makeText(context, "Đã kết bạn với ${request.displayName.ifBlank { request.uid }}", Toast.LENGTH_SHORT).show()
+                                        showNotice("Đã kết bạn với ${request.displayName.ifBlank { request.uid }}")
                                     },
                                     onError = { err ->
                                         responding.remove(request.uid)
@@ -505,7 +506,7 @@ fun FriendsScreen(
                                 viewModel.declineFriendRequest(request.uid,
                                     onDone = {
                                         responding.remove(request.uid)
-                                        Toast.makeText(context, "Đã từ chối lời mời kết bạn", Toast.LENGTH_SHORT).show()
+                                        showNotice("Đã từ chối lời mời kết bạn")
                                     },
                                     onError = { err ->
                                         responding.remove(request.uid)
@@ -642,7 +643,7 @@ fun FriendsScreen(
                                         if (res.isSuccess) {
                                             viewModel.dismissRecommendation(rec.uid)
                                             if (outbox?.stale == true) outboxRefresh++
-                                            Toast.makeText(context, "Đã gửi lời mời kết bạn!", Toast.LENGTH_SHORT).show()
+                                            showNotice("Đã gửi lời mời kết bạn!")
                                         } else {
                                             com.locket.app.designsystem.components.reportFailure("Lỗi kết bạn: ${res.exceptionOrNull()?.message}")
                                         }

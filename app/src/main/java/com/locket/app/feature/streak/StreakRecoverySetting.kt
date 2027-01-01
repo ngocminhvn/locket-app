@@ -1,8 +1,9 @@
 package com.locket.app.feature.streak
 
+import com.locket.app.designsystem.components.showNotice
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -119,7 +120,7 @@ internal fun StreakRecoverySetting(viewModel: LocketXViewModel) {
                         if (viewModel.currentUser.value.uid != owner) return@launch
                         candidate = current
                         if (current == null) {
-                            Toast.makeText(context, "Không có chuỗi để khôi phục", Toast.LENGTH_SHORT).show()
+                            showNotice("Không có chuỗi để khôi phục", warning = true)
                         } else {
                             selectedDate = current.date
                             photo = null

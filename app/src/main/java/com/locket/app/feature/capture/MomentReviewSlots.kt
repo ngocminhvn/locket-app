@@ -1,11 +1,12 @@
 package com.locket.app.feature.capture
 
+import com.locket.app.designsystem.components.showNotice
+
 
 
 import android.graphics.BitmapFactory
 import android.Manifest
 import android.graphics.Bitmap
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -467,7 +468,7 @@ internal fun rememberMomentReviewSlots(
                             else check(exportBitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
                         } ?: error("Không mở được tệp")
                     }
-                    Toast.makeText(context, "Đã lưu", Toast.LENGTH_SHORT).show()
+                    showNotice("Đã lưu")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {

@@ -1,5 +1,7 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.showNotice
+
 
 
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
@@ -24,7 +26,6 @@ import com.locket.app.designsystem.theme.ambientOverlayColor
 import java.io.File
 import java.util.UUID
 import android.graphics.BitmapFactory
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -155,7 +156,7 @@ fun ProfileScreen(
                 imageBytes = bytes,
                 onSuccess = {
                     editingAvatar = false
-                    Toast.makeText(context, "Đã đổi ảnh đại diện", Toast.LENGTH_SHORT).show()
+                    showNotice("Đã đổi ảnh đại diện")
                 },
                 onError = { err ->
                     editingAvatar = false
@@ -414,14 +415,13 @@ fun ProfileScreen(
                 icon = { Icon(Icons.Default.Delete, null, tint = LocketXRed) },
                 title = "Xóa tài khoản",
                 textColor = LocketXRed,
-                onClick = { Toast.makeText(context, "Yêu cầu xóa tài khoản", Toast.LENGTH_SHORT).show() }
+                onClick = { showNotice("Yêu cầu xóa tài khoản", warning = true) }
             )
             SettingsItem(
                 icon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = Color.White) },
                 title = "Đăng xuất",
                 onClick = {
                     viewModel.logout {
-                        Toast.makeText(context, "Đã đăng xuất", Toast.LENGTH_SHORT).show()
                     }
                 }
             )

@@ -1,8 +1,9 @@
 package com.locket.app.feature.auth
 
+import com.locket.app.designsystem.components.showNotice
+
 import androidx.compose.ui.graphics.graphicsLayer
 
-import android.widget.Toast
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +80,6 @@ fun LoginScreen(
         if (!loginActive || isLoading) return
         if (showTokenInput) {
             viewModel.loginWithDirectToken(tokenInput.trim(), "user_me") {
-                Toast.makeText(context, "Đăng nhập thành công!", Toast.LENGTH_SHORT).show()
                 onLoginSuccess()
             }
         } else if (step == 1) {
@@ -92,7 +92,7 @@ fun LoginScreen(
                     onSuccess = {
                         isLoading = false
                         step = 2
-                        Toast.makeText(context, "Đã gửi mã xác thực tới $phoneInput", Toast.LENGTH_SHORT).show()
+                        showNotice("Đã gửi mã xác thực")
                     },
                     onError = { err ->
                         isLoading = false
@@ -109,7 +109,6 @@ fun LoginScreen(
                     pass = passwordInput,
                     onSuccess = {
                         isLoading = false
-                        Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
                         onLoginSuccess()
                     },
                     onError = { err ->
@@ -123,7 +122,6 @@ fun LoginScreen(
                     code = otpInput.trim(),
                     onSuccess = {
                         isLoading = false
-                        Toast.makeText(context, "Đăng nhập thành công! 💛", Toast.LENGTH_SHORT).show()
                         onLoginSuccess()
                     },
                     onError = { err ->

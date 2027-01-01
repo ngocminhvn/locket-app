@@ -1,5 +1,7 @@
 package com.locket.app.feature.chat
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXEmptyState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubbleOutline
@@ -8,7 +10,6 @@ import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
 
-import android.widget.Toast
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -539,7 +540,7 @@ fun ChatDetailScreen(
                             menuBusy = true
                             val success: () -> Unit = {
                                 menuBusy = false
-                                Toast.makeText(context, if (deleting) "Đã thu hồi tin nhắn" else "Đã gửi báo cáo", Toast.LENGTH_SHORT).show()
+                                showNotice(if (deleting) "Đã thu hồi tin nhắn" else "Đã gửi báo cáo")
                                 dismissMessageMenu()
                             }
                             val failure: (String) -> Unit = { error ->

@@ -1,11 +1,12 @@
 package com.locket.app.feature.moment
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
 
 
-import android.widget.Toast
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -257,7 +258,7 @@ internal fun HomeMomentScreen(
                             viewModel.reportMoment(
                                 moment = moment,
                                 onSuccess = {
-                                    Toast.makeText(context, "Đã gửi báo cáo", Toast.LENGTH_SHORT).show()
+                                    showNotice("Đã gửi báo cáo")
                                     menuAction = null
                                 },
                                 onError = { err ->
@@ -272,7 +273,7 @@ internal fun HomeMomentScreen(
                             viewModel.hideFriend(
                                 userUid = moment.userUid,
                                 onSuccess = {
-                                    Toast.makeText(context, "Đã ẩn $firstName", Toast.LENGTH_SHORT).show()
+                                    showNotice("Đã ẩn $firstName")
                                     menuAction = null
                                 },
                                 onError = { err ->
@@ -287,7 +288,7 @@ internal fun HomeMomentScreen(
                             viewModel.blockFriend(
                                 userUid = moment.userUid,
                                 onSuccess = {
-                                    Toast.makeText(context, "Đã chặn $firstName", Toast.LENGTH_SHORT).show()
+                                    showNotice("Đã chặn $firstName")
                                     menuAction = null
                                 },
                                 onError = { err ->

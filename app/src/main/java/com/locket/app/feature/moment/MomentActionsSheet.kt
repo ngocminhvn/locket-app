@@ -1,5 +1,7 @@
 package com.locket.app.feature.moment
 
+import com.locket.app.designsystem.components.showNotice
+
 
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -12,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -105,7 +106,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                     context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
                         ?: error("Không mở được tệp đích")
                 }
-                Toast.makeText(context, "Đã lưu", Toast.LENGTH_SHORT).show()
+                showNotice("Đã lưu")
             } catch (e: Exception) { error = e.localizedMessage }
             finally { file.delete() }
         } else file?.delete()
@@ -126,7 +127,7 @@ internal fun MomentActionsSheet(moment: Moment, own: Boolean, onDismiss: () -> U
                         val downloaded = downloadMoment(appContext, moment, filename)
                         file = downloaded
                         saveMomentToGallery(appContext, downloaded, mime, filename, video)
-                        Toast.makeText(appContext, if (video) "Đã lưu video" else "Đã lưu ảnh", Toast.LENGTH_SHORT).show()
+                        showNotice(if (video) "Đã lưu video" else "Đã lưu ảnh")
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) {
                         com.locket.app.designsystem.components.reportFailure(

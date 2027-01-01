@@ -1,5 +1,7 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.motion.LocketXVerticalModalBottomSheet
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -19,7 +21,6 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -340,9 +341,7 @@ internal fun QrShareBottomSheet(
                                 saveQrBitmapToGallery(context, bitmap)
                             }
                             saved.onSuccess {
-                                Toast.makeText(
-                                    context, "Đã lưu QR vào Thư viện", Toast.LENGTH_SHORT
-                                ).show()
+                                showNotice("Đã lưu QR vào Thư viện")
                             }.onFailure { err ->
                                 reportFailure("Lỗi lưu mã QR: ${err.message}")
                             }
@@ -360,7 +359,7 @@ internal fun QrShareBottomSheet(
                         val clipboard =
                             context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Locket invite link", link))
-                        Toast.makeText(context, "Đã sao chép link mời", Toast.LENGTH_SHORT).show()
+                        showNotice("Đã sao chép link mời")
                     }
                 }
                 ShareActionItem("Messenger", Icons.Default.Chat, "com.facebook.orca") {

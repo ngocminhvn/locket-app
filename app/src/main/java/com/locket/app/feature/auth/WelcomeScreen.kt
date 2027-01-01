@@ -1,7 +1,8 @@
 package com.locket.app.feature.auth
 
+import com.locket.app.designsystem.components.showNotice
 
-import android.widget.Toast
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -165,7 +166,7 @@ fun WelcomeScreen(
             // "Tạo một tài khoản" Button -> DISABLED THEO YÊU CẦU CỦA USER
             Button(
                 onClick = {
-                    Toast.makeText(context, "Tính năng đăng ký tạm đóng, vui lòng Đăng nhập tài khoản Locket", Toast.LENGTH_SHORT).show()
+                    showNotice("Tính năng đăng ký tạm đóng, vui lòng Đăng nhập tài khoản Locket", warning = true)
                 },
                 enabled = false,
                 modifier = Modifier

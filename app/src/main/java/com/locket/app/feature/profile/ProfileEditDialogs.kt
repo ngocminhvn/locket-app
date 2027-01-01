@@ -1,9 +1,10 @@
 package com.locket.app.feature.profile
 
+import com.locket.app.designsystem.components.showNotice
+
 import com.locket.app.designsystem.components.LocketXDialog
 import com.locket.app.designsystem.components.DialogAction
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
@@ -69,7 +70,7 @@ internal fun EditNameDialog(
                 enabled = !isLoading,
                 onClick = {
                     if (firstName.isBlank() && lastName.isBlank()) {
-                        Toast.makeText(context, "Nhập tên hiển thị", Toast.LENGTH_SHORT).show()
+                        showNotice("Nhập tên hiển thị", warning = true)
                         return@DialogAction
                     }
                     isLoading = true
@@ -78,7 +79,7 @@ internal fun EditNameDialog(
                         lastName = lastName,
                         onSuccess = {
                             isLoading = false
-                            Toast.makeText(context, "Đã lưu tên", Toast.LENGTH_SHORT).show()
+                            showNotice("Đã lưu tên")
                             onDismiss()
                         },
                         onError = { err ->

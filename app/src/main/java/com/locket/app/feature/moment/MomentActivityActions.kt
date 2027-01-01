@@ -394,9 +394,6 @@ internal fun LocketXViewModel.deleteMoment(
                 invalidateDisplayStreak(owner)
                 refreshDisplayStreak(owner, force = true)
             }
-            android.widget.Toast.makeText(LocketXApplication.instance,
-                if (deleteGlobally) "Đã xóa khoảnh khắc cho mọi người" else "Đã xóa khỏi kỷ niệm",
-                android.widget.Toast.LENGTH_SHORT).show()
             onSuccess()
             if (localError != null) com.locket.app.designsystem.components.reportFailure(
                 "Server đã xác nhận xóa. Không gửi yêu cầu xóa lần nữa.\nLỗi dọn dữ liệu cục bộ: $localError",
