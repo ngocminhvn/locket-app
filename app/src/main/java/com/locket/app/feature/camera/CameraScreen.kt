@@ -69,19 +69,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
@@ -2052,37 +2046,7 @@ fun CameraScreen(
             Box(
                 modifier = Modifier
                     .mediaSquare(reviewFooterHeight + 202.dp)
-                    .then(if (review != null) Modifier.graphicsLayer {
-                        // Reserve the normal review geometry even while typing. Only
-                        // scale the photo by the amount actually covered by the IME.
-                        // Camera and review share one geometry: weights
-                        // .55 / 1.25 / 1.05 / .3 and a 48 dp history slot, so
-                        // the frame never shifts when review opens.
-                        val imeBottom = captionIme.getBottom(density)
-                        val root = cameraLayoutSize
-                        transformOrigin = TransformOrigin(0.5f, 0f)
-                        if (imeBottom == 0 || root == IntSize.Zero) {
-                            translationY = 0f
-                            scaleX = 1f
-                            scaleY = 1f
-                        } else {
-                            val header = reviewHeaderHeight.roundToPx()
-                            val footer = reviewFooterHeight.roundToPx()
-                            val controls = 98.dp.roundToPx() + 48.dp.roundToPx()
-                            val frameHeight = size.height
-                            val free = (root.height - header - footer - controls - frameHeight).coerceAtLeast(0f)
-                            val frameTop = header + free * (0.55f / 3.15f)
-                            val keyboardTop = root.height - imeBottom
-                            val toolbarTop = keyboardTop - 44.dp.toPx()
-                            // Keep the top edge anchored; use existing free space first.
-                            // Only scale when the IME and toolbar actually overlap the image.
-                            val available = (toolbarTop - frameTop - 4.dp.toPx()).coerceAtLeast(1f)
-                            val scale = (available / frameHeight.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                            translationY = 0f
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                    } else Modifier)
+                    .then(if (review != null) Modifier.fitReviewAboveIme(captionIme) { cameraLayoutSize } else Modifier)
                     .zIndex(if (review == null && hasCameraPermission && creativeMode == CreativeCaptureMode.BOOTH) 1f else 0f)
             ) {
                 // Keep the camera/review content clipped; the booth guide has its own bounds.
@@ -2665,46 +2629,6 @@ fun CameraScreen(
                 }.then(if (editingCaption) Modifier.clearAndSetSemantics {} else Modifier)) {
                     review.recipients()
                 }
-            }
-        }
-    }
-}
-
-/** Cached rounded-square perimeter; progress reads state in the draw phase only. */
-private fun Modifier.recordingPreviewProgress(progress: () -> Float): Modifier = drawWithCache {
-    val strokeWidth = 4.dp.toPx()
-    val inset = strokeWidth / 2f
-    val left = inset
-    val top = inset
-    val right = size.width - inset
-    val bottom = size.height - inset
-    val radius = (48.dp.toPx() - inset).coerceAtLeast(0f)
-        .coerceAtMost(minOf(right - left, bottom - top).coerceAtLeast(0f) / 2f)
-    val centerX = size.width / 2f
-    val perimeter = Path().apply {
-        moveTo(centerX, top)
-        lineTo(right - radius, top)
-        arcTo(Rect(right - 2 * radius, top, right, top + 2 * radius), -90f, 90f, false)
-        lineTo(right, bottom - radius)
-        arcTo(Rect(right - 2 * radius, bottom - 2 * radius, right, bottom), 0f, 90f, false)
-        lineTo(left + radius, bottom)
-        arcTo(Rect(left, bottom - 2 * radius, left + 2 * radius, bottom), 90f, 90f, false)
-        lineTo(left, top + radius)
-        arcTo(Rect(left, top, left + 2 * radius, top + 2 * radius), 180f, 90f, false)
-        lineTo(centerX, top)
-        close()
-    }
-    val measure = PathMeasure().apply { setPath(perimeter, false) }
-    val segment = Path()
-    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-    onDrawBehind {
-        val fraction = progress().coerceIn(0f, 1f)
-        if (fraction >= 1f) {
-            drawPath(perimeter, color = LocketXYellow, style = stroke)
-        } else if (fraction > 0f) {
-            segment.reset()
-            if (measure.getSegment(0f, measure.length * fraction, segment, true)) {
-                drawPath(segment, color = LocketXYellow, style = stroke)
             }
         }
     }

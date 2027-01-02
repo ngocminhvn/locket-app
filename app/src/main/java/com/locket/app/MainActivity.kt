@@ -8,6 +8,14 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Modifier
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.graphics.Color
@@ -402,24 +410,29 @@ class MainActivity : ComponentActivity() {
 
     private fun installUi(sessionManager: com.locket.app.core.storage.SessionManager) {
         setContent {
-            com.locket.app.app.navigation.RootNavigation(
-                viewModel = startupModel,
-                sessionManager = sessionManager,
-                context = this@MainActivity,
-                initialPermissionsReady = initialPermissionsReady,
-                accountChanging = accountChanging,
-                intentProvider = { intent },
-                addAccountOnStart = { addAccountOnStart },
-                onAddAccountConsumed = { addAccountOnStart = false },
-                onRequestInitialPermissions = { requestInitialPermissions() },
-                onPrewarmCamera = { prewarmCameraProvider() },
-                onChangeAccount = { model, uid -> changeAccount(model, uid) },
-                chatNotificationRequest = chatNotificationRequest,
-                cameraShortcutRequest = cameraShortcutRequest,
-                widgetHomeRequest = widgetHomeRequest,
-                pushRoute = pushRoute,
-                sharedInvite = sharedInvite
-            )
+            // Each screen owns vertical bars and IME. Consume lateral cutouts once.
+            Box(Modifier.fillMaxSize().windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+            )) {
+                com.locket.app.app.navigation.RootNavigation(
+                    viewModel = startupModel,
+                    sessionManager = sessionManager,
+                    context = this@MainActivity,
+                    initialPermissionsReady = initialPermissionsReady,
+                    accountChanging = accountChanging,
+                    intentProvider = { intent },
+                    addAccountOnStart = { addAccountOnStart },
+                    onAddAccountConsumed = { addAccountOnStart = false },
+                    onRequestInitialPermissions = { requestInitialPermissions() },
+                    onPrewarmCamera = { prewarmCameraProvider() },
+                    onChangeAccount = { model, uid -> changeAccount(model, uid) },
+                    chatNotificationRequest = chatNotificationRequest,
+                    cameraShortcutRequest = cameraShortcutRequest,
+                    widgetHomeRequest = widgetHomeRequest,
+                    pushRoute = pushRoute,
+                    sharedInvite = sharedInvite
+                )
+            }
         }
     }
 }

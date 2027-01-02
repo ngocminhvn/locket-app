@@ -1,0 +1,74 @@
+package com.locket.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.RemoteViews
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.locket.app.core.nativebridge.RustLocketXCore
+import com.locket.app.feature.camera.jpegBytesToSquareBitmap
+import com.locket.app.integration.widget.WidgetFrameRenderer
+import java.io.ByteArrayOutputStream
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MediaSmokeTest {
+    @Test fun cameraCropAndMirror() {
+        val source = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.RED)
+        Canvas(source).drawRect(64f, 0f, 128f, 64f, Paint().apply { color = Color.BLUE })
+        val bytes = ByteArrayOutputStream().use {
+            check(source.compress(Bitmap.CompressFormat.JPEG, 100, it))
+            it.toByteArray()
+        }
+        source.recycle()
+        val image = jpegBytesToSquareBitmap(bytes, 0, true)
+        try {
+            assertEquals(64, image.width)
+            assertEquals(64, image.height)
+            assertTrue(Color.blue(image.getPixel(16, 32)) > 200)
+            assertTrue(Color.red(image.getPixel(48, 32)) > 200)
+        } finally {
+            image.recycle()
+        }
+    }
+
+    @Test fun widgetFrameAppliesToRemoteViews() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val frame = WidgetFrameRenderer.render(1, 160f, 24f, WidgetFrameRenderer.settings(context))
+        try {
+            assertEquals(0, Color.alpha(frame.getPixel(80, 80)))
+            assertTrue(Color.alpha(frame.getPixel(80, 1)) > 0)
+            instrumentation.runOnMainSync {
+                val views = RemoteViews(context.packageName, R.layout.widget_locketx)
+                views.setImageViewBitmap(R.id.widget_image, frame)
+                val root = views.apply(context, FrameLayout(context))
+                assertNotNull(root.findViewById<ImageView>(R.id.widget_image).drawable)
+            }
+        } finally {
+            frame.recycle()
+        }
+    }
+
+    @Test fun nativeFeedPreservesIdentityAndUnicode() {
+        val body = """{"result":{"status":200,"sync_token":"tok","data":{"data":[
+            {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","caption":"Ảnh 🌙",
+             "date":{"_seconds":1765500000,"_nanoseconds":123456789}},
+            {"canonical_uid":"m1","user":"u1","thumbnail_url":"https://t/1","date":{"_seconds":1}}
+        ]}}}"""
+        val feed = RustLocketXCore.parseFeed(body.toByteArray(), 1765500010L)
+        assertEquals("tok", feed.syncToken)
+        val item = feed.moments.single()
+        assertEquals("m1", item.id)
+        assertEquals("u1", item.userUid)
+        assertEquals("Ảnh 🌙", item.caption)
+        assertEquals(123, item.timestampSubsecondMs)
+    }
+}

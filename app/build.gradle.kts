@@ -44,7 +44,12 @@ android {
         manifestPlaceholders["locketXFcmEnabled"] = (pushConfigured && pushAllowedIdentity).toString()
         buildConfigField("boolean", "FCM_DIAGNOSTIC", pushDiagnostic.toString())
         minSdk = 26
-        targetSdk = 34
+        targetSdk = when (providers.gradleProperty("locketTestTarget").orNull) {
+            "35" -> 35
+            null, "36" -> 36
+            else -> error("Only Android targets 35 and 36 are supported")
+        }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.coerceAtLeast(1) ?: 1
         versionCode = buildNumber
         val suffix = if (providers.environmentVariable("LOCKET_CHANNEL").orNull == "release") "R" else "dev"
@@ -105,7 +110,7 @@ dependencies {
         implementation("androidx.fragment:fragment:1.8.9")
     }
     implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.work:work-runtime-ktx:2.10.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
@@ -125,7 +130,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
 
     // CameraX
     val cameraxVersion = "1.7.0"
@@ -165,6 +170,9 @@ dependencies {
 
     // QR that cho link moi (ZXing core — chi core, khong them lib thua)
     implementation("com.google.zxing:core:3.5.4")
+
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 
     // Pure JVM regression tests
     testImplementation("junit:junit:4.13.2")
