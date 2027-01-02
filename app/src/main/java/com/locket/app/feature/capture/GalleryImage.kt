@@ -89,6 +89,7 @@ internal class GalleryImage(private val open: () -> InputStream) {
     }
 
     private fun orient(bitmap: Bitmap): Bitmap {
+        if (orientation !in 2..8) return bitmap
         val transform = Matrix().apply {
             when (orientation) {
                 2 -> setScale(-1f, 1f)
@@ -98,7 +99,7 @@ internal class GalleryImage(private val open: () -> InputStream) {
                 6 -> setRotate(90f)
                 7 -> { setRotate(-90f); postScale(-1f, 1f) }
                 8 -> setRotate(-90f)
-                else -> return bitmap
+                else -> Unit
             }
         }
         return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, transform, false)

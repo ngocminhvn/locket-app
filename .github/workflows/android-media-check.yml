@@ -60,7 +60,7 @@ jobs:
       - name: Build dev and run unit tests
         run: |
           gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest --console=plain > "$RUNNER_TEMP/build.log" 2>&1 || {
-            grep -E '^e: |^Caused by:|^Execution failed|^> |Exception:|[Ee]rror:|FAILED' "$RUNNER_TEMP/build.log" | cut -c1-350 | head -40 || true
+            grep -E '^e: |Caused by:|^Execution failed|Exception:|[Ee]rror:|FAILED|ERROR:|D8:' "$RUNNER_TEMP/build.log" | cut -c1-350 | head -40 || true
             tail -30 "$RUNNER_TEMP/build.log" | cut -c1-350
             exit 1
           }

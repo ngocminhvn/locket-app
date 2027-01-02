@@ -59,7 +59,8 @@ internal object MomentVideoCache {
 
     @Synchronized
     fun factory(context: Context): CacheDataSource.Factory {
-        sharedFactory?.let { return it }
+        val existing = sharedFactory
+        if (existing != null) return existing
         val app = context.applicationContext
         val shared = cache ?: SimpleCache(File(app.cacheDir, "moment_video"), LeastRecentlyUsedCacheEvictor(mediaBudget(app.cacheDir.usableSpace).videoBytes),
             StandaloneDatabaseProvider(app)).also { cache = it }
@@ -251,15 +252,15 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
     }
     val cacheFactory = factory
     if (!foreground || cacheFactory == null) return
-    key(url) {
-        var borrowed by remember(cacheFactory, feedPool) { mutableStateOf<ExoPlayer?>(null) }
-        DisposableEffect(cacheFactory, feedPool) {
-            val instance = feedPool?.take() ?: ExoPlayer.Builder(context.applicationContext)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory)).build()
-            borrowed = instance
-            onDispose { feedPool?.giveBack(instance) ?: instance.release() }
-        }
-        val player = borrowed ?: return@key
+    var borrowed by remember(url, cacheFactory, feedPool) { mutableStateOf<ExoPlayer?>(null) }
+    DisposableEffect(url, cacheFactory, feedPool) {
+        val instance = feedPool?.take() ?: ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory)).build()
+        borrowed = instance
+        onDispose { feedPool?.giveBack(instance) ?: instance.release() }
+    }
+    val player = borrowed ?: return
+    key(url, player) {
         val gestures = remember(player) { MomentPlaybackGestures(player) }
         var rendered by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
