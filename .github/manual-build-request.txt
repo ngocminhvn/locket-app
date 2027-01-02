@@ -1,2 +1,2 @@
-Build Dev: Keep Memories and Rewind transitions in the main window
-Base: 47200c9db5770b39847d6d5932d309bdab24adac
+Build Dev: Caption picker, seasonal signs, links and weather updates
+Base: e86afffa2959761693a49683c975ad31cd2a77da
