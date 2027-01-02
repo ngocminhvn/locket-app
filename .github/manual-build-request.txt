@@ -1,2 +1,2 @@
-Build Dev: Target Android 16, update AndroidX and improve camera preview and video handling
-Base: 84b2e20ef0f02cb406d797af8b0d92e4a9d601df
+Build Dev: Keep Memories and Rewind transitions in the main window
+Base: 47200c9db5770b39847d6d5932d309bdab24adac

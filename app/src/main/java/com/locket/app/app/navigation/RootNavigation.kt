@@ -114,6 +114,8 @@ import com.locket.app.feature.feed.refreshFeed
 import com.locket.app.feature.friends.FriendsScreen
 import com.locket.app.feature.friends.refreshIncomingFriendRequests
 import com.locket.app.feature.history.HistoryScreen
+import com.locket.app.feature.history.HistoryViewer
+import com.locket.app.feature.history.HistoryViewerContent
 import com.locket.app.feature.moment.FeedFriendPopup
 import com.locket.app.feature.profile.ProfileScreen
 import com.locket.app.feature.rollcall.RollcallBrowseDialog
@@ -820,6 +822,9 @@ LocketXTheme {
                 }
                 val homeSettled = pager.settledPage == 1
                 // Header and side actions still follow the actual page midpoint.
+                var historyViewer by remember(profile.uid, currentScreen, targetSurface) {
+                    mutableStateOf<HistoryViewer?>(null)
+                }
                 val headerPage = pager.currentPage
                 val feedChrome = homeGridShown || homeNavFeed
                 val emptyFriend = if (selectedFriend != null && selectedFriend?.uid != profile.uid) {
@@ -856,7 +861,7 @@ LocketXTheme {
                 // by omitting drawContent (which can invalidate child
                 // display lists). Reveal it on the very first back frame.
                 Box(Modifier.fillMaxSize()
-                    .then(if (baseCovered) Modifier.clearAndSetSemantics { } else Modifier)
+                    .then(if (baseCovered || historyViewer != null) Modifier.clearAndSetSemantics { } else Modifier)
                     .graphicsLayer {
                         val fraction = chatProgress.value
                         translationX = -size.width * fraction
@@ -1029,7 +1034,7 @@ LocketXTheme {
                         chatRouteColors.palette(home)
                     },
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = baseInteractive && !gridTransition.running && !homeFilterOpen &&
+                    userScrollEnabled = baseInteractive && historyViewer == null && !gridTransition.running && !homeFilterOpen &&
                         (pager.settledPage != 1 || homeGridShown || homeTabSwipeEnabled),
                     flingBehavior = locketXPagerFling(pager),
                     overscrollEffect = null
@@ -1054,6 +1059,7 @@ LocketXTheme {
                         when (page) {
                             0 -> tabStateHolder.SaveableStateProvider("history") {
                                 HistoryScreen(viewModel = viewModel,
+                                    onOpenViewer = { historyViewer = it },
                                     onNavigate = {
                                         if (it == "camera") homeCameraRequest++
                                         currentScreen = it
@@ -1170,6 +1176,12 @@ LocketXTheme {
                 }
                 MomentGridTransitionOverlay(gridTransition)
                 }
+                }
+                historyViewer?.let { viewer ->
+                    CompositionLocalProvider(LocalTabMediaActive provides
+                        lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                        HistoryViewerContent(viewer, profile.uid, viewModel) { historyViewer = null }
+                    }
                 }
                 if (shownChatRoute == "direct") {
                     Box(Modifier.fillMaxSize().graphicsLayer {

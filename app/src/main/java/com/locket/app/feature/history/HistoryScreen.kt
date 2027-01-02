@@ -1,7 +1,5 @@
 package com.locket.app.feature.history
 
-import androidx.compose.ui.geometry.Rect
-
 import coil3.imageLoader
 import coil3.request.SuccessResult
 import androidx.compose.foundation.background
@@ -27,13 +25,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.util.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.locket.app.app.LocketXViewModel
-import com.locket.app.core.model.Moment
 import com.locket.app.core.model.decodeBirthday
 import com.locket.app.designsystem.ambient.AmbientPalette
 import com.locket.app.designsystem.ambient.LocalMainAmbient
@@ -60,7 +56,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 @Composable
-fun HistoryScreen(
+internal fun HistoryScreen(
+    onOpenViewer: (HistoryViewer) -> Unit,
     viewModel: LocketXViewModel,
     onNavigate: (String) -> Unit,
     onOpenProfile: () -> Unit,
@@ -68,7 +65,6 @@ fun HistoryScreen(
     tabActive: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val rootView = androidx.compose.ui.platform.LocalView.current
     val canLoad = tabActive && LocalTabMediaActive.current
     val sharedIndex by viewModel.momentIndex.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
@@ -119,21 +115,17 @@ fun HistoryScreen(
             historyLoadTimedOut = true
         }
     }
-    var viewingMoment by remember(currentUser.uid) { mutableStateOf<Moment?>(null) }
-    var viewingOrigin by remember(currentUser.uid) { mutableStateOf<Rect?>(null) }
     var rewindMonth by remember(currentUser.uid) { mutableStateOf<java.time.YearMonth?>(null) }
-    var rewindMoments by remember(currentUser.uid, rewindMonth) { mutableStateOf<List<Moment>?>(null) }
     var rewindError by remember(currentUser.uid, rewindMonth) { mutableStateOf<String?>(null) }
     var rewindAttempt by remember(currentUser.uid, rewindMonth) { mutableIntStateOf(0) }
     var rewindOptions by remember(currentUser.uid, rewindMonth) { mutableStateOf<RewindOptions?>(null) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val rewindForeground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
-    val rewindReady = rewindMoments != null
     LaunchedEffect(currentUser.uid, rewindMonth, zone, rewindAttempt, rewindOptions, tabActive, canLoad, rewindForeground) {
         val month = rewindMonth ?: return@LaunchedEffect
         if (!tabActive) { rewindMonth = null; return@LaunchedEffect }
         val options = rewindOptions ?: return@LaunchedEffect
-        if (!canLoad || !rewindForeground || rewindReady) return@LaunchedEffect
+        if (!canLoad || !rewindForeground) return@LaunchedEffect
         rewindError = null
         try {
             val all = viewModel.loadMonthlyRewind(currentUser.uid, month, zone, refresh = rewindAttempt > 1)
@@ -155,7 +147,8 @@ fun HistoryScreen(
                 diskPhotos = startup.drop(3).map { it.thumbnailUrl }.filter(String::isNotBlank).distinct()
             ), sizePx)
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            rewindMoments = selected
+            rewindMonth = null
+            onOpenViewer(HistoryViewer.Rewind(selected, month, zone, options))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
             rewindError = e.message ?: "Không tải được Rewind"
@@ -283,7 +276,7 @@ fun HistoryScreen(
                     today = today,
                     streak = calendarStreak,
                     isLoading = monthLoading, shimmer = shimmer,
-                    onMomentClick = { moment, origin -> viewingOrigin = origin; viewingMoment = moment },
+                    onMomentClick = { moment, origin -> onOpenViewer(HistoryViewer.Photo(moment, origin)) },
                     onTodayAddClick = { onNavigate("camera") },
                     onRewindPlay = if (month < currentMonth) playRewind else null,
                     rewindEnabled = currentUser.uid.isNotBlank(),
@@ -333,36 +326,14 @@ fun HistoryScreen(
         ScrollUnderTabHeader("Kỷ niệm", ambient.top, currentUser.profilePictureUrl, onOpenProfile, sharedProfileAvatar)
 
         rewindMonth?.let { month ->
-            val playlist = rewindMoments
-            val dismiss = { rewindMonth = null }
-            val options = rewindOptions
-            if (options != null && !playlist.isNullOrEmpty()) {
-                RewindPlayer(playlist, month, currentUser.uid, zone, options, viewModel, onDismiss = dismiss)
-            } else {
-                RewindOptionsDialog(month, currentUser.uid, loading = options != null,
-                    error = rewindError, onDismiss = dismiss) {
-                    if (rewindOptions == null) {
-                        rewindError = null
-                        rewindAttempt++
-                        rewindOptions = it
-                    }
+            RewindOptionsDialog(month, currentUser.uid, loading = rewindOptions != null,
+                error = rewindError, onDismiss = { rewindMonth = null }) {
+                if (rewindOptions == null) {
+                    rewindError = null
+                    rewindAttempt++
+                    rewindOptions = it
                 }
             }
-        }
-
-        // Memory Full-Screen Viewer Dialog
-        viewingMoment?.takeIf { tabActive }?.let { moment ->
-            MemoryDetailDialog(
-                viewModel = viewModel,
-                moment = moment,
-                sourceBounds = viewingOrigin,
-                onDismiss = { viewingMoment = null; viewingOrigin = null },
-                historyMoments = moments,
-                hasMore = historyHasMore,
-                loadingOlder = historyLoading,
-                historyError = historyError,
-                onLoadOlder = { viewModel.loadOwnHistory() }
-            )
         }
     }
 }

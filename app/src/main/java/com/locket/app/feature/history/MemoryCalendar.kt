@@ -81,7 +81,6 @@ import com.locket.app.designsystem.ambient.rememberAnimatedAmbientPalette
 import com.locket.app.designsystem.components.LocalTabMediaActive
 import com.locket.app.designsystem.components.LocketXProfileAvatar
 import com.locket.app.designsystem.components.MediaAsyncImage
-import com.locket.app.designsystem.motion.LocketXAnimatedScreenDialog
 import com.locket.app.designsystem.motion.LocketXMicroMotion
 import com.locket.app.designsystem.theme.LocketXSheetBg
 import com.locket.app.feature.moment.MomentDeletion
@@ -635,7 +634,7 @@ fun MemoryDetailDialog(
         if (!hasMore && !loadingOlder) {
             LaunchedEffect(Unit) { onDismiss() }
         } else {
-            LocketXAnimatedScreenDialog(onDismiss = onDismiss, vertical = false) { _, _ ->
+            HistoryViewerLayer(onDismiss = onDismiss) { _, _ ->
                 Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                     if (historyError != null) {
                         TextButton(onClick = onLoadOlder) { Text("Thử tải ảnh cũ", color = Color.White) }
@@ -697,18 +696,19 @@ fun MemoryDetailDialog(
         if (mediaActive && hasMore && !loadingOlder && historyError == null && pager.currentPage >= (photos.size - 5).coerceAtLeast(0)) onLoadOlder()
     }
 
-    LocketXAnimatedScreenDialog(
+    HistoryViewerLayer(
         onDismiss = onDismiss,
-        vertical = false,
         interceptDismiss = { if (zoomActive) { photoZoom.release(); true } else false }
     ) { close, transition ->
         val motionSettled by remember(transition) { derivedStateOf { transition.value >= 1f } }
-        PhotoZoomHost(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+        // Pause on exit but retain the decoded frame through the shrink, instead of
+        // replacing it with the poster as soon as progress drops below one.
+        var entered by remember(transition) { mutableStateOf(false) }
+        if (motionSettled && !entered) SideEffect { entered = true }
+        PhotoZoomHost(Modifier.fillMaxSize().clipToBounds()) {
             val momentPalette = rememberAmbientPaletteTarget(active.thumbnailUrl, AmbientMode.MEMORY)
             val movingPalette = rememberAnimatedAmbientPalette(momentPalette, AmbientMode.MEMORY)
-            if (active.thumbnailUrl.isNotBlank()) {
-                Box(Modifier.fillMaxSize().ambientBackground { movingPalette.value })
-            }
+            Box(Modifier.fillMaxSize().ambientBackground { movingPalette.value })
             BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                 val viewportWidth = maxWidth
                 val viewportHeight = maxHeight
@@ -792,7 +792,7 @@ fun MemoryDetailDialog(
                             Box(Modifier.size(photoSize).graphicsLayer {
                                 val distance = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                                 scaleY = 1f - 0.28f * distance
-                                if (active.id == moment.id && sourceBounds != null && page != pager.settledPage) alpha = transition.value
+                                if (active.id == moment.id && sourceBounds != null && page != pager.settledPage) alpha = transition.value.coerceIn(0f, 1f)
                                 if (zoomActive && !selected) alpha = 0f
                             }.background(Color(0xFF1E1E20), cardShape)) {
                                 var posterLoading by remember(photo.thumbnailUrl) { mutableStateOf(true) }
@@ -806,16 +806,22 @@ fun MemoryDetailDialog(
                                     onLoading = { posterLoading = true },
                                     onSuccess = { posterLoading = false },
                                     onError = { posterLoading = false })
-                                if (selected && motionSettled && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
-                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), captionBlur = photo.overlay?.blur,
+                                if (selected && entered && !moving && !posterLoading && !photo.videoUrl.isNullOrBlank()) {
+                                    MomentVideo(photo.videoUrl, Modifier.fillMaxSize(), autoPlay = motionSettled, captionBlur = photo.overlay?.blur,
                                         zoom = if (mediaActive) photoZoom else null)
                                 }
                                 // Only render captions actually attached to the Moment.
                                 // The timestamp below the photo is metadata, not an overlay.
-                                if ((!zoomActive || !selected) &&
-                                    (photo.overlay != null || photo.caption.isNotBlank())) {
-                                    MomentCaption(photo, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 20.dp),
-                                        pollViewModel = viewModel, pollEnabled = selected && mediaActive && !moving)
+                                if (photo.overlay != null || photo.caption.isNotBlank()) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = !zoomActive || !selected,
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                        enter = androidx.compose.animation.fadeIn(tween(300)),
+                                        exit = androidx.compose.animation.fadeOut(tween(300))
+                                    ) {
+                                        MomentCaption(photo, Modifier.padding(20.dp), pollViewModel = viewModel,
+                                            pollEnabled = selected && mediaActive && motionSettled && !moving && !zoomActive)
+                                    }
                                 }
                             }
                         }

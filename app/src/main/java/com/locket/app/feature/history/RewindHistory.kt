@@ -42,7 +42,6 @@ import com.locket.app.feature.moment.MomentVideo
 import com.locket.app.core.model.Moment
 import com.locket.app.designsystem.components.FailureDetails
 import com.locket.app.designsystem.components.MediaAsyncImage
-import com.locket.app.designsystem.motion.LocketXAnimatedScreenDialog
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.designsystem.theme.compactLabelSize
 import com.locket.app.feature.feed.momentPrefetchWindow
@@ -202,7 +201,7 @@ internal fun RewindPlayer(allMoments: List<Moment>, month: java.time.YearMonth, 
         val weekday = if (date.dayOfWeek.value == 7) "CHỦ NHẬT" else "THỨ ${date.dayOfWeek.value + 1}"
         "$weekday, THÁNG ${date.monthValue} ${date.dayOfMonth}"
     }
-    LocketXAnimatedScreenDialog(onDismiss = onDismiss, vertical = false) { close, _ ->
+    HistoryViewerLayer(onDismiss = onDismiss) { close, _ ->
         if (countdown > 0) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(countdown.toString(), color = Color.White, fontSize = 80.sp, fontWeight = FontWeight.Bold)
