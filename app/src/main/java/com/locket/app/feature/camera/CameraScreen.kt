@@ -1807,27 +1807,9 @@ fun CameraScreen(
         val cropState = remember(gallerySource) { gallerySource?.let { GalleryReviewCropState(it.bitmap) } }
         val crop = cropState?.crop
         val adjustingCrop = cropState?.adjusting == true
-        var cropResult by remember(gallerySource) { mutableStateOf<Pair<SquareCrop, GalleryCropSource>?>(null) }
-        var cropFailed by remember(gallerySource, crop) { mutableStateOf(false) }
-        var cropRetry by remember(gallerySource) { mutableIntStateOf(0) }
-        LaunchedEffect(gallerySource, crop, adjustingCrop, cropRetry) {
-            if (gallerySource == null || crop == null || adjustingCrop || cropResult?.first == crop) return@LaunchedEffect
-            var unpublished: Bitmap? = null
-            try {
-                val image = checkNotNull(gallerySource.image)
-                cropResult = null
-                val selected = withContext(Dispatchers.IO) {
-                    image.select(gallerySource.bitmap, crop).also {
-                        if (it.bitmap !== gallerySource.bitmap) unpublished = it.bitmap
-                    }
-                }
-                cropResult = crop to selected
-                unpublished = null
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { cropFailed = true }
-            finally { unpublished?.recycle() }
-        }
-        val selection = cropResult?.takeIf { it.first == crop && !adjustingCrop }?.second
+        val reviewSelection = rememberReviewSelection(gallerySource, crop, adjustingCrop)
+        val selection = reviewSelection.source
+        val cropFailed = reviewSelection.failed
         val photoSource = if (gallerySource != null) selection?.bitmap
             else if (!isPhoto) videoThumbnail ?: bitmap else bitmap
         val original = if (gallerySource != null) selection?.original else capturedUploadOriginal
@@ -1857,8 +1839,8 @@ fun CameraScreen(
             try {
                 val bytes = prepared.await()
                 preparedBytesReady = true
-                // A pass-through original was already decoded from these exact bytes.
-                uploadPreview = if (bytes === original && gallerySource == null) photoSource else withContext(Dispatchers.Default) {
+                // Decode even pass-through photos from the exact queued bytes.
+                uploadPreview = withContext(Dispatchers.Default) {
                     val metrics = context.resources.displayMetrics
                     decodePostedPhoto(bytes, minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1))
                 }
@@ -1891,7 +1873,7 @@ fun CameraScreen(
             galleryCropState = cropState,
             cropReady = gallerySource == null || (selection != null && !adjustingCrop),
             onRetryPreview = {
-                if (cropFailed) { cropFailed = false; cropRetry++ }
+                if (cropFailed) reviewSelection.retry()
                 else {
                     previewFailed = false
                     if (preparedBytesReady) decodeAttempt++ else prepareAttempt++
