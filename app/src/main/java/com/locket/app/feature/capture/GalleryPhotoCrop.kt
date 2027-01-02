@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.theme.LocketXYellow
 
-internal data class GalleryCropSource(val bitmap: Bitmap, val original: ByteArray?)
+internal data class GalleryCropSource(val bitmap: Bitmap, val original: ByteArray?, val image: GalleryImage? = null)
 
 internal data class SquareCrop(val x: Int, val y: Int, val side: Int)
 
@@ -52,7 +52,7 @@ internal fun squareCrop(bitmap: Bitmap, center: Offset, zoom: Float): SquareCrop
     )
 }
 
-/** Shared viewport for gallery review; coordinates stay in original image pixels. */
+/** Shared viewport for gallery review; coordinates stay in oriented editor pixels. */
 internal class GalleryReviewCropState(val bitmap: Bitmap) {
     private val initialCenter = Offset(bitmap.width / 2f, bitmap.height / 2f)
     private val minSide = minOf(bitmap.width, bitmap.height).toFloat()

@@ -1677,7 +1677,7 @@ fun CameraScreen(
             processingVideo = true
             scope.launch {
                 var imported: File? = null
-                var uploadOriginal: ByteArray? = null
+                var editor: GalleryCropSource? = null
                 var motionStill = false
                 try {
                     var bitmap = withContext(Dispatchers.IO) {
@@ -1707,14 +1707,10 @@ fun CameraScreen(
                                 motionStill = true
                                 motion.still
                             } else {
-                                // Read only small original files for exact upload; large files
-                                // are decoded from a fresh stream, not retained in memory twice.
-                                uploadOriginal = context.contentResolver.openInputStream(uri)?.use {
-                                    com.locket.app.core.media.readSmallMomentOriginal(it)
-                                }
-                                val bytes = uploadOriginal
-                                if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                else context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                                val metrics = context.resources.displayMetrics
+                                com.locket.app.feature.capture.GalleryImage.from(context, uri)
+                                    .editor(minOf(metrics.widthPixels, metrics.heightPixels))
+                                    .also { editor = it }.bitmap
                             }
                         }
                     } ?: error("Không đọc được ảnh hoặc video")
@@ -1736,7 +1732,7 @@ fun CameraScreen(
                     if (screenActive) {
                         clearCapture()
                         if (imported == null) {
-                            galleryCrop = GalleryCropSource(bitmap, uploadOriginal)
+                            galleryCrop = checkNotNull(editor)
                             if (cameraPreferences.showPhotoInfo) captureDetails = "Ảnh từ thư viện"
                             capturedBitmap = bitmap
                         } else {
@@ -1819,11 +1815,12 @@ fun CameraScreen(
             if (gallerySource == null || crop == null || adjustingCrop || cropResult?.first == crop) return@LaunchedEffect
             var unpublished: Bitmap? = null
             try {
-                val source = gallerySource.bitmap
-                val unchanged = crop.x == 0 && crop.y == 0 && crop.side == source.width && crop.side == source.height
-                val selected = if (unchanged) gallerySource else {
-                    withContext(Dispatchers.Default) { unpublished = Bitmap.createBitmap(source, crop.x, crop.y, crop.side, crop.side) }
-                    GalleryCropSource(checkNotNull(unpublished), null)
+                val image = checkNotNull(gallerySource.image)
+                cropResult = null
+                val selected = withContext(Dispatchers.IO) {
+                    image.select(gallerySource.bitmap, crop).also {
+                        if (it.bitmap !== gallerySource.bitmap) unpublished = it.bitmap
+                    }
                 }
                 cropResult = crop to selected
                 unpublished = null
@@ -1862,16 +1859,9 @@ fun CameraScreen(
                 val bytes = prepared.await()
                 preparedBytesReady = true
                 // A pass-through original was already decoded from these exact bytes.
-                uploadPreview = if (bytes === original) photoSource else withContext(Dispatchers.Default) {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    val displaySide = minOf(context.resources.displayMetrics.widthPixels,
-                        context.resources.displayMetrics.heightPixels).coerceAtLeast(1)
-                    var sample = 1
-                    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= displaySide) sample *= 2
-                    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                        ?: error("Không giải mã được ảnh chuẩn bị gửi")
+                uploadPreview = if (bytes === original && gallerySource == null) photoSource else withContext(Dispatchers.Default) {
+                    val metrics = context.resources.displayMetrics
+                    decodePostedPhoto(bytes, minOf(metrics.widthPixels, metrics.heightPixels).coerceAtLeast(1))
                 }
                 if (captureToPreviewMs == null) {
                     captureToPreviewMs = photoCaptureStarted?.let { SystemClock.elapsedRealtime() - it }
@@ -1934,7 +1924,7 @@ fun CameraScreen(
             onSend = { caption, recipients, overlaysJson, selfOnly, expectedOwner, groupId ->
                 if (photoSource != null && !videoReviewPending && !persistingUpload && !previewFailed && !cropFailed &&
                     (cropState == null || (!cropState.adjusting && cropState.crop == crop)) &&
-                    (!isPhoto || uploadPreview != null)) {
+                    (!isPhoto || (prepared != null && uploadPreview != null))) {
                     persistingUpload = true
                     val video = capturedVideo
                     scope.launch {

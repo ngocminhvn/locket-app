@@ -408,6 +408,22 @@ internal fun HomePagerScreen(
         scope.launch { pagerState.animateLocketXPage(0) }
     }
 
+    val feedPool = remember(currentUser.uid) { com.locket.app.feature.moment.FeedVideoPool() }
+    val videoLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(feedPool, videoLifecycle, tabActive, tabVisible) {
+        fun syncVideoPool() {
+            feedPool.setActive(tabActive && tabVisible &&
+                videoLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ -> syncVideoPool() }
+        videoLifecycle.addObserver(observer)
+        syncVideoPool()
+        onDispose {
+            videoLifecycle.removeObserver(observer)
+            feedPool.setActive(false)
+        }
+    }
+
     // One stationary background for both pages. Blend only at the camera boundary;
     // the camera's own theme and the feed palette stay unchanged at rest.
     PhotoZoomHost(Modifier.fillMaxSize().then(
@@ -519,6 +535,7 @@ internal fun HomePagerScreen(
                 onOpenProfile = onOpenProfile,
                 headerHeight = headerHeight,
                 footerHeight = feedFooterHeight,
+                feedPool = feedPool,
                 isActive = selected,
                 onZoomChange = { if (pageMoment?.id == activeMoment?.id && pagerState.settledPage == page) zoomLocked = it },
                 openActionsRequested = showShare && selected,

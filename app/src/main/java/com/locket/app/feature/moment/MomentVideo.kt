@@ -55,15 +55,17 @@ internal object MomentVideoCache {
     private const val PREFETCH_BYTES = 4L * 1024 * 1024
     private val worker = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private var cache: SimpleCache? = null
+    private var sharedFactory: CacheDataSource.Factory? = null
 
     @Synchronized
     fun factory(context: Context): CacheDataSource.Factory {
+        sharedFactory?.let { return it }
         val app = context.applicationContext
         val shared = cache ?: SimpleCache(File(app.cacheDir, "moment_video"), LeastRecentlyUsedCacheEvictor(mediaBudget(app.cacheDir.usableSpace).videoBytes),
             StandaloneDatabaseProvider(app)).also { cache = it }
         return CacheDataSource.Factory().setCache(shared)
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(app))
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR).also { sharedFactory = it }
     }
 
     @Synchronized
@@ -185,6 +187,41 @@ private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestu
     }
 }
 
+/** Main-thread only. A settled feed page can borrow the last idle player. */
+internal class FeedVideoPool {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var idle: ExoPlayer? = null
+    private var accepting = true
+    private val expire = Runnable { idle?.release(); idle = null }
+
+    fun take(): ExoPlayer? {
+        handler.removeCallbacks(expire)
+        return idle.also { idle = null }
+    }
+
+    fun giveBack(player: ExoPlayer) {
+        if (!accepting || idle != null) {
+            player.release()
+            return
+        }
+        player.pause()
+        player.clearVideoSurface()
+        player.stop()
+        player.clearMediaItems()
+        player.setPlaybackSpeed(1f)
+        idle = player
+        handler.postDelayed(expire, 1800L)
+    }
+
+    fun setActive(active: Boolean) {
+        accepting = active
+        if (!active) {
+            handler.removeCallbacks(expire)
+            expire.run()
+        }
+    }
+}
+
 /** Transparent TextureView until the decoder reports its first rendered frame.
  * The caller keeps the real thumbnail underneath throughout playback. */
 @OptIn(UnstableApi::class)
@@ -192,6 +229,7 @@ private class MomentPlaybackGestures(private val player: ExoPlayer) : VideoGestu
 internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: Boolean = true,
     onFinished: (() -> Unit)? = null, onFailure: (() -> Unit)? = null, playbackSpeed: Float = 1f,
     captionBlur: String? = null, zoom: PhotoZoomState? = null,
+    feedPool: FeedVideoPool? = null,
     onLongPress: (() -> Unit)? = null, onFirstFrame: (() -> Unit)? = null) {
     val latestFirstFrame by rememberUpdatedState(onFirstFrame)
     val latestMenu by rememberUpdatedState(onLongPress)
@@ -214,17 +252,27 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
     val cacheFactory = factory
     if (!foreground || cacheFactory == null) return
     key(url) {
-        val player = remember(url, cacheFactory) {
-            ExoPlayer.Builder(context.applicationContext)
+        var borrowed by remember(cacheFactory, feedPool) { mutableStateOf<ExoPlayer?>(null) }
+        DisposableEffect(cacheFactory, feedPool) {
+            val instance = feedPool?.take() ?: ExoPlayer.Builder(context.applicationContext)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory)).build()
+            borrowed = instance
+            onDispose { feedPool?.giveBack(instance) ?: instance.release() }
         }
+        val player = borrowed ?: return@key
         val gestures = remember(player) { MomentPlaybackGestures(player) }
         var rendered by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         var videoSize by remember { mutableStateOf(VideoSize.UNKNOWN) }
         DisposableEffect(player) {
+            val started = android.os.SystemClock.elapsedRealtime()
             val listener = object : Player.Listener {
-                override fun onRenderedFirstFrame() { rendered = true }
+                override fun onRenderedFirstFrame() {
+                    if (!rendered && android.util.Log.isLoggable("LocketXPlayback", android.util.Log.DEBUG)) {
+                        android.util.Log.d("LocketXPlayback", "firstFrameMs=" + (android.os.SystemClock.elapsedRealtime() - started))
+                    }
+                    rendered = true
+                }
                 override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
                 override fun onPlayerError(error: PlaybackException) { failed = true; rendered = false; latestFailure?.invoke() }
                 override fun onPlaybackStateChanged(state: Int) {
@@ -237,7 +285,7 @@ internal fun MomentVideo(url: String, modifier: Modifier = Modifier, autoPlay: B
             player.volume = if (muted) 0f else 1f
             player.playWhenReady = autoPlay
             player.prepare()
-            onDispose { gestures.dispose(); player.removeListener(listener); player.release() }
+            onDispose { gestures.dispose(); player.removeListener(listener) }
         }
         if (onFirstFrame != null) LaunchedEffect(rendered, failed) {
             if (rendered && !failed) latestFirstFrame?.invoke()

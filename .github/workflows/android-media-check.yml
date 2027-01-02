@@ -1,7 +1,7 @@
 name: Android media compatibility
 on:
   push:
-    branches: [android/target-36-media]
+    branches: [android/media-performance]
   workflow_dispatch:
 
 permissions:

@@ -1,6 +1,11 @@
 package com.locket.app
 
 import android.content.Context
+import com.locket.app.feature.capture.GalleryImage
+import com.locket.app.feature.capture.SquareCrop
+import com.locket.app.feature.camera.decodePostedPhoto
+import com.locket.app.core.media.encodeMomentThumbnail
+import kotlinx.coroutines.runBlocking
 import androidx.test.core.app.ActivityScenario
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -39,6 +44,35 @@ class MediaSmokeTest {
             if (previous == null) editor.remove("requested") else editor.putBoolean("requested", previous)
             editor.commit()
         }
+    }
+
+    @Test fun galleryCropUsesOriginalPixelsAndPreviewsEncodedBytes() {
+        val source = Bitmap.createBitmap(2400, 1200, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.RED)
+        Canvas(source).drawRect(1200f, 0f, 2400f, 1200f, Paint().apply { color = Color.BLUE })
+        val bytes = ByteArrayOutputStream().use {
+            check(source.compress(Bitmap.CompressFormat.PNG, 100, it))
+            it.toByteArray()
+        }
+        source.recycle()
+        val image = GalleryImage { bytes.inputStream() }
+        val editor = image.editor(800).bitmap
+        assertTrue(editor.width <= 800)
+        for (x in listOf(0, editor.width - editor.height)) {
+            val selected = image.select(editor, SquareCrop(x, 0, editor.height))
+            assertEquals(1200, selected.bitmap.width)
+            assertNull(selected.original)
+            val payload = runBlocking { encodeMomentThumbnail(selected.bitmap, selected.original) }
+            val preview = decodePostedPhoto(payload, 1200)
+            val posted = android.graphics.BitmapFactory.decodeByteArray(payload, 0, payload.size)
+            assertTrue(preview.sameAs(posted))
+            val pixel = preview.getPixel(600, 600)
+            assertTrue(if (x == 0) Color.red(pixel) > 200 else Color.blue(pixel) > 200)
+            selected.bitmap.recycle()
+            preview.recycle()
+            posted.recycle()
+        }
+        editor.recycle()
     }
 
     @Test fun cameraCropAndMirror() {

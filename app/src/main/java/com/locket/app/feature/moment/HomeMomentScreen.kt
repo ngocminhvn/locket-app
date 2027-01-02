@@ -63,6 +63,7 @@ internal fun HomeMomentScreen(
     onOpenProfile: () -> Unit,
     headerHeight: Dp,
     footerHeight: Dp,
+    feedPool: FeedVideoPool,
     isActive: Boolean = true,
     onZoomChange: (Boolean) -> Unit = {},
     openActionsRequested: Boolean = false,
@@ -155,7 +156,7 @@ internal fun HomeMomentScreen(
                     )
                     if (!videoUrl.isNullOrBlank() && isActive && !imageLoading) {
                         key(currentMoment.id) {
-                            MomentVideo(videoUrl, Modifier.fillMaxSize(), captionBlur = currentMoment.overlay?.blur,
+                            MomentVideo(videoUrl, Modifier.fillMaxSize(), feedPool = feedPool, captionBlur = currentMoment.overlay?.blur,
                                 zoom = photoZoom, onLongPress = { if (!photoZoom.active) menuAction = "menu" })
                         }
                     }
