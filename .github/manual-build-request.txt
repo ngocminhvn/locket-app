@@ -1,2 +1,2 @@
-Build Dev: Adapt media layouts, motion, startup and cache budgets to the device
-Base: dc08356aee4a28e416b9201650e9cce2c02c61bd
+Build Dev: Target Android 16, update AndroidX and improve camera preview and video handling
+Base: 84b2e20ef0f02cb406d797af8b0d92e4a9d601df
