@@ -73,6 +73,14 @@ def wait_for_operator(message):
         raise RuntimeError("Device interaction was cancelled.")
 
 
+def memory_kib(package):
+    stats = device_shell("dumpsys", "meminfo", package)
+    match = re.search(r"TOTAL PSS:\s*([\d,]+)", stats) or re.search(r"^\s*TOTAL\s+([\d,]+)", stats, re.M)
+    if not match:
+        raise RuntimeError("No TOTAL PSS in dumpsys meminfo")
+    return int(match.group(1).replace(",", ""))
+
+
 def benchmark(args):
     package_info = device_shell("dumpsys", "package", args.package)
     version = re.search(r"^\s*versionName=(\S+)", package_info, re.M)
@@ -93,6 +101,16 @@ def benchmark(args):
         "startup_total_time": summarize(samples),
         "startup_samples_ms": samples,
     }
+    if args.memory:
+        wait_for_operator("On the test account open the first Moment, wait for it to settle and press Enter. ")
+        pss = [memory_kib(args.package)]
+        for step in (25, 50, 75, 100):
+            wait_for_operator(f"Swipe to {step} total Moments, wait for playback to settle and press Enter. ")
+            pss.append(memory_kib(args.package))
+        report["feed_pss_kib"] = dict(zip([0, 25, 50, 75, 100], pss))
+        report["feed_pss_delta_kib"] = pss[-1] - pss[0]
+        wait_for_operator("Switch accounts and return to the original account, then press Enter. ")
+        report["after_account_round_trip_pss_kib"] = memory_kib(args.package)
     if args.frames:
         wait_for_operator("Put the signed-in app at the start of the journey and press Enter here. ")
         device_shell("dumpsys", "gfxinfo", args.package, "reset")
@@ -150,6 +168,7 @@ def main():
     test = commands.add_parser("measure", help="Run on each build, on the same device and app state")
     test.add_argument("--label", required=True)
     test.add_argument("--iterations", type=int, default=10)
+    test.add_argument("--memory", action="store_true", help="Measure PSS over 100 Moments and account switching")
     test.add_argument("--frames", action="store_true", help="Prompt for a manual journey and collect gfxinfo")
     profile = commands.add_parser(
         "collect-profile",

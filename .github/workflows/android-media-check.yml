@@ -59,6 +59,9 @@ jobs:
 
       - name: Build dev and run unit tests
         run: gradle testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - name: Compile isolated benchmark harness
+        if: matrix.api == 36
+        run: gradle -PlocketXProfileCapture=true :performance:assembleDebugAndroidTest :performance:assembleDebug
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - name: Run device smoke tests on Android API ${{ matrix.api }}

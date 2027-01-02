@@ -75,6 +75,60 @@ class MediaSmokeTest {
         editor.recycle()
     }
 
+    @Test fun uneditedSquareKeepsOriginalBytes() {
+        val source = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.GREEN)
+        val bytes = ByteArrayOutputStream().use {
+            check(source.compress(Bitmap.CompressFormat.PNG, 100, it))
+            it.toByteArray()
+        }
+        source.recycle()
+        val image = GalleryImage { bytes.inputStream() }
+        val editor = image.editor(800).bitmap
+        val selected = image.select(editor, SquareCrop(0, 0, 96))
+        val payload = runBlocking { encodeMomentThumbnail(selected.bitmap, selected.original) }
+        assertArrayEquals(bytes, payload)
+        editor.recycle()
+    }
+
+    @Test fun exifRotationMapsEditorCropToOriginal() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File.createTempFile("rotation", ".jpg", context.cacheDir)
+        try {
+            val source = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888)
+            source.eraseColor(Color.RED)
+            Canvas(source).drawRect(800f, 0f, 1600f, 800f, Paint().apply { color = Color.BLUE })
+            file.outputStream().use { check(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            source.recycle()
+            android.media.ExifInterface(file.path).apply {
+                setAttribute(android.media.ExifInterface.TAG_ORIENTATION, "6")
+                saveAttributes()
+            }
+            val image = GalleryImage.from(context, android.net.Uri.fromFile(file))
+            val editor = image.editor(800).bitmap
+            assertEquals(editor.width * 2, editor.height)
+            val bottom = image.select(editor, SquareCrop(0, editor.width, editor.width))
+            assertEquals(800, bottom.bitmap.width)
+            assertTrue(Color.blue(bottom.bitmap.getPixel(400, 400)) > 200)
+            bottom.bitmap.recycle()
+            editor.recycle()
+        } finally { file.delete() }
+    }
+
+    @Test fun feedReusesOnlyAnIdlePlayer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val pool = com.locket.app.feature.moment.FeedVideoPool()
+            val player = androidx.media3.exoplayer.ExoPlayer.Builder(instrumentation.targetContext).build()
+            pool.giveBack(player)
+            assertSame(player, pool.take())
+            assertNull(pool.take())
+            pool.giveBack(player)
+            pool.setActive(false)
+            assertNull(pool.take())
+        }
+    }
+
     @Test fun cameraCropAndMirror() {
         val source = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
         source.eraseColor(Color.RED)

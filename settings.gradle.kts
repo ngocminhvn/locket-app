@@ -21,3 +21,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "LocketX"
 include(":app")
+
+if (providers.gradleProperty("locketXProfileCapture").orNull == "true") {
+    include(":performance")
+}
