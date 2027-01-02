@@ -65,9 +65,6 @@ jobs:
             exit 1
           }
           tail -3 "$RUNNER_TEMP/build.log"
-      - name: Compile isolated benchmark harness
-        if: matrix.api == 36
-        run: gradle -PlocketXProfileCapture=true :performance:assembleDebugAndroidTest :performance:assembleDebug
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - name: Run device smoke tests on Android API ${{ matrix.api }}
@@ -80,3 +77,31 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 360
           script: timeout 300 gradle connectedDebugAndroidTest --stacktrace
+
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK 37.1 and build tools
+        run: |
+          sdkmanager --sdk_root="$ANDROID_HOME" --channel=3 --install "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Set up Gradle 9.4.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Compile isolated benchmark harness
+        run: gradle -PlocketXProfileCapture=true :performance:assembleDebugAndroidTest :performance:assembleDebug

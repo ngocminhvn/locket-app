@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+@OptIn(androidx.benchmark.macro.ExperimentalMacrobenchmarkApi::class)
 @RunWith(AndroidJUnit4::class)
 class MediaBenchmark {
     @get:Rule val benchmark = MacrobenchmarkRule()
