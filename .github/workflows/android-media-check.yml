@@ -62,9 +62,12 @@ jobs:
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - name: Run device smoke tests on Android API ${{ matrix.api }}
+        timeout-minutes: 12
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          script: gradle connectedDebugAndroidTest
+          disable-animations: true
+          emulator-boot-timeout: 360
+          script: timeout 300 gradle connectedDebugAndroidTest --stacktrace
