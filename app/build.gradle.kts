@@ -112,9 +112,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.activity:activity-compose:1.13.1")
 
     implementation("androidx.compose.foundation:foundation")
 
@@ -161,16 +161,17 @@ dependencies {
     // Authenticated Firestore Listen (existing REST session; no second sign-in).
     implementation("com.google.api.grpc:grpc-google-cloud-firestore-v1:3.44.0")
     implementation("io.grpc:grpc-okhttp:1.81.0")
-    val media3Version = "1.11.1"
+    val media3Version = "1.11.2"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-transformer:$media3Version")
     implementation("androidx.media3:media3-datasource:$media3Version")
     implementation("androidx.media3:media3-database:$media3Version")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
 
     // QR that cho link moi (ZXing core — chi core, khong them lib thua)
     implementation("com.google.zxing:core:3.5.4")
 
+    androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
 

@@ -1,5 +1,7 @@
 package com.locket.app
 
+import android.content.Context
+import androidx.test.core.app.ActivityScenario
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,6 +21,26 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MediaSmokeTest {
+    @Test fun launchAndRecreateWithoutPermissionDialog() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("startup_permissions", Context.MODE_PRIVATE)
+        val previous = if (prefs.contains("requested")) prefs.getBoolean("requested", false) else null
+        try {
+            prefs.edit().putBoolean("requested", true).commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.recreate()
+                scenario.onActivity { activity ->
+                    val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                    assertTrue(content.childCount > 0)
+                }
+            }
+        } finally {
+            val editor = prefs.edit()
+            if (previous == null) editor.remove("requested") else editor.putBoolean("requested", previous)
+            editor.commit()
+        }
+    }
+
     @Test fun cameraCropAndMirror() {
         val source = Bitmap.createBitmap(128, 64, Bitmap.Config.ARGB_8888)
         source.eraseColor(Color.RED)

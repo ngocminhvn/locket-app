@@ -34,7 +34,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
-import android.media.MediaMetadataRetriever
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -1275,13 +1274,7 @@ fun CameraScreen(
                 // Already compliant recordings skip export.
                 resultFile = prepareSquareMomentVideo(context, file, mirrorVideo)
                 val thumbnail = withContext(Dispatchers.IO) {
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        // prepareSquareMomentVideo already validates dimensions,
-                        // duration and byte limit. Here only decode the thumbnail.
-                        retriever.setDataSource(resultFile.absolutePath)
-                        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    } finally { retriever.release() }
+                    cameraVideoThumbnail(resultFile)
                 }
                 if (thumbnail == null || !screenActive) {
                     if (thumbnail == null) nativeEngine?.rejectInvalidSquareRecording()
@@ -1706,16 +1699,7 @@ fun CameraScreen(
                                     }
                                 }
                             } ?: error("Không đọc được video")
-                            val retriever = MediaMetadataRetriever()
-                            try {
-                                retriever.setDataSource(file.absolutePath)
-                                check(mime == "video/mp4" && retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") {
-                                    "Chỉ hỗ trợ video MP4"
-                                }
-                                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                                check(duration != null && duration in 1L..MomentVideoLimits.MAX_DURATION_MS) { "Video tối đa 20 giây. Hãy cắt video trước khi chọn." }
-                                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                            } finally { retriever.release() }
+                            cameraVideoThumbnail(file, mime)
                         } else {
                             val motion = if (mime == "image/jpeg" || mime == "image/jpg") com.locket.app.core.media.MotionPhotoImport.extract(context, uri) else null
                             if (motion != null) {
@@ -1742,11 +1726,7 @@ fun CameraScreen(
                             // A motion photo intentionally carries its own still.
                             if (!motionStill) {
                                 val preparedThumbnail = withContext(Dispatchers.IO) {
-                                    val retriever = MediaMetadataRetriever()
-                                    try {
-                                        retriever.setDataSource(square.absolutePath)
-                                        retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                    } finally { retriever.release() }
+                                    cameraVideoThumbnail(square)
                                 } ?: error("Không đọc được video đã xử lý")
                                 bitmap.recycle()
                                 bitmap = preparedThumbnail
