@@ -119,13 +119,30 @@ object CaptionOverlays {
         )
     }
 
+    internal fun makeLocation(name: String, latitude: Double, longitude: Double): JsonObject? {
+        if (name.isBlank() || latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+        val payload = JsonObject().apply {
+            addProperty("location_name", name)
+            add("location_coords", JsonObject().apply {
+                addProperty("latitude", latitude)
+                addProperty("longitude", longitude)
+            })
+            addProperty("location_url", mapsUrl(this, name))
+        }
+        return make("location", name, payload = payload)
+    }
+
     /** Google Maps link for a location caption: name + coordinates when present. */
     private fun mapsUrl(payload: JsonObject?, fallbackName: String): String {
         val name = boundedText(payload, "location_name").ifBlank { fallbackName }
+        // Older LocketX posts stored a coordinate pair instead of named fields.
+        val point = obj(payload, "location_coords")
         val coords = payload?.get("location_coords")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.takeIf { it.size() >= 2 }
-        val lat = coords?.get(0)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
-        val lng = coords?.get(1)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+        val lat = (number(point, "latitude") ?: coords?.get(0)?.takeIf { it.isJsonPrimitive }
+            ?.asString?.toDoubleOrNull())?.takeIf { it in -90.0..90.0 }
+        val lng = (number(point, "longitude") ?: coords?.get(1)?.takeIf { it.isJsonPrimitive }
+            ?.asString?.toDoubleOrNull())?.takeIf { it in -180.0..180.0 }
         val query = when {
             lat != null && lng != null && name.isNotBlank() -> "$name@$lat,$lng"
             lat != null && lng != null -> "$lat,$lng"

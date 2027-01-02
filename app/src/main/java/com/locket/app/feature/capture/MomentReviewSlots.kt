@@ -57,8 +57,9 @@ import com.locket.app.core.media.PhotoEncodingStats
 import com.locket.app.core.model.Friend
 import com.locket.app.designsystem.components.reportFailure
 import com.locket.app.designsystem.motion.locketXCaptionPress
-import com.locket.app.designsystem.theme.LOCKET_STREAK_HEX
-import com.locket.app.designsystem.theme.LocketXStreakYellow
+import com.locket.app.feature.caption.starSignFor
+import com.locket.app.feature.caption.starSigns
+import com.locket.app.core.model.LinkCaption
 import com.locket.app.designsystem.theme.LocketXYellow
 import com.locket.app.designsystem.theme.compactLabelSize
 import com.locket.app.feature.camera.CameraScreen
@@ -152,6 +153,8 @@ internal fun rememberMomentReviewSlots(
     var pollQuestion by remember(bitmap) { mutableStateOf("") }
     var pollLeft by remember(bitmap) { mutableStateOf("👍") }
     var pollRight by remember(bitmap) { mutableStateOf("👎") }
+    var link by remember(bitmap, selfUid) { mutableStateOf<LinkCaption?>(null) }
+    var linkEditor by remember(bitmap, selfUid) { mutableStateOf(false) }
     var pollEditor by remember(bitmap) { mutableStateOf(false) }
     var zodiacOpen by remember(bitmap) { mutableStateOf(false) }
     var music by remember(bitmap) { mutableStateOf<CaptionMusic?>(null) }
@@ -222,6 +225,9 @@ internal fun rememberMomentReviewSlots(
         }
     }
     val captureDate = remember(bitmap) { Date() }
+    val season = remember(captureDate) {
+        starSignFor(captureDate.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+    }
     val time = remember(captureDate) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(captureDate) }
     val hour = remember(captureDate) { java.util.Calendar.getInstance().apply { this.time = captureDate }.let { it.get(java.util.Calendar.HOUR_OF_DAY) + it.get(java.util.Calendar.MINUTE) / 60f } }
     val hasSelection = pickedPreset != null || pickedCustom != null
@@ -231,11 +237,11 @@ internal fun rememberMomentReviewSlots(
     var paletteRetry by remember(paletteSource) { mutableIntStateOf(0) }
     val general = remember(streak, hour, isPalettePhoto) {
         buildList {
-            addAll(listOf(CaptionKind.TEXT, CaptionKind.REVIEW, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME, CaptionKind.MUSIC))
+            add(CaptionKind.TEXT)
             if (isPalettePhoto) add(CaptionKind.COLOR_PALETTE)
-            add(CaptionKind.POLL)
+            addAll(listOf(CaptionKind.REVIEW, CaptionKind.MUSIC, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.TIME))
             if (streak > 0) add(CaptionKind.STREAK)
-            add(CaptionKind.PARTY)
+            addAll(listOf(CaptionKind.STAR_SIGN, CaptionKind.POLL, CaptionKind.LINK, CaptionKind.PARTY))
             if (hour >= 5f && hour < 10f) add(CaptionKind.MORNING)
             if (hour >= 19.5f) add(CaptionKind.NIGHT)
             addAll(listOf(CaptionKind.OOTD, CaptionKind.MISS))
@@ -246,9 +252,9 @@ internal fun rememberMomentReviewSlots(
     }
     val pager = rememberPagerState(pageCount = { pages.size })
     val kind = pages[pager.currentPage.coerceIn(pages.indices)]
-    LaunchedEffect(kind, paletteSource, paletteRetry) {
+    LaunchedEffect(kind, paletteSource, paletteRetry, sheet) {
         val source = paletteSource ?: return@LaunchedEffect
-        if (kind != CaptionKind.COLOR_PALETTE || paletteColors != null) return@LaunchedEffect
+        if ((!sheet && kind != CaptionKind.COLOR_PALETTE) || paletteColors != null) return@LaunchedEffect
         paletteColors = withContext(Dispatchers.Default) { extractCaptionColors(source) }
     }
 
@@ -263,6 +269,8 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.COLOR_PALETTE -> paletteColors?.getOrNull(2).orEmpty()
         CaptionKind.POLL -> pollQuestion.ifBlank { "$pollLeft $pollRight" }
         CaptionKind.STREAK -> if (streak > 0) "🔥 $streak" else ""
+        CaptionKind.LINK -> link?.title.orEmpty()
+        CaptionKind.STAR_SIGN -> season.title
         CaptionKind.PARTY -> "🪩 Party Time!"
         CaptionKind.OOTD -> "🕶 OOTD"
         CaptionKind.MISS -> "🥰 Miss you"
@@ -287,10 +295,7 @@ internal fun rememberMomentReviewSlots(
                     addProperty("comment", reviewComment.trim())
                 })
             CaptionKind.LOCATION -> locationFix?.let { fix ->
-                o.make("location", location, payload = com.google.gson.JsonObject().apply {
-                    addProperty("location_name", location)
-                    add("location_coords", com.google.gson.JsonArray().apply { add(fix.latitude); add(fix.longitude) })
-                })
+                o.makeLocation(location, fix.latitude, fix.longitude)
             }
             CaptionKind.WEATHER -> weatherOverlay
             CaptionKind.MUSIC -> music?.overlay()
@@ -303,8 +308,10 @@ internal fun rememberMomentReviewSlots(
             }
             CaptionKind.TIME -> o.make("time", time, icon = o.icon("sf_symbol", "clock.fill", "#FFFFFFCC"),
                 payload = com.google.gson.JsonObject().apply { addProperty("date", captureDate.time / 1000) })
-            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf(LOCKET_STREAK_HEX, LOCKET_STREAK_HEX),
+            CaptionKind.STREAK -> o.make("streak", streak.toString(), colors = listOf("#FFD25F", "#EAA900"),
                 textColor = "#1C1B1FFF", blur = null, icon = o.icon("sf_symbol", "flame.fill", "#1C1B1FFF"))
+            CaptionKind.LINK -> link?.overlay()
+            CaptionKind.STAR_SIGN -> season.overlay()
             CaptionKind.PARTY -> preset("caption:party_time", "Party Time!", "🪩", listOf("#5EFFF5", "#FCFF57"), "#000000E6")
             CaptionKind.OOTD -> preset("caption:ootd", "OOTD", "🕶", listOf("#FFFFFF", "#DBDBDB"), "#101010E6")
             CaptionKind.MISS -> preset("caption:miss_you", "Miss you", "🥰", listOf("#EC0C00", "#FF493F"), "#FFFFFFDB")
@@ -322,6 +329,8 @@ internal fun rememberMomentReviewSlots(
     val snapshotTIME = remember(time, captureDate) { CaptionSnapshot(buildOverlay(CaptionKind.TIME)) }
     val snapshotCOLOR_PALETTE = remember(paletteColors) { CaptionSnapshot(buildOverlay(CaptionKind.COLOR_PALETTE)) }
     val snapshotPOLL = remember(pollQuestion, pollLeft, pollRight) { CaptionSnapshot(buildOverlay(CaptionKind.POLL)) }
+    val snapshotLINK = remember(link) { CaptionSnapshot(buildOverlay(CaptionKind.LINK)) }
+    val snapshotSIGN = remember(season) { CaptionSnapshot(buildOverlay(CaptionKind.STAR_SIGN)) }
     val snapshotSTREAK = remember(streak) { CaptionSnapshot(buildOverlay(CaptionKind.STREAK)) }
     val snapshotLIBRARY_SELECTION = remember(pickedPreset, pickedCustom) { CaptionSnapshot(buildOverlay(CaptionKind.LIBRARY_SELECTION)) }
     val decorativeSnapshots = remember {
@@ -338,6 +347,8 @@ internal fun rememberMomentReviewSlots(
         CaptionKind.COLOR_PALETTE -> snapshotCOLOR_PALETTE
         CaptionKind.POLL -> snapshotPOLL
         CaptionKind.STREAK -> snapshotSTREAK
+        CaptionKind.LINK -> snapshotLINK
+        CaptionKind.STAR_SIGN -> snapshotSIGN
         CaptionKind.LIBRARY_SELECTION -> snapshotLIBRARY_SELECTION
         else -> decorativeSnapshots.getValue(k)
     }
@@ -446,6 +457,7 @@ internal fun rememberMomentReviewSlots(
             CaptionKind.LOCATION, CaptionKind.WEATHER -> requestCaption(k)
             CaptionKind.MUSIC -> musicPicker = true
             CaptionKind.POLL -> pollEditor = true
+            CaptionKind.LINK -> linkEditor = true
             else -> Unit
         }
     }
@@ -482,6 +494,7 @@ internal fun rememberMomentReviewSlots(
         when {
             zoomActive -> photoZoom.release()
             pollEditor -> pollEditor = false
+            linkEditor -> linkEditor = false
             reviewCommentOpen -> reviewCommentOpen = false
             zodiacOpen -> zodiacOpen = false
             locationPicker -> locationPicker = false
@@ -506,7 +519,7 @@ internal fun rememberMomentReviewSlots(
         !previewFailed && !isPosting && !saving && !pager.isScrollInProgress &&
         galleryCropState?.adjusting != true && !editingText && !imeVisible &&
         !sheet && !customOpen && !zodiacOpen && !musicPicker && !locationPicker &&
-        !pollEditor && !reviewCommentOpen && permissionTarget == null
+        !pollEditor && !linkEditor && !reviewCommentOpen && permissionTarget == null
     val canSend = canConfirm && !videoPreparing && cropReady && (videoFile != null || previewBitmap != null)
     val reviewedSend = ReviewedMomentSend(
         kind = kind,
@@ -582,6 +595,7 @@ internal fun rememberMomentReviewSlots(
                                 CaptionKind.WEATHER -> "Lấy thời tiết"
                                 CaptionKind.REVIEW -> "Chọn đánh giá"
                                 CaptionKind.MUSIC -> "Chọn bài hát"
+                                CaptionKind.LINK -> "Thêm liên kết"
                                 CaptionKind.COLOR_PALETTE -> if (paletteColors == null) "Đang lấy màu…" else "Không đủ màu · Thử lại"
                                 else -> "Thêm một tin nhắn"
                             }
@@ -609,12 +623,12 @@ internal fun rememberMomentReviewSlots(
                             val data = snapshot(item).preview
                             val tap: () -> Unit = {
                                 when (item) {
-                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC -> choose(item)
+                                    CaptionKind.TEXT, CaptionKind.LOCATION, CaptionKind.WEATHER, CaptionKind.MUSIC, CaptionKind.LINK -> choose(item)
                                     CaptionKind.COLOR_PALETTE -> {
                                         if (paletteColors?.size?.let { it < 5 } == true) { paletteColors = null; paletteRetry++ }
                                         else sheet = true
                                     }
-                                    CaptionKind.LIBRARY_SELECTION -> customOpen = true
+                                    CaptionKind.LIBRARY_SELECTION -> if (pickedPreset != null) zodiacOpen = true else customOpen = true
                                     else -> sheet = true
                                 }
                             }
@@ -770,22 +784,26 @@ internal fun rememberMomentReviewSlots(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
                         CaptionChip("Aa Văn bản") { close { choose(CaptionKind.TEXT) } }
-                        CaptionChip("Review", icon = Icons.Default.Star, iconTint = LocketXYellow) { close { choose(CaptionKind.REVIEW) } }
+                        if (isPalettePhoto) CaptionChip("Màu sắc", palette = snapshotCOLOR_PALETTE.preview?.colors.orEmpty()) {
+                            close { choose(CaptionKind.COLOR_PALETTE) }
+                        }
+                        CaptionChip("Đánh giá", icon = Icons.Default.Star, iconTint = LocketXYellow) { close { choose(CaptionKind.REVIEW) } }
+                        CaptionChip("Đang phát", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { close { choose(CaptionKind.MUSIC) } }
                         CaptionChip("Location", icon = CaptionLocationPin) { close { choose(CaptionKind.LOCATION) } }
-                        CaptionChip("Weather", weatherIcon = true) { close { choose(CaptionKind.WEATHER) } }
+                        CaptionChip("Weather", weatherIcon = true, style = snapshotWEATHER.preview,
+                            gradient = Brush.verticalGradient(listOf(Color(0xFF2D9AFF), Color(0xFF6BDCFF)))) {
+                            close { choose(CaptionKind.WEATHER) }
+                        }
                         CaptionChip(time, clockIcon = true) { close { choose(CaptionKind.TIME) } }
-                        if (streak > 0) CaptionChip(
-                            streak.toString(), foreground = Color(0xFF1C1B1F),
-                            icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F),
-                            gradient = Brush.verticalGradient(listOf(LocketXStreakYellow, LocketXStreakYellow))
-                        ) { close { choose(CaptionKind.STREAK) } }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Music", icon = Icons.Default.MusicNote, iconTint = Color(0xFF1ED760)) { close { choose(CaptionKind.MUSIC) } }
-                        if (isPalettePhoto) CaptionChip("Màu sắc") { close { choose(CaptionKind.COLOR_PALETTE) } }
-                        CaptionChip("Bình chọn") { close { choose(CaptionKind.POLL) } }
+                        if (streak > 0) CaptionChip(streak.toString(), style = snapshotSTREAK.preview,
+                            icon = Icons.Default.LocalFireDepartment, iconTint = Color(0xFF1C1B1F)) {
+                            close { choose(CaptionKind.STREAK) }
+                        }
+                        CaptionChip("${season.glyph} ${season.title}", style = snapshotSIGN.preview) {
+                            close { choose(CaptionKind.STAR_SIGN) }
+                        }
+                        CaptionChip("Bình chọn", background = Color(0xFF685AF7)) { close { choose(CaptionKind.POLL) } }
+                        CaptionChip("Liên kết") { close { choose(CaptionKind.LINK) } }
                         CaptionChip("Tùy chỉnh") { close { sheet = false; customOpen = true } }
                     }
                     Spacer(Modifier.height(14.dp))
@@ -793,19 +811,10 @@ internal fun rememberMomentReviewSlots(
                     Spacer(Modifier.height(8.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 2) {
-                        CaptionChip("Cung hoàng đạo") { close { sheet = false; zodiacOpen = true } }
-                        CaptionChip("🪩 Party Time!", foreground = Color.Black,
-                            gradient = Brush.verticalGradient(listOf(Color(0xFF65F6E0), Color(0xFFEFFF72)))) { close { choose(CaptionKind.PARTY) } }
-                        if (CaptionKind.NIGHT in general) {
-                            CaptionChip("🌙 Goodnight", gradient = Brush.verticalGradient(listOf(Color(0xFF370C6F), Color(0xFF575CD4)))) { close { choose(CaptionKind.NIGHT) } }
+                        for (preset in general) {
+                            val style = decorativeSnapshots[preset]?.preview ?: continue
+                            CaptionChip(value(preset), style = style) { close { choose(preset) } }
                         }
-                        if (CaptionKind.MORNING in general) {
-                            CaptionChip("☀️ Good morning", gradient = Brush.verticalGradient(listOf(Color(0xFFEF7402), Color(0xFFEABF0F)))) { close { choose(CaptionKind.MORNING) } }
-                        }
-                        CaptionChip("🕶 OOTD", foreground = Color(0xFF222222),
-                            gradient = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDDDDD)))) { close { choose(CaptionKind.OOTD) } }
-                        CaptionChip("🥰 Miss you", gradient = Brush.verticalGradient(
-                            listOf(Color(0xFFFF1308), Color(0xFFFF4848)))) { close { choose(CaptionKind.MISS) } }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -856,8 +865,28 @@ internal fun rememberMomentReviewSlots(
         }
     }
 
-    // The native star_sign payload has not been verified. Use the existing,
-    // supported static-content contract rather than inventing server fields.
+    if (linkEditor) {
+        var title by remember { mutableStateOf(link?.title.orEmpty()) }
+        var url by remember { mutableStateOf(link?.url.orEmpty()) }
+        val valid = remember(title, url) { LinkCaption.create(title, url) }
+        CaptionPickerSheet(onDismiss = { linkEditor = false }, compact = true) { close ->
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Liên kết", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(title, { title = it.take(200) }, label = { Text("Tên hiển thị") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(url, { url = it }, label = { Text("https://…") },
+                    isError = url.isNotBlank() && LinkCaption.validUrl(url.trim()) == null,
+                    modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { close { linkEditor = false } }) { Text("Hủy") }
+                    TextButton(enabled = valid != null,
+                        onClick = { close { link = valid; linkEditor = false } }) { Text("Lưu") }
+                }
+            }
+        }
+    }
+
     if (zodiacOpen) CaptionPickerSheet(onDismiss = { zodiacOpen = false }, compact = true) { close ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
             Text("Cung hoàng đạo", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -865,32 +894,11 @@ internal fun rememberMomentReviewSlots(
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        Triple("aries", "Bạch Dương", "♈"), Triple("taurus", "Kim Ngưu", "♉"),
-                        Triple("gemini", "Song Tử", "♊"), Triple("cancer", "Cự Giải", "♋"),
-                        Triple("leo", "Sư Tử", "♌"), Triple("virgo", "Xử Nữ", "♍"),
-                        Triple("libra", "Thiên Bình", "♎"), Triple("scorpio", "Bọ Cạp", "♏"),
-                        Triple("sagittarius", "Nhân Mã", "♐"), Triple("capricorn", "Ma Kết", "♑"),
-                        Triple("aquarius", "Bảo Bình", "♒"), Triple("pisces", "Song Ngư", "♓")
-                    ).forEach { (id, name, emoji) ->
-                        val (start, end, foreground) = when (id) {
-                            "aries" -> Triple("#FF2400", "#FF5733", "#FFFFFF")
-                            "taurus" -> Triple("#55BE55", "#228B22", "#FFFFFF")
-                            "gemini" -> Triple("#FFFF00", "#FFED01", "#875F02")
-                            "cancer" -> Triple("#C0D0E5", "#B0C4DE", "#0A274C")
-                            "leo" -> Triple("#FFD700", "#FFF01A", "#392B03")
-                            "virgo" -> Triple("#808000", "#9E9E1E", "#FFFFFF")
-                            "libra" -> Triple("#FFB6C1", "#FFDDEA", "#A02D42")
-                            "scorpio" -> Triple("#800000", "#B33333", "#FFFFFF")
-                            "sagittarius" -> Triple("#800080", "#B030B0", "#FFFFFF")
-                            "capricorn" -> Triple("#36454F", "#697881", "#FFFFFF")
-                            "aquarius" -> Triple("#00BFFF", "#1FDDFF", "#003477")
-                            "pisces" -> Triple("#AFEEEE", "#C8FFFF", "#036B61")
-                            else -> error("Unknown zodiac preset")
-                        }
-                        CaptionChip("$emoji $name") { close {
-                            pickedPreset = DecorativePreset("caption:zodiac_$id", name, emoji,
-                                listOf(start, end), foreground)
+                    starSigns.forEach { sign ->
+                        val preset = remember(sign) { sign.manual() }
+                        val style = remember(preset) { CaptionSnapshot(preset.overlay()).preview }
+                        CaptionChip(preset.label, style = style) { close {
+                            pickedPreset = preset
                             pickedCustom = null
                             zodiacOpen = false
                             showSelectedCaption()
@@ -903,7 +911,8 @@ internal fun rememberMomentReviewSlots(
     }
 
 
-    if (customOpen) CustomCaptionSheet(selfUid, pickedCustom, onDismiss = { customOpen = false }) {
+    if (customOpen) CustomCaptionSheet(selfUid, pickedCustom, onDismiss = { customOpen = false },
+        onZodiac = { customOpen = false; zodiacOpen = true }) {
         pickedCustom = it
         pickedPreset = null
         customOpen = false

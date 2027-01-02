@@ -57,6 +57,7 @@ import com.locket.app.feature.caption.captionClockTime
 import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 import com.locket.app.feature.caption.weatherDecoration
+import com.locket.app.feature.caption.starSignDecoration
 
 // Shared by picker chips, inline editing and rendered caption pills.
 internal val CaptionPillHeight = 42.dp
@@ -283,7 +284,7 @@ internal fun MomentOverlayPill(data: CaptionOverlay?, fallback: String, modifier
         return
     }
     PillContent(data, symbol, type, label, foreground,
-        surface.weatherDecoration(data).then(contentPadding), musicCredits, musicStyle)
+        surface.starSignDecoration(type == "star_sign").weatherDecoration(data).then(contentPadding), musicCredits, musicStyle)
 }
 
 @Composable

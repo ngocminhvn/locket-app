@@ -109,6 +109,8 @@ internal fun Modifier.locketXCaptionPress(interaction: MutableInteractionSource)
     val press = animateFloatAsState(if (pressed) 1f else 0f, LocketXSprings.CaptionPress, label = "caption press")
     return graphicsLayer {
         val fraction = press.value.coerceIn(0f, 1f)
+        scaleX = 1f - 0.15f * fraction
+        scaleY = scaleX
         alpha = 1f - 0.06f * fraction
     }
 }

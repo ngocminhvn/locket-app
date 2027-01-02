@@ -23,7 +23,7 @@ import com.locket.app.core.model.CaptionSymbol
 import com.locket.app.core.model.captionSymbol
 
 internal object WidgetCaptionRenderer {
-    const val RENDER_VERSION = 24
+    const val RENDER_VERSION = 25
     fun render(
         context: Context, moment: Moment, maxWidth: Float, widgetScale: Float,
         captionIcon: Bitmap? = null, captionBackground: Bitmap? = null
@@ -141,6 +141,17 @@ internal object WidgetCaptionRenderer {
             } else if (colors.isNotEmpty()) color = colors.first()
         }
         canvas.drawRoundRect(0f, 0f, width, height, cornerRadius, cornerRadius, bg)
+        if (type == "star_sign" && captionBackground == null) {
+            val star = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xA6FFFFFF.toInt() }
+            forEachCaptionStar(width, height) { x, y, radius ->
+                canvas.drawCircle(x, y, radius * 0.55f, star)
+                if (radius > height * 0.02f) {
+                    star.strokeWidth = radius * 0.4f
+                    canvas.drawLine(x - radius, y, x + radius, y, star)
+                    canvas.drawLine(x, y - radius, x, y + radius, star)
+                }
+            }
+        }
         if (captionBackground != null) {
             val save = canvas.save()
             canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, width, height), cornerRadius, cornerRadius, Path.Direction.CW) })

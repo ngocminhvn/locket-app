@@ -67,7 +67,7 @@ private fun readTemplates(raw: String?): List<CustomTemplate> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomCaptionSheet(
-    account: String, initial: CustomCaption?, onDismiss: () -> Unit, onSelect: (CustomCaption) -> Unit
+    account: String, initial: CustomCaption?, onDismiss: () -> Unit, onZodiac: () -> Unit, onSelect: (CustomCaption) -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("caption_library", Context.MODE_PRIVATE) }
@@ -114,6 +114,7 @@ internal fun CustomCaptionSheet(
                     }) { Text("Xóa mẫu") }
                 }
             }
+            TextButton(onClick = { close { onZodiac() } }) { Text("Cung hoàng đạo") }
             LocketXInputField(draft.text, { draft = draft.copy(text = it.take(200)) },
                 singleLine = false, label = { Text("Nội dung") })
             LocketXInputField(draft.foreground, { draft = draft.copy(foreground = it.take(9)) },

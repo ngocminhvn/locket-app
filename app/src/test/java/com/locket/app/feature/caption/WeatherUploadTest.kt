@@ -17,6 +17,8 @@ class WeatherUploadTest {
         val payload = validated.overlays[0].asJsonObject.getAsJsonObject("data").getAsJsonObject("payload")
         assertEquals(60.08, payload.get("temperature").asDouble, 0.001)
         assertEquals("cloudy", payload.get("wk_condition").asString)
+        assertEquals("cloudy", payload.get("condition").asString)
+        assertEquals("cloud.fill", payload.get("symbol_name").asString)
         assertFalse(payload.get("is_daylight").asBoolean)
         assertEquals(overlay, validated.overlays[0])
         assertEquals("", validated.caption)

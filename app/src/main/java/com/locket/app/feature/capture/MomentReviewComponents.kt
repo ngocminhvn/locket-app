@@ -1,6 +1,9 @@
 package com.locket.app.feature.capture
 
 import com.locket.app.designsystem.components.LocketXDialog
+import com.locket.app.core.model.CaptionOverlay
+import com.locket.app.designsystem.motion.locketXCaptionPress
+import com.locket.app.feature.caption.starSignDecoration
 import com.locket.app.designsystem.components.DialogAction
 
 import android.graphics.BitmapFactory
@@ -357,20 +360,39 @@ internal fun CaptionChip(
     gradient: Brush? = null,
     clockIcon: Boolean = false,
     weatherIcon: Boolean = false,
+    palette: List<Int>? = null,
+    style: CaptionOverlay? = null,
     onClick: () -> Unit
 ) {
+    val press = remember { MutableInteractionSource() }
+    val brush = remember(style, gradient) {
+        style?.colors?.takeIf { it.size >= 2 }?.let { stops ->
+            Brush.verticalGradient(stops.map { Color(it) })
+        } ?: gradient
+    }
     Row(
-        modifier = Modifier.clip(CircleShape)
-            .then(if (gradient != null) Modifier.background(gradient) else Modifier.background(background))
-            .clickable(onClick = onClick)
+        modifier = Modifier.locketXCaptionPress(press).clip(CircleShape)
+            .then(if (brush != null) Modifier.background(brush) else Modifier.background(background))
+            .starSignDecoration(style?.kind == "star_sign")
+            .clickable(interactionSource = press, indication = null, onClick = onClick)
             .height(CaptionPillHeight).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (clockIcon) CaptionClockIcon(label, 23.sp)
-        else if (weatherIcon) CaptionWeatherIcon(com.locket.app.core.model.CaptionWeatherSymbol.CLOUD, CaptionIconSize)
+        else if (weatherIcon) CaptionWeatherIcon(style?.weatherSymbol ?: CaptionWeatherSymbol.CLOUD, CaptionIconSize)
+        else if (palette != null) Canvas(Modifier.size(CaptionIconSize)) {
+            val radius = size.minDimension * 0.22f
+            fun dot(index: Int, fallback: Color, x: Float, y: Float) {
+                drawCircle(palette.getOrNull(index)?.let { Color(it) } ?: fallback, radius,
+                    Offset(size.width * x, size.height * y))
+            }
+            dot(0, Color(0xFFFF647C), 0.5f, 0.25f)
+            dot(2, Color(0xFFFFD25F), 0.26f, 0.72f)
+            dot(4, Color(0xFF6BDCFF), 0.74f, 0.72f)
+        }
         else if (icon != null) Icon(icon, null, tint = iconTint, modifier = Modifier.size(CaptionIconSize))
-        Text(label, color = foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+        Text(label, color = style?.let { Color(it.foreground) } ?: foreground, fontSize = 17.sp, fontWeight = FontWeight.Bold,
             autoSize = compactLabelSize(17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
